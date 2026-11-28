@@ -461,11 +461,15 @@ private fun ManageBar(controller: MonitorController, m: MonitorController.Manage
                 if (outcome?.asRoot == true) R.string.manage_permission_denied_root else R.string.manage_permission_denied
             ManageStatus.NOT_APPLIED -> if (outcome?.asRoot == true) R.string.manage_not_applied_root else R.string.manage_not_applied
             ManageStatus.UNVERIFIED -> R.string.manage_unverified_explanation
+            ManageStatus.BACKUP_UNAVAILABLE -> R.string.manage_backup_unavailable_explanation
+            ManageStatus.BACKUP_NOT_CREATED -> R.string.manage_backup_not_created_explanation
             ManageStatus.FAILED -> R.string.manage_failed_explanation
             else -> null
         }
         val failureTitle = when {
             status == ManageStatus.UNVERIFIED -> R.string.manage_unverified
+            status == ManageStatus.BACKUP_UNAVAILABLE -> R.string.manage_backup_unavailable
+            status == ManageStatus.BACKUP_NOT_CREATED -> R.string.manage_backup_not_created
             explanation != null -> R.string.manage_failed
             else -> null
         }

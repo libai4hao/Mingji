@@ -14,6 +14,8 @@ import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 
 internal class ProbeService(
     private val context: Context,
@@ -282,9 +284,19 @@ internal class ProbeService(
             // For this user only: the same app in a work profile or a second-space user stays.
             "uninstall" -> runPm(listOf("pm", "uninstall") + target).let { (ok, output) -> manageResult(ok, output) }
             "reinstall" -> reinstall(user, packageName, backupIdentity).let { (ok, output) ->
-                val unverified = !ok && output.startsWith(UNVERIFIED_PREFIX)
-                manageResult(ok, output.removePrefix(UNVERIFIED_PREFIX),
-                    if (unverified) PackageChangeFailure.UNVERIFIED else null)
+                val failure = if (ok) null else when {
+                    output.startsWith(BACKUP_UNVERIFIED_PREFIX) -> PackageChangeFailure.BACKUP_UNVERIFIED
+                    output.startsWith(NOT_APPLIED_PREFIX) -> PackageChangeFailure.NOT_APPLIED
+                    output.startsWith(UNVERIFIED_PREFIX) -> PackageChangeFailure.UNVERIFIED
+                    else -> null
+                }
+                manageResult(
+                    ok,
+                    output.removePrefix(BACKUP_UNVERIFIED_PREFIX)
+                        .removePrefix(NOT_APPLIED_PREFIX)
+                        .removePrefix(UNVERIFIED_PREFIX),
+                    failure
+                )
             }
             else -> throw IllegalArgumentException("unknown action $action")
         }
@@ -452,7 +464,9 @@ internal class ProbeService(
 
     /**
      * Installs the APKs the app backed up in its external files. The system server cannot open files
-     * on shared storage, so they are streamed to an install session through the shell instead.
+     * on shared storage, so they are streamed to an install session through the shell instead. The
+     * bytes are hashed as they are sent, so the session receives exactly the bytes that were
+     * verified even if the files change in between.
      */
     private fun reinstall(user: Int, pkg: String, trustedIdentity: String): Pair<Boolean, String> {
         if (!PACKAGE_NAME.matches(pkg)) return false to "not a package name"
@@ -462,24 +476,8 @@ internal class ProbeService(
         val dirCanonical = runCatching { dir.canonicalFile }.getOrNull() ?: return false to "backup directory unavailable"
         if (dirCanonical.parentFile != rootCanonical || !dirCanonical.isDirectory) return false to "invalid backup directory"
 
-        val trustedHashes = runCatching {
-            val entries = org.json.JSONObject(trustedIdentity).getJSONArray("apkFiles")
-            (0 until entries.length()).associate { index ->
-                val entry = entries.getJSONObject(index)
-                entry.getString("name") to entry.getString("sha256")
-            }
-        }.getOrNull() ?: return false to "${UNVERIFIED_PREFIX}trusted backup manifest is invalid"
-        val apks = BackupIntegrity.verify(dirCanonical, pkg, trustedIdentity) { apk ->
-            val archived = context.packageManager.getPackageArchiveInfo(
-                apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES
-            ) ?: return@verify null
-            val signers = BackupIntegrity.certificateFingerprints(
-                archived.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
-            )
-            if (signers.isEmpty()) null else BackupIntegrity.ApkIdentity(
-                archived.packageName, archived.longVersionCode, signers
-            )
-        } ?: return false to "${UNVERIFIED_PREFIX}backup integrity verification failed; this backup predates identity verification or has been changed"
+        val verified = BackupIntegrity.verify(dirCanonical, pkg, trustedIdentity, ::archivedIdentity)
+            ?: return false to "${BACKUP_UNVERIFIED_PREFIX}this backup predates identity verification or has been changed"
 
         val created = runCatching { Shell.run(listOf("pm", "install-create", "-r", "--user", "$user")) }.getOrNull()
             ?: return false to "could not create install session"
@@ -490,42 +488,73 @@ internal class ProbeService(
         }
 
         fun abandon() { runCatching { Shell.run(listOf("pm", "install-abandon", session)) } }
-        for (apk in apks) {
-            // Re-check size and digest immediately before streaming to reduce the verification/use gap.
-            val recordHash = runCatching { BackupIntegrity.sha256(apk) }.getOrNull()
-            if (recordHash == null || !apk.isFile || apk.length() <= 0L) {
+        for (apk in verified.apks) {
+            val record = verified.records[apk.name]
+            if (record == null) {
                 abandon()
-                return false to "backup APK changed during installation"
+                return false to "${BACKUP_UNVERIFIED_PREFIX}${apk.name} is not in the backup manifest"
             }
-            val expected = trustedHashes[apk.name]
-            if (expected == null || recordHash != expected) {
-                abandon()
-                return false to "backup APK changed during installation"
-            }
+            // Hash the stream as it is sent, so the checked bytes and the installed bytes are the same.
+            val digest = MessageDigest.getInstance("SHA-256")
             val written = runCatching {
-                Shell.run(listOf("pm", "install-write", "-S", "${apk.length()}", session, apk.name, "-"),
-                    timeoutMs = 120_000, stdinFile = apk)
+                Shell.run(
+                    listOf("pm", "install-write", "-S", "${record.size}", session, apk.name, "-"),
+                    timeoutMs = writeTimeout(record.size),
+                    stdinStream = FileInputStream(apk),
+                    digest = digest
+                )
             }.getOrNull()
             if (written == null || written.exitCode != 0 || written.truncated ||
                 !written.output.contains("Success", ignoreCase = true)) {
                 abandon()
-                return false to (written?.output?.take(MAX_OUTPUT) ?: "write failed")
+                return false to "${apk.name}: ${written?.output?.take(MAX_OUTPUT) ?: "write failed"}"
+            }
+            if (!written.inputDelivered || BackupIntegrity.hex(digest.digest()) != record.sha256) {
+                abandon()
+                return false to "${BACKUP_UNVERIFIED_PREFIX}${apk.name} changed while it was being restored"
             }
         }
 
         val committed = runCatching { Shell.run(listOf("pm", "install-commit", session), timeoutMs = 120_000) }.getOrNull()
-        val commitReportedSuccess = committed != null && committed.exitCode == 0 && !committed.truncated &&
+        if (committed == null) return false to "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
+        val commitReportedSuccess = committed.exitCode == 0 && !committed.truncated &&
             committed.output.contains("Success", ignoreCase = true)
-        // A lost/ambiguous commit response must be reconciled with PackageManager rather than retried.
-        val installed = runCatching { readPackageDump("packages", user)?.userStates?.get(pkg)?.installed }.getOrNull()
-        if (installed == true && commitReportedSuccess) return true to committed!!.output.take(MAX_OUTPUT)
-        return false to when {
-            installed == true -> "${UNVERIFIED_PREFIX}package is installed, but install result could not be verified: ${committed?.output.orEmpty()}".take(MAX_OUTPUT)
-            installed == null -> "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
-            committed == null -> "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
-            else -> committed?.output.orEmpty().take(MAX_OUTPUT).ifEmpty { "installation was not verified" }
+
+        // Read the installed app back and make sure it is the app the backup was taken from. The
+        // monitor runs in the app's own Android user, so a restore into another user is reported as
+        // unconfirmed rather than as a success.
+        val installed = runCatching { context.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES) }.getOrNull()
+        if (installed == null) {
+            val listed = runCatching { readPackageDump("packages", user)?.userStates?.get(pkg)?.installed }.getOrNull()
+            return false to if (listed == true) {
+                "${UNVERIFIED_PREFIX}package is installed, but its identity could not be read back"
+            } else {
+                "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
+            }
         }
+        val signers = BackupIntegrity.certificateFingerprints(
+            installed.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+        )
+        if (installed.longVersionCode != verified.versionCode || signers.toSet() != verified.signerSha256) {
+            return false to "${NOT_APPLIED_PREFIX}the installed package does not match the backup identity"
+        }
+        if (!commitReportedSuccess) {
+            return false to "${UNVERIFIED_PREFIX}package is installed with the backed-up identity, but the install result was not confirmed: ${committed.output}".take(MAX_OUTPUT)
+        }
+        return true to committed.output.take(MAX_OUTPUT)
     }
+
+    /** Identity of an APK file, read from its own manifest and signing block. */
+    private fun archivedIdentity(apk: File): BackupIntegrity.ApkIdentity? =
+        context.packageManager.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)?.let { archived ->
+            val signers = BackupIntegrity.certificateFingerprints(
+                archived.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+            )
+            if (signers.isEmpty()) null else BackupIntegrity.ApkIdentity(archived.packageName, archived.longVersionCode, signers)
+        }
+
+    /** A 1 GB APK at a conservative 2 MB/s still finishes inside the deadline. */
+    private fun writeTimeout(bytes: Long): Long = (120_000L + bytes / 2048L).coerceAtMost(600_000L)
 
     private fun enforceOwner() {
         if (Binder.getCallingUid() != ownerUid) throw SecurityException("caller is not the owning app")
@@ -539,6 +568,9 @@ internal class ProbeService(
         const val PER_USER_RANGE = 100_000
         const val MAX_OUTPUT = 2_000
         const val UNVERIFIED_PREFIX = "UNVERIFIED: "
+        /** Failure kinds the app turns into its own statuses; stripped before the text reaches the UI. */
+        const val BACKUP_UNVERIFIED_PREFIX = "BACKUP_UNVERIFIED: "
+        const val NOT_APPLIED_PREFIX = "NOT_APPLIED: "
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }
 }

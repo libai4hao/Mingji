@@ -3,29 +3,63 @@
 
 package com.ybblab.jiumi.probe
 
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** Runs a short platform command as the shell user, with a deadline and bounded output. */
+/**
+ * Runs a short platform command as the shell user, with a deadline and bounded output.
+ *
+ * Input is streamed from [stdinFile] or [stdinStream]; when [digest] is given, the bytes actually
+ * written to the command are hashed as they are sent, so a caller can prove that the data the
+ * command received is the data it verified without reading the file twice.
+ */
 internal object Shell {
-    class Result(val exitCode: Int, val output: String, val truncated: Boolean)
+    class Result(
+        val exitCode: Int,
+        val output: String,
+        val truncated: Boolean,
+        /** False when the command stopped reading and part of the input was never sent. */
+        val inputDelivered: Boolean = true
+    )
     class StartFailed(cause: java.io.IOException) : java.io.IOException(cause)
 
     private const val MAX_OUTPUT_CHARS = 8_000_000
 
-    /** [stdinFile] is streamed to the command, for input too large to hold in memory. */
-    fun run(command: List<String>, stdin: String? = null, timeoutMs: Long = 10_000, stdinFile: java.io.File? = null): Result {
+    fun run(
+        command: List<String>,
+        stdin: String? = null,
+        timeoutMs: Long = 10_000,
+        stdinFile: java.io.File? = null,
+        stdinStream: java.io.InputStream? = null,
+        digest: MessageDigest? = null
+    ): Result {
         val process = try {
             ProcessBuilder(command).redirectErrorStream(true).start()
         } catch (error: java.io.IOException) {
             throw StartFailed(error)
         }
         // Fed from its own thread, so a command that writes while it reads cannot stall on a full pipe.
+        val delivered = java.util.concurrent.atomic.AtomicBoolean(false)
         val feeder = Thread {
-            runCatching {
+            try {
                 process.outputStream.use { out ->
                     if (stdin != null) out.write(stdin.toByteArray())
-                    stdinFile?.inputStream()?.use { it.copyTo(out) }
+                    val source = stdinStream ?: stdinFile?.inputStream()
+                    source?.use { input ->
+                        val buffer = ByteArray(32 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count > 0) {
+                                digest?.update(buffer, 0, count)
+                                out.write(buffer, 0, count)
+                            }
+                        }
+                    }
                 }
+                delivered.set(true)
+            } catch (_: Throwable) {
+                delivered.set(false)
             }
         }.apply { start() }
         val output = StringBuilder()
@@ -48,12 +82,13 @@ internal object Shell {
         if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
             process.destroyForcibly()
             reader.join(1_000)
+            feeder.join(1_000)
             throw IllegalStateException("${command.first()} timed out")
         }
         reader.join(2_000)
-        feeder.join(1_000)
+        feeder.join(5_000)
         check(!reader.isAlive) { "command output did not finish" }
         readError?.let { throw IllegalStateException("command output could not be read", it) }
-        return Result(process.exitValue(), output.toString(), truncated)
+        return Result(process.exitValue(), output.toString(), truncated, delivered.get())
     }
 }

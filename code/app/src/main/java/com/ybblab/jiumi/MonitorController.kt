@@ -465,7 +465,13 @@ class MonitorController(
     }
 
     /** How a management action ended. */
-    enum class ManageStatus { DONE, DISABLED, REMOVED, NO_MONITOR, FAILED, PERMISSION_DENIED, NOT_APPLIED, UNVERIFIED }
+    enum class ManageStatus {
+        DONE, DISABLED, REMOVED, NO_MONITOR, FAILED, PERMISSION_DENIED, NOT_APPLIED, UNVERIFIED,
+        /** Nothing was installed: the backup has no trusted manifest or its APKs no longer match it. */
+        BACKUP_UNAVAILABLE,
+        /** Nothing was changed: a verifiable backup of the app could not be made. */
+        BACKUP_NOT_CREATED
+    }
 
     /** [asRoot]: the change was tried as root, not by the monitor as the shell. */
     data class ManageResult(val status: ManageStatus, val running: Boolean? = null, val asRoot: Boolean = false)
@@ -487,10 +493,11 @@ class MonitorController(
                 val pm = context.packageManager
                 val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return@withLock failed
                 val icon = runCatching { pm.getApplicationIcon(app).toBitmap(192, 192) }.getOrNull()
-                backups.create(app, app.loadLabel(pm).toString(), icon) ?: return@withLock failed
+                backups.create(app, app.loadLabel(pm).toString(), icon)
+                    ?: return@withLock ManageResult(ManageStatus.BACKUP_NOT_CREATED)
             }
             val backupIdentity = if (action == ManageAction.REINSTALL) {
-                backups.identity(pkg) ?: return@withLock ManageResult(ManageStatus.UNVERIFIED)
+                backups.identity(pkg) ?: return@withLock ManageResult(ManageStatus.BACKUP_UNAVAILABLE)
             } else ""
             val response = changePackage(service, pkg, action, backupIdentity)
             val ok = response?.optBoolean("ok") == true
@@ -503,6 +510,7 @@ class MonitorController(
                 PackageChangeFailure.PERMISSION_DENIED.name -> ManageStatus.PERMISSION_DENIED
                 PackageChangeFailure.NOT_APPLIED.name -> ManageStatus.NOT_APPLIED
                 PackageChangeFailure.UNVERIFIED.name -> ManageStatus.UNVERIFIED
+                PackageChangeFailure.BACKUP_UNVERIFIED.name -> ManageStatus.BACKUP_UNAVAILABLE
                 else -> if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) ManageStatus.UNVERIFIED else ManageStatus.FAILED
             }
             if (ok || status == ManageStatus.UNVERIFIED) runCatching { shellPackages() }

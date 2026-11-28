@@ -514,6 +514,10 @@
     <string name="manage_not_applied_root">Tried as root, but Android did not apply the change.</string>
     <string name="manage_unverified">Could not confirm the new package state</string>
     <string name="manage_unverified_explanation">Jiumi could not read the confirmed state from Android. Reopen this page to check again.</string>
+    <string name="manage_backup_unavailable">Backup is not installable</string>
+    <string name="manage_backup_unavailable_explanation">Jiumi installs a backup only when its APKs match the package, version, signing certificate and SHA-256 values it recorded in app-private storage. This backup predates that check or has been changed, so nothing was installed. Reinstall the app from another source, then back it up again.</string>
+    <string name="manage_backup_not_created">Could not make a verifiable backup</string>
+    <string name="manage_backup_not_created_explanation">Jiumi could not read this app\'s APKs or signing certificate, so it did not remove the app: without a verifiable backup there would be nothing to restore.</string>
     <string name="manage_disabled_explanation">Android disabled this app for the current user. Earlier records stay in the timeline. Open a record to check when it happened.</string>
     <string name="manage_lapsed_explanation">Jiumi found that this app was enabled again after being disabled. You can disable it again. The timeline shows when Jiumi detected the change.</string>
     <string name="manage_suspended_explanation">Android restricts the app from opening its screens or showing notifications. It may still have background activity.</string>

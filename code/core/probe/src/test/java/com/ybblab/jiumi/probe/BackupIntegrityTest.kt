@@ -35,9 +35,12 @@ class BackupIntegrityTest {
     @After fun tearDown() { root.deleteRecursively() }
 
     @Test fun acceptsExactPackageVersionSignerAndDigests() {
-        val files = verify()
-        assertNotNull(files)
-        assertEquals(listOf("base.apk", "split_config.en.apk"), files!!.map { it.name })
+        val verified = verify()
+        assertNotNull(verified)
+        assertEquals(listOf("base.apk", "split_config.en.apk"), verified!!.apks.map { it.name })
+        assertEquals(setOf("base.apk", "split_config.en.apk"), verified.records.keys)
+        assertEquals(versionCode, verified.versionCode)
+        assertEquals(setOf(signer), verified.signerSha256)
     }
 
     @Test fun rejectsChangedApkBytes() {

@@ -7,6 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 - Verify backed-up APK package names, versions, signing certificates and per-file SHA-256 digests against a manifest kept in app-private storage before reinstalling. Older backups without a trusted manifest are not silently installed.
+- Restoring an app now installs nothing when the backup cannot be proven: the APKs are hashed while they are streamed to the installer, the installed app's version and signing certificate are read back, and a backup that cannot be verified is never created in the first place.
 - Match DNS responses against the original transaction, opcode and complete Question Section.
 - Neutralize spreadsheet formula prefixes in CSV text fields while preserving numeric columns.
 - Do not retry a root package operation through the shell when the root result is uncertain; read the resulting package state first.

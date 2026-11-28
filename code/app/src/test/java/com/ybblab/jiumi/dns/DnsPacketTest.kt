@@ -42,6 +42,18 @@ class DnsPacketTest {
         assertFalse(DnsPacket.isAnswerTo(query, wrongCount, wrongCount.size))
     }
 
+    @Test fun acceptsFailureResponseWithoutQuestionSection() {
+        val query = query(name = "example.com", type = 1, qclass = 1)
+        // Some resolvers answer SERVFAIL/REFUSED without echoing the question section.
+        val servfail = response(query).also { put16(it, 2, 0x8182); put16(it, 4, 0) }
+        assertTrue(DnsPacket.isAnswerTo(query, servfail, servfail.size))
+        // Without a failure code the answer is not about this query at all.
+        val emptyNoError = response(query).also { put16(it, 4, 0) }
+        assertFalse(DnsPacket.isAnswerTo(query, emptyNoError, emptyNoError.size))
+        val wrongId = servfail.also { put16(it, 0, 0x0001) }
+        assertFalse(DnsPacket.isAnswerTo(query, wrongId, wrongId.size))
+    }
+
     @Test fun lengthBoundsTheReceivedDatagram() {
         val query = query()
         val padded = response(query) + ByteArray(32)

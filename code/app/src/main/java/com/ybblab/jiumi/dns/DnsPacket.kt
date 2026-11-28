@@ -181,7 +181,11 @@ object DnsPacket {
         if (queryFlags and 0x8000 != 0 || responseFlags and 0x8000 == 0) return false
         if (((queryFlags ushr 11) and 0x0F) != ((responseFlags ushr 11) and 0x0F)) return false
         val questionCount = u16(query, 4)
-        if (questionCount == 0 || questionCount > MAX_QUESTIONS || u16(boundedResponse, 4) != questionCount) return false
+        if (questionCount == 0 || questionCount > MAX_QUESTIONS) return false
+        val answered = u16(boundedResponse, 4)
+        // A server may answer a failure without echoing the question; accept that only for a failure code.
+        if (answered == 0) return (responseFlags and 0x000F) != 0
+        if (answered != questionCount) return false
         val requestQuestions = questions(query, questionCount) ?: return false
         val answerQuestions = questions(boundedResponse, questionCount) ?: return false
         return requestQuestions == answerQuestions

@@ -25,6 +25,19 @@ object BackupIntegrity {
     data class ApkIdentity(val packageName: String, val versionCode: Long, val signerSha256: List<String>)
     data class ApkRecord(val name: String, val size: Long, val sha256: String)
 
+    /**
+     * What a verified backup asserts: the manifest the caller must trust, the APK files to install
+     * (base first) and the identity every one of them was checked against.
+     */
+    data class Verified(
+        val apks: List<File>,
+        val records: Map<String, ApkRecord>,
+        val versionCode: Long,
+        val signerSha256: Set<String>
+    )
+
+    fun hex(bytes: ByteArray): String = bytes.toHex()
+
     fun certificateFingerprints(certificates: Collection<ByteArray>): List<String> =
         certificates.map(::sha256).distinct().sorted()
 
@@ -82,13 +95,13 @@ object BackupIntegrity {
             .put("apkFiles", files)
     }
 
-    /** Returns verified APK files in base-first order, or null for any missing/mismatched evidence. */
+    /** Returns the verified APKs and identity, or null for any missing/mismatched evidence. */
     fun verify(
         directory: File,
         expectedPackage: String,
         trustedMetadata: String,
         inspect: (File) -> ApkIdentity?
-    ): List<File>? = runCatching {
+    ): Verified? = runCatching {
         require(packageNamePattern.matches(expectedPackage))
         val dir = directory.canonicalFile
         require(dir.isDirectory)
@@ -140,7 +153,8 @@ object BackupIntegrity {
             require(identity.signerSha256.toSet() == expectedSigners) { "backup APK signer mismatch: ${record.name}" }
             file
         }
-        verified.sortedWith(compareBy<File> { if (it.name == "base.apk") 0 else 1 }.thenBy { it.name })
+        val files = verified.sortedWith(compareBy<File> { if (it.name == "base.apk") 0 else 1 }.thenBy { it.name })
+        Verified(files, expectedRecords, versionCode, expectedSigners)
     }.getOrNull()
 
     private fun ByteArray.toHex(): String = joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
