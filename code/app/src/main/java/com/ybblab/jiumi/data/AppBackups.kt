@@ -5,8 +5,10 @@ package com.ybblab.jiumi.data
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.ybblab.jiumi.probe.BackupIntegrity
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -19,10 +21,13 @@ import java.nio.file.StandardCopyOption
  * Backups sit in this app's external files, backups/<package>/, where the monitor (as the shell)
  * can read them to install; nothing else can. Each holds the APKs, meta.json and icon.png.
  */
-class AppBackups(context: Context) {
+class AppBackups(private val context: Context) {
     data class Backup(val pkg: String, val label: String, val uid: Int, val t: Long, val bytes: Long, val dir: File)
 
     private val root: File? = context.getExternalFilesDir(null)?.let { File(it, "backups") }
+    // The authoritative manifest stays in app-private storage; the shell-side Probe receives it
+    // over the owner-UID-checked Binder call when a restore is requested.
+    private val identities = File(context.filesDir, "backup-identities")
 
     @Synchronized
     fun list(): List<Backup> {
@@ -55,31 +60,82 @@ class AppBackups(context: Context) {
         val previous = File(base, "$PREVIOUS$pkg")
         restorePrevious(base, pkg)
         if (previous.exists()) return null
+        if (!identities.exists() && !identities.mkdirs()) return null
+        val stagedIdentity = File(identities, ".$pkg.new")
+        val trustedIdentity = File(identities, "$pkg.json")
         staged.deleteRecursively()
+        stagedIdentity.delete()
         if (!staged.mkdirs()) return null
+        var identityCommitted = false
         return try {
+            val pm = context.packageManager
+            val installed = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signerHashes = BackupIntegrity.certificateFingerprints(
+                installed.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+            )
+            if (signerHashes.isEmpty() || installed.longVersionCode < 0L) return null
+
+            val records = ArrayList<BackupIntegrity.ApkRecord>(sources.size)
+            val names = HashSet<String>()
             sources.forEachIndexed { index, path ->
                 val name = if (index == 0) "base.apk" else File(path).name
-                val apk = File(path)
-                if (apk.length() <= 0L) return null
-                apk.copyTo(File(staged, name))
+                if (!name.matches(Regex("[A-Za-z0-9._-]+\\.apk")) || !names.add(name)) return null
+                val sourceApk = File(path)
+                if (!sourceApk.isFile || sourceApk.length() <= 0L) return null
+                val copied = sourceApk.copyTo(File(staged, name), overwrite = false)
+                val archived = pm.getPackageArchiveInfo(copied.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES) ?: return null
+                val archivedSigners = BackupIntegrity.certificateFingerprints(
+                    archived.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+                )
+                if (archived.packageName != pkg || archived.longVersionCode != installed.longVersionCode ||
+                    archivedSigners != signerHashes) return null
+                records += BackupIntegrity.ApkRecord(name, copied.length(), BackupIntegrity.sha256(copied))
             }
+            if ("base.apk" !in names) return null
             icon?.let { b -> runCatching { File(staged, ICON).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
-            File(staged, META).writeText(JSONObject().put("label", label).put("uid", app.uid).put("t", System.currentTimeMillis()).toString())
+            val metadata = BackupIntegrity.metadata(pkg, label, app.uid, System.currentTimeMillis(),
+                installed.longVersionCode, signerHashes, records)
+            val manifest = metadata.toString()
+            File(staged, META).writeText(manifest)
+            stagedIdentity.writeText(manifest)
             if (dir.exists() && !move(dir, previous)) return null
             if (!move(staged, dir)) return null
+            if (!replace(stagedIdentity, trustedIdentity)) {
+                dir.deleteRecursively()
+                if (previous.exists()) move(previous, dir)
+                return null
+            }
+            identityCommitted = true
             read(dir)
-        } catch (_: java.io.IOException) {
+        } catch (_: Exception) {
             null
         } finally {
             staged.deleteRecursively()
-            restorePrevious(base, pkg)
+            stagedIdentity.delete()
+            if (identityCommitted) {
+                restorePrevious(base, pkg)
+            } else if (previous.exists()) {
+                dir.deleteRecursively()
+                move(previous, dir)
+            }
         }
+    }
+
+    /** Trusted restore manifest; intentionally not read from external/shared storage. */
+    @Synchronized
+    fun identity(pkg: String): String? {
+        if (!Management.isPackageName(pkg)) return null
+        val file = File(identities, "$pkg.json")
+        return runCatching {
+            file.takeIf { it.isFile && it.length() in 1..(64 * 1024L) }?.readText(Charsets.UTF_8)
+        }.getOrNull()
     }
 
     @Synchronized
     fun delete(pkg: String) {
+        if (!Management.isPackageName(pkg)) return
         get(pkg)?.dir?.deleteRecursively()
+        File(identities, "$pkg.json").delete()
     }
 
     /** Restores the previous complete backup if the process died between the two renames. */
@@ -87,21 +143,40 @@ class AppBackups(context: Context) {
         val dir = File(base, pkg)
         val previous = File(base, "$PREVIOUS$pkg")
         if (!previous.exists()) return
-        if (read(dir) != null) {
-            previous.deleteRecursively()
-        } else if (read(previous) != null && (!dir.exists() || dir.deleteRecursively())) {
-            move(previous, dir)
+        val currentReadable = read(dir) != null
+        val previousReadable = read(previous) != null
+        when {
+            currentReadable && matchesIdentity(dir, pkg) -> previous.deleteRecursively()
+            previousReadable && matchesIdentity(previous, pkg) && (!dir.exists() || dir.deleteRecursively()) -> move(previous, dir)
+            currentReadable -> previous.deleteRecursively()
+            previousReadable && (!dir.exists() || dir.deleteRecursively()) -> move(previous, dir)
+            else -> previous.deleteRecursively()
         }
     }
+
+    /** The external metadata is only a transaction marker; the private copy is authoritative. */
+    private fun matchesIdentity(dir: File, pkg: String): Boolean = runCatching {
+        val external = File(dir, META)
+        val trusted = File(identities, "$pkg.json")
+        external.isFile && trusted.isFile && external.length() in 1..(64 * 1024L) &&
+            external.length() == trusted.length() &&
+            external.readText(Charsets.UTF_8) == trusted.readText(Charsets.UTF_8)
+    }.getOrDefault(false)
 
     private fun move(from: File, to: File): Boolean = runCatching {
         Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
     }.isSuccess
 
+    private fun replace(from: File, to: File): Boolean = runCatching {
+        Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }.isSuccess
+
     private fun read(dir: File): Backup? {
-        val meta = runCatching { JSONObject(File(dir, META).readText()) }.getOrNull() ?: return null
+        val metadata = File(dir, META)
+        if (!metadata.isFile || metadata.length() !in 1..(64 * 1024L)) return null
+        val meta = runCatching { JSONObject(metadata.readText(Charsets.UTF_8)) }.getOrNull() ?: return null
         val apks = dir.listFiles { f -> f.name.endsWith(".apk") }.orEmpty()
-        if (apks.none { it.name == "base.apk" } || apks.any { !it.isFile || it.length() == 0L }) return null
+        if (apks.size !in 1..32 || apks.none { it.name == "base.apk" } || apks.any { !it.isFile || it.length() == 0L }) return null
         return Backup(dir.name, meta.optString("label", dir.name), meta.optInt("uid", -1), meta.optLong("t"), apks.sumOf { it.length() }, dir)
     }
 

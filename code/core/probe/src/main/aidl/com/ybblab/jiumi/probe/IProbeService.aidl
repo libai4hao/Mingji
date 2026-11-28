@@ -36,13 +36,15 @@ interface IProbeService {
      * Changes a package for the calling user: action "disable", "enable", "unsuspend", "uninstall"
      * (removes it and its data for this user; other users keep theirs), "remove" (a preinstalled app, for this user only), "restore"
      * (brings a removed preinstalled app back) or "reinstall" (installs the APKs the app backed up
-     * under its external files, backups/<packageName>/). Returns JSON {"ok":bool,"output":text}.
+     * under its external files, backups/<packageName>/). For reinstall, backupIdentity is the
+     * authenticated manifest supplied from app-private storage; other actions pass an empty string.
+     * Returns JSON {"ok":bool,"output":text}.
      * "failure", when known, is "PERMISSION_DENIED", "NOT_APPLIED" (the observed state differs from
      * the requested state), or "UNVERIFIED" (the state could not be read after the command).
      * "running", when available after a verified disable or removal, reports the observed process state.
      * For disable and enable, "path" lists the attempted shell command and, when used, framework Binder.
      */
-    String managePackage(String action, String packageName);
+    String managePackage(String action, String packageName, String backupIdentity);
     /**
      * Every package for the calling user as the shell sees it, which some phones hide from apps.
      * JSON with packages, packagesComplete, and modules when the APEX list could be read.

@@ -260,7 +260,7 @@ internal class ProbeService(
         }
     }
 
-    override fun managePackage(action: String, packageName: String): String {
+    override fun managePackage(action: String, packageName: String, backupIdentity: String): String {
         enforceOwner()
         // The app decides what may be changed; the monitor only refuses what is never a target.
         require(PACKAGE_NAME.matches(packageName)) { "not a package name" }
@@ -281,7 +281,11 @@ internal class ProbeService(
             "restore" -> changePackageState(listOf("cmd", "package", "install-existing") + target, user, packageName) { it.installed }
             // For this user only: the same app in a work profile or a second-space user stays.
             "uninstall" -> runPm(listOf("pm", "uninstall") + target).let { (ok, output) -> manageResult(ok, output) }
-            "reinstall" -> reinstall(user, packageName).let { (ok, output) -> manageResult(ok, output) }
+            "reinstall" -> reinstall(user, packageName, backupIdentity).let { (ok, output) ->
+                val unverified = !ok && output.startsWith(UNVERIFIED_PREFIX)
+                manageResult(ok, output.removePrefix(UNVERIFIED_PREFIX),
+                    if (unverified) PackageChangeFailure.UNVERIFIED else null)
+            }
             else -> throw IllegalArgumentException("unknown action $action")
         }
     }
@@ -450,23 +454,77 @@ internal class ProbeService(
      * Installs the APKs the app backed up in its external files. The system server cannot open files
      * on shared storage, so they are streamed to an install session through the shell instead.
      */
-    private fun reinstall(user: Int, pkg: String): Pair<Boolean, String> {
-        val dir = File("/storage/emulated/$user/Android/data/$packageName/files/backups/$pkg")
-        val apks = dir.listFiles { f -> f.isFile && f.name.endsWith(".apk") }.orEmpty().sortedBy { it.name }
-        if (apks.isEmpty()) return false to "no backup"
-        val created = Shell.run(listOf("pm", "install-create", "-r", "--user", "$user")).output
-        val session = Regex("\\[(\\d+)]").find(created)?.groupValues?.get(1) ?: return false to created
+    private fun reinstall(user: Int, pkg: String, trustedIdentity: String): Pair<Boolean, String> {
+        if (!PACKAGE_NAME.matches(pkg)) return false to "not a package name"
+        val backupRoot = File("/storage/emulated/$user/Android/data/$packageName/files/backups")
+        val dir = File(backupRoot, pkg)
+        val rootCanonical = runCatching { backupRoot.canonicalFile }.getOrNull() ?: return false to "backup directory unavailable"
+        val dirCanonical = runCatching { dir.canonicalFile }.getOrNull() ?: return false to "backup directory unavailable"
+        if (dirCanonical.parentFile != rootCanonical || !dirCanonical.isDirectory) return false to "invalid backup directory"
+
+        val trustedHashes = runCatching {
+            val entries = org.json.JSONObject(trustedIdentity).getJSONArray("apkFiles")
+            (0 until entries.length()).associate { index ->
+                val entry = entries.getJSONObject(index)
+                entry.getString("name") to entry.getString("sha256")
+            }
+        }.getOrNull() ?: return false to "${UNVERIFIED_PREFIX}trusted backup manifest is invalid"
+        val apks = BackupIntegrity.verify(dirCanonical, pkg, trustedIdentity) { apk ->
+            val archived = context.packageManager.getPackageArchiveInfo(
+                apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES
+            ) ?: return@verify null
+            val signers = BackupIntegrity.certificateFingerprints(
+                archived.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+            )
+            if (signers.isEmpty()) null else BackupIntegrity.ApkIdentity(
+                archived.packageName, archived.longVersionCode, signers
+            )
+        } ?: return false to "${UNVERIFIED_PREFIX}backup integrity verification failed; this backup predates identity verification or has been changed"
+
+        val created = runCatching { Shell.run(listOf("pm", "install-create", "-r", "--user", "$user")) }.getOrNull()
+            ?: return false to "could not create install session"
+        val session = Regex("\\[(\\d+)]").find(created.output)?.groupValues?.get(1)
+        if (created.exitCode != 0 || created.truncated || !created.output.contains("Success", ignoreCase = true) || session == null) {
+            session?.let { runCatching { Shell.run(listOf("pm", "install-abandon", it)) } }
+            return false to created.output.take(MAX_OUTPUT)
+        }
+
+        fun abandon() { runCatching { Shell.run(listOf("pm", "install-abandon", session)) } }
         for (apk in apks) {
+            // Re-check size and digest immediately before streaming to reduce the verification/use gap.
+            val recordHash = runCatching { BackupIntegrity.sha256(apk) }.getOrNull()
+            if (recordHash == null || !apk.isFile || apk.length() <= 0L) {
+                abandon()
+                return false to "backup APK changed during installation"
+            }
+            val expected = trustedHashes[apk.name]
+            if (expected == null || recordHash != expected) {
+                abandon()
+                return false to "backup APK changed during installation"
+            }
             val written = runCatching {
-                Shell.run(listOf("pm", "install-write", "-S", "${apk.length()}", session, apk.name, "-"), timeoutMs = 120_000, stdinFile = apk)
+                Shell.run(listOf("pm", "install-write", "-S", "${apk.length()}", session, apk.name, "-"),
+                    timeoutMs = 120_000, stdinFile = apk)
             }.getOrNull()
-            if (written == null || !written.output.contains("Success")) {
-                runCatching { Shell.run(listOf("pm", "install-abandon", session)) }
-                return false to (written?.output ?: "write failed")
+            if (written == null || written.exitCode != 0 || written.truncated ||
+                !written.output.contains("Success", ignoreCase = true)) {
+                abandon()
+                return false to (written?.output?.take(MAX_OUTPUT) ?: "write failed")
             }
         }
+
         val committed = runCatching { Shell.run(listOf("pm", "install-commit", session), timeoutMs = 120_000) }.getOrNull()
-        return (committed?.output?.contains("Success") == true) to committed?.output.orEmpty()
+        val commitReportedSuccess = committed != null && committed.exitCode == 0 && !committed.truncated &&
+            committed.output.contains("Success", ignoreCase = true)
+        // A lost/ambiguous commit response must be reconciled with PackageManager rather than retried.
+        val installed = runCatching { readPackageDump("packages", user)?.userStates?.get(pkg)?.installed }.getOrNull()
+        if (installed == true && commitReportedSuccess) return true to committed!!.output.take(MAX_OUTPUT)
+        return false to when {
+            installed == true -> "${UNVERIFIED_PREFIX}package is installed, but install result could not be verified: ${committed?.output.orEmpty()}".take(MAX_OUTPUT)
+            installed == null -> "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
+            committed == null -> "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
+            else -> committed?.output.orEmpty().take(MAX_OUTPUT).ifEmpty { "installation was not verified" }
+        }
     }
 
     private fun enforceOwner() {
@@ -480,6 +538,7 @@ internal class ProbeService(
         const val FIRST_MAKER_OP = 1_000
         const val PER_USER_RANGE = 100_000
         const val MAX_OUTPUT = 2_000
+        const val UNVERIFIED_PREFIX = "UNVERIFIED: "
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }
 }

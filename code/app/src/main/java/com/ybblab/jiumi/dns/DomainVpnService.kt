@@ -253,7 +253,7 @@ class DomainVpnService : VpnService() {
                 val packet = DatagramPacket(buffer, buffer.size)
                 try { socket.receive(packet) } catch (_: java.net.SocketTimeoutException) { continue }
                 // Only the answer to this query, from a server it was sent to.
-                if (packet.port != 53 || !isAnswerTo(query, buffer, packet.length)) continue
+                if (packet.port != 53 || !DnsPacket.isAnswerTo(query, buffer, packet.length)) continue
                 val from = packet.address
                 if (targets.none { it == from }) continue
                 return from to buffer.copyOf(packet.length)
@@ -273,12 +273,9 @@ class DomainVpnService : VpnService() {
             val input = DataInputStream(socket.getInputStream())
             ByteArray(input.readUnsignedShort()).also {
                 input.readFully(it)
-                check(isAnswerTo(query, it, it.size)) { "Unexpected DNS answer" }
+                check(DnsPacket.isAnswerTo(query, it, it.size)) { "Unexpected DNS answer" }
             }
         }
-
-    private fun isAnswerTo(query: ByteArray, response: ByteArray, length: Int): Boolean =
-        length >= 12 && response[0] == query[0] && response[1] == query[1] && response[2].toInt() and 0x80 != 0
 
     override fun onRevoke() {
         // Another VPN took over, or the user turned this one off in the system's settings.

@@ -489,7 +489,10 @@ class MonitorController(
                 val icon = runCatching { pm.getApplicationIcon(app).toBitmap(192, 192) }.getOrNull()
                 backups.create(app, app.loadLabel(pm).toString(), icon) ?: return@withLock failed
             }
-            val response = changePackage(service, pkg, action)
+            val backupIdentity = if (action == ManageAction.REINSTALL) {
+                backups.identity(pkg) ?: return@withLock ManageResult(ManageStatus.UNVERIFIED)
+            } else ""
+            val response = changePackage(service, pkg, action, backupIdentity)
             val ok = response?.optBoolean("ok") == true
             val stillInstalled = if (action == ManageAction.UNINSTALL && !ok) runCatching {
                 JSONObject(service.packageState(pkg, false)).opt("installed") as? Boolean
@@ -521,9 +524,11 @@ class MonitorController(
      * apps the user added (which the shell may always do), the monitor makes the change as the shell.
      * The answer has the monitor's shape: {"ok","output","failure"?,"running"?}.
      */
-    private fun changePackage(service: com.ybblab.jiumi.probe.IProbeService, pkg: String, action: ManageAction): JSONObject? {
+    private fun changePackage(
+        service: com.ybblab.jiumi.probe.IProbeService, pkg: String, action: ManageAction, backupIdentity: String = ""
+    ): JSONObject? {
         val result = changeAsRoot(service, pkg, action)
-            ?: runCatching { JSONObject(service.managePackage(action.id, pkg)) }.getOrNull()
+            ?: runCatching { JSONObject(service.managePackage(action.id, pkg, backupIdentity)) }.getOrNull()
         if (result != null) return result
         // A disconnected probe may have already sent the change. Do not start another attempt.
         return if (action == ManageAction.DISABLE || action == ManageAction.ENABLE) {
@@ -552,7 +557,9 @@ class MonitorController(
         val rootSelected = method == AccessMethod.ROOT || (method == AccessMethod.SHIZUKU && access.shizuku.refresh().root)
         if (!rootSelected) return null
         val output = access.asRoot(command, ROOT_COMMAND_MS)
-        if (output == null && action != ManageAction.DISABLE && action != ManageAction.ENABLE) return null
+        // null means the root request may have timed out or lost its response after execution.
+        // Keep this path authoritative: verify the resulting state below, but never fall back to
+        // a second shell command while the first root command's outcome is uncertain.
         val result = JSONObject().put("output", output.orEmpty().take(MAX_COMMAND_OUTPUT)).put("root", true)
         output?.let(PackageChangeFailure::fromCommandOutput)?.let { return result.put("ok", false).put("failure", it.name) }
         val state = runCatching { org.json.JSONObject(service.packageState(pkg, checkRunning)) }.getOrNull()

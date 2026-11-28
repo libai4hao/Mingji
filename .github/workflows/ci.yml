@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 ybblab
 # SPDX-License-Identifier: Apache-2.0
 #
-# On every push and pull request: lint and a debug build.
+# On every push and pull request: unit tests, lint and a debug build.
 name: CI
 on:
   push:
@@ -26,5 +26,5 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - name: Lint and debug build
-        run: ./gradlew --no-daemon :app:lintDebug :app:assembleDebug
+      - name: Unit tests, lint and debug build
+        run: ./gradlew --no-daemon :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug

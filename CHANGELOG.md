@@ -4,6 +4,14 @@ Notable changes to Jiumi, newest first. The English in-app update notes come fro
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Verify backed-up APK package names, versions, signing certificates and per-file SHA-256 digests against a manifest kept in app-private storage before reinstalling. Older backups without a trusted manifest are not silently installed.
+- Match DNS responses against the original transaction, opcode and complete Question Section.
+- Neutralize spreadsheet formula prefixes in CSV text fields while preserving numeric columns.
+- Do not retry a root package operation through the shell when the root result is uncertain; read the resulting package state first.
+- Add regression tests for backup integrity, DNS response matching and CSV formula injection, and run unit tests in CI.
+
 ## [0.7.1] - 2026-11-27
 
 - Improved Shizuku startup messages. Jiumi identifies failures in the connection, authorization, helper service, or monitor startup.
