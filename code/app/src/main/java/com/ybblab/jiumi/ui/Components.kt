@@ -257,7 +257,7 @@ fun SubScreen(title: String, onBack: (() -> Unit)?, bottomBar: @Composable () ->
             // A tab is named by the bar below it; only pages above the tabs carry a title.
             if (onBack != null) TopAppBar(
                 navigationIcon = {
-                    if (onBack != null) IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack) {
                         Icon(JiumiIcons.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },

@@ -26,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,8 +82,13 @@ fun FastScroller(
     // The gesture outlives changes of the list (more records load while dragging), so it reads them fresh.
     val currentFirst by rememberUpdatedState(first)
     val currentCount by rememberUpdatedState(count)
-    val position = if (dragging) dragFraction
-    else ((state.firstVisibleItemIndex - first).toFloat() / (count - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+    // Read through a derived state: the scroll position changes every frame, the thumb's fraction rarely.
+    val scrolled by remember(state, first, count) {
+        derivedStateOf {
+            ((state.firstVisibleItemIndex - first).toFloat() / (count - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+        }
+    }
+    val position = if (dragging) dragFraction else scrolled
     val under = (position * (count - 1)).toInt().coerceIn(0, count - 1)
     val bubble = if (dragging) label(under) else null
 
