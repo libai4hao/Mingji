@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: 2026 ybblab
 # SPDX-License-Identifier: Apache-2.0
 #
-# On every push and pull request: unit tests, lint and a debug build.
+# On every push and pull request, or on demand: unit tests, lint and a debug build.
 name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
