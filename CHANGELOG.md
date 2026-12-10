@@ -11,6 +11,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Remove five string resources no screen used.
 - The long wait for the system's "Allow debugging?" prompt no longer stays on the shell: only that one read waits 25 seconds, and later reads fail in seconds again on a half-dead connection.
 - Keep the pairing log bounded even when rotating it fails.
+- A Perfetto trace that was cut short is reported as "truncated trace" in the diagnostics instead of failing on an array index, so a broken trace reads the same as any other parse failure.
 
 ## [0.7.2] - 2026-12-11
 

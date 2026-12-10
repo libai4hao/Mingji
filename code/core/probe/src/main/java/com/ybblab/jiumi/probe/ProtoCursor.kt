@@ -56,10 +56,14 @@ internal class ProtoCursor(private val data: ByteArray, from: Int, private val t
         var result = 0L
         var shift = 0
         while (true) {
+            // A trace cut short (a killed recorder, a full disk) ends mid-varint: say so, rather than
+            // reading past the message into the next field or off the end of the array.
+            require(position < to) { "truncated trace" }
             val b = data[position++].toInt() and 0xff
             result = result or ((b and 0x7f).toLong() shl shift)
             if (b < 0x80) return result
             shift += 7
+            require(shift < 64) { "oversized varint" }
         }
     }
 
