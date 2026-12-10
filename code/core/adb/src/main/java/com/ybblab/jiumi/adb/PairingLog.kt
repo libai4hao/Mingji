@@ -13,7 +13,9 @@ class PairingLog(private val file: File) {
         Log.i(TAG, message)
         runCatching {
             file.parentFile?.mkdirs()
-            if (file.length() > MAX_BYTES) file.renameTo(File(file.path + ".1"))
+            // One rotate keeps the log under [MAX_BYTES]; were it to fail the file would only grow, so it
+            // is emptied instead. Diagnostics are worth less than a file that never stops growing.
+            if (file.length() > MAX_BYTES && !file.renameTo(File(file.path + ".1"))) file.writeText("")
             file.appendText("${System.currentTimeMillis()} $message\n")
         }
     }

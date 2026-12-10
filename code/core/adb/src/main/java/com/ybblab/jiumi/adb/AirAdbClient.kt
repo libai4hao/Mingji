@@ -135,12 +135,16 @@ class AirAdbClient(
         if (message.command == A_AUTH && allowUserAuthorization) {
             // A TLS-paired key may still need one explicit approval for the classic TCP transport.
             writeMessage(A_AUTH, ADB_AUTH_RSAPUBLICKEY, 0, adbKey.publicKeyBytes)
-            if (legacyOnly) socket.soTimeout = 25_000
+            if (legacyOnly) socket.soTimeout = AUTHORIZATION_WAIT_MS
             message = try {
                 readMessage()
             } catch (error: java.io.IOException) {
                 if (!legacyOnly) throw error
                 throw AirAdbAuthorizationException("ADB authorization did not complete", error)
+            } finally {
+                // The long window was for the user's tap on the system prompt; every read after it is a
+                // shell read again, and a half-dead connection should fail in seconds, not in 25.
+                if (legacyOnly) runCatching { socket.soTimeout = READ_TIMEOUT_MS }
             }
         }
         if (message.command == A_AUTH) {
@@ -226,6 +230,8 @@ class AirAdbClient(
         // 10s covers every legitimate read while bounding a half-dead connection to seconds instead of minutes.
         // Hot paths such as screenshots and injection have tighter wrapper timeouts (8s/15s); this is the floor for every read path.
         const val READ_TIMEOUT_MS = 10_000
+        /** How long the system's own "Allow debugging?" prompt may stay unanswered. */
+        const val AUTHORIZATION_WAIT_MS = 25_000
 
         fun String.adbPayload(): ByteArray = toByteArray(Charsets.UTF_8) + 0.toByte()
 

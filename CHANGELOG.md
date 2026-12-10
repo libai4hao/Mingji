@@ -9,6 +9,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Check the monitor's spool for free space when a segment is finished and every few hundred events, not for each event: a check lists the segments and asks the file system, tens of system calls that a busy session would pay several times a second.
 - An older build installed over a newer one starts the record over instead of failing to open the database; the history is what this phone observed, and the app opens.
 - Remove five string resources no screen used.
+- The long wait for the system's "Allow debugging?" prompt no longer stays on the shell: only that one read waits 25 seconds, and later reads fail in seconds again on a half-dead connection.
+- Keep the pairing log bounded even when rotating it fails.
 
 ## [0.7.2] - 2026-12-11
 
