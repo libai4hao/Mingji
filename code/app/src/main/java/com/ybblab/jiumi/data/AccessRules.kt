@@ -57,9 +57,12 @@ class AccessRules(
         .toString()
 
     companion object {
-        /** How often the monitor reads the socket tables; shorter connections may be missed. */
-        /** Reading the four socket tables takes a few milliseconds; every 2 s catches far more short connections than 5 s. */
-        private const val CONNECTION_POLL_MS = 2_000L
+        /**
+         * How often the monitor reads the socket tables; shorter connections may be missed. Reading
+         * the four tables takes a few milliseconds, and five seconds is what the READMEs promise and
+         * what the monitor falls back to; polling faster only helps connections shorter than that.
+         */
+        private const val CONNECTION_POLL_MS = 5_000L
 
         fun load(context: Context): AccessRules =
             parse(context.assets.open("rules/access_categories.json").bufferedReader().use { it.readText() })
