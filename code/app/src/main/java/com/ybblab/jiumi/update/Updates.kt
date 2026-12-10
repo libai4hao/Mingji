@@ -117,7 +117,10 @@ class Updates(private val context: Context, private val repository: String = Bui
         if (!enabled) return@withContext UpdateCheck.Disabled
         try {
             val body = get("https://github.com/$repository/releases/latest/download/release.json").use { c ->
-                when (c.responseCode) {
+                // The response code is asked for first: it is what follows the redirects.
+                val code = c.responseCode
+                requireHttps(c)
+                when (code) {
                     HttpURLConnection.HTTP_NOT_FOUND -> {
                         prefs.edit().remove(KEY_MANIFEST).putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
                         return@withContext UpdateCheck.NoRelease
@@ -150,7 +153,9 @@ class Updates(private val context: Context, private val repository: String = Bui
                 val digest = MessageDigest.getInstance("SHA-256")
                 var received = 0L
                 get(release.apkUrl).use { c ->
-                    if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
+                    val code = c.responseCode
+                    requireHttps(c)
+                    if (code !in 200..299) throw IOException("HTTP $code")
                     c.inputStream.use { input ->
                         target.outputStream().use { output ->
                             val buffer = ByteArray(64 * 1024)
@@ -215,6 +220,14 @@ class Updates(private val context: Context, private val repository: String = Bui
             useCaches = false
             setRequestProperty("User-Agent", "Jiumi-AppUpdate/${BuildConfig.VERSION_NAME}")
         }
+    }
+
+    /**
+     * Checks the scheme again once the response is in: HttpURLConnection follows a redirect to http://
+     * as readily as to https://, so checking the URL asked for is not enough to keep the fetch encrypted.
+     */
+    private fun requireHttps(connection: HttpURLConnection) {
+        if (connection.url.protocol != "https") throw IOException("updates are fetched over HTTPS only: ${connection.url}")
     }
 
     private companion object {
