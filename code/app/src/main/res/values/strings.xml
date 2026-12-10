@@ -39,9 +39,7 @@
     <string name="state_persistent">Always running as part of the system</string>
     <string name="section_network">Connect to the network</string>
     <string name="connected_to">Connected to %1$s</string>
-    <string name="section_environment">Environment</string>
     <string name="section_monitoring">Monitoring</string>
-    <string name="action_stop">Stop</string>
     <string name="settings_title">Settings</string>
     <string name="settings_monitor_summary">Service status, monitoring allowlist and domain recording</string>
     <string name="monitoring_exclusions">Monitoring allowlist</string>
@@ -59,7 +57,6 @@
     <string name="settings_management_summary">Network access, disabling and uninstalling apps</string>
     <string name="settings_about_summary">Version, updates and open-source licenses</string>
     <string name="section_appearance">Appearance</string>
-    <string name="settings_theme">Theme</string>
     <string name="settings_language">Language</string>
     <string name="theme_system">Follow system</string>
     <string name="theme_light">Light</string>
@@ -423,7 +420,6 @@
     <string name="key_action">Action</string>
     <string name="log_section_same_action">Calls of the same action</string>
     <string name="settings_export">Export logs</string>
-    <string name="section_data">Data</string>
     <string name="export_range_all">All records</string>
     <string name="action_export">Export</string>
     <string name="export_done">Exported</string>
@@ -731,7 +727,6 @@
     <string name="filter_all">All</string>
     <string name="filter_background">Background</string>
     <string name="about_website">Website</string>
-    <string name="access_title">Connect with</string>
     <string name="access_pick_one">Choose based on how debugging is enabled on this phone.</string>
     <string name="access_wireless">Wireless debugging</string>
     <string name="access_root">Root</string>

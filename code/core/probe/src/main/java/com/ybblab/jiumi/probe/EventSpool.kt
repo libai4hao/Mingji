@@ -47,16 +47,25 @@ internal class EventSpool(private val directory: File, private val segmentBytes:
             }
     }
 
+    /** Events kept between two checks for space; each check lists the segments and asks the file system. */
+    private var appendsSinceTrim = 0
+
     @Synchronized
     fun append(event: JSONObject) {
         if (exclusions.blocksEvent(event)) return
         // A copy, so the caller keeps its own object: the sequence number is the spool's, not theirs.
         val row = JSONObject(event.toString()).put("seq", ++seq)
-        if (current.length() >= segmentBytes || rotateAfterWriteFailure) current = segmentFile(seq)
+        val rotating = rotateAfterWriteFailure || current.length() >= segmentBytes
+        if (rotating) current = segmentFile(seq)
         rotateAfterWriteFailure = true
         current.appendText(row.toString() + "\n")
         rotateAfterWriteFailure = false
-        trim()
+        // Trim when a segment is done and now and then while one grows: a check per event would cost a
+        // listing of up to a few dozen segments plus a stat of each, tens of system calls per event.
+        if (rotating || ++appendsSinceTrim >= TRIM_EVERY_EVENTS) {
+            appendsSinceTrim = 0
+            trim()
+        }
     }
 
     /**
@@ -88,7 +97,10 @@ internal class EventSpool(private val directory: File, private val segmentBytes:
     @Synchronized
     fun sizeBytes(): Long = segments().sumOf { it.length() }
 
-    /** Drops the oldest segments while over the limit or short of space; the current one stays. */
+    /**
+     * Drops the oldest segments while over the limit or short of space; the current one stays. Run from
+     * [append] when a segment is finished and every [TRIM_EVERY_EVENTS] events, not for each event.
+     */
     private fun trim() {
         var all = segments()
         while (all.size > 1) {
@@ -137,6 +149,8 @@ internal class EventSpool(private val directory: File, private val segmentBytes:
         private const val PREFIX = "events-"
         private const val SUFFIX = ".jsonl"
         const val SEGMENT_BYTES = 8L * 1024 * 1024
+        /** How many events may go in between two checks for space; at most a few hundred KB of them. */
+        const val TRIM_EVERY_EVENTS = 256
         const val DEFAULT_LIMIT_BYTES = 256L * 1024 * 1024
         /** Whatever the limit, the monitor never fills the phone. */
         const val MIN_FREE_BYTES = 512L * 1024 * 1024

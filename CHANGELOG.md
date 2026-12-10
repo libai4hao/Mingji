@@ -6,6 +6,10 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Check the monitor's spool for free space when a segment is finished and every few hundred events, not for each event: a check lists the segments and asks the file system, tens of system calls that a busy session would pay several times a second.
+- An older build installed over a newer one starts the record over instead of failing to open the database; the history is what this phone observed, and the app opens.
+- Remove five string resources no screen used.
+
 ## [0.7.2] - 2026-12-11
 
 - Connection tables are read every five seconds, as the setup guide and the monitor's own default say, instead of twice as often.

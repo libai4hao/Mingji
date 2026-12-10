@@ -58,29 +58,29 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
-            """CREATE TABLE access (
+            """CREATE TABLE IF NOT EXISTS access (
                 t INTEGER NOT NULL, end_t INTEGER NOT NULL, op TEXT NOT NULL, uid INTEGER NOT NULL,
                 pkg TEXT, attr TEXT, count INTEGER NOT NULL, state TEXT, screen INTEGER,
                 result INTEGER NOT NULL, proxied INTEGER NOT NULL, source TEXT NOT NULL)"""
         )
         // NULLs are distinct in a plain UNIQUE constraint; compare missing package or tag as equal.
-        db.execSQL("CREATE UNIQUE INDEX access_identity ON access (t, op, uid, IFNULL(pkg, ''), IFNULL(attr, ''), source)")
-        db.execSQL("CREATE INDEX access_time ON access (t)")
-        db.execSQL("CREATE INDEX access_uid ON access (uid, t)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS access_identity ON access (t, op, uid, IFNULL(pkg, ''), IFNULL(attr, ''), source)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS access_time ON access (t)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS access_uid ON access (uid, t)")
         db.execSQL(
-            """CREATE TABLE process_start (
+            """CREATE TABLE IF NOT EXISTS process_start (
                 t INTEGER NOT NULL, pid INTEGER NOT NULL, uid INTEGER NOT NULL, process TEXT NOT NULL,
                 reason TEXT NOT NULL, component TEXT NOT NULL, UNIQUE (t, pid))"""
         )
-        db.execSQL("CREATE INDEX process_uid ON process_start (uid, t)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS process_uid ON process_start (uid, t)")
         db.execSQL(
-            """CREATE TABLE call (
+            """CREATE TABLE IF NOT EXISTS call (
                 t INTEGER NOT NULL, end_t INTEGER NOT NULL, uid INTEGER NOT NULL, pid INTEGER NOT NULL, process TEXT,
                 iface TEXT NOT NULL, method TEXT NOT NULL, count INTEGER NOT NULL, state TEXT, screen INTEGER)"""
         )
-        db.execSQL("CREATE UNIQUE INDEX call_identity ON call (t, uid, IFNULL(process, ''), iface, method)")
-        db.execSQL("CREATE INDEX call_uid ON call (uid, t)")
-        db.execSQL("CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS call_identity ON call (t, uid, IFNULL(process, ''), iface, method)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS call_uid ON call (uid, t)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)")
         // A new store is built as version 1 and taken through every step, as an old one is.
         onUpgrade(db, 1, VERSION)
     }
@@ -97,10 +97,28 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         if (oldVersion < 10) createPackageEventTable(db)
     }
 
+    /**
+     * An older build than the one that wrote this database cannot read it, and would fail on every
+     * read rather than once. What is kept here is what this phone observed, so the record starts
+     * over: an older app installed over a newer one opens with an empty history, not a crash.
+     *
+     * The tables are rebuilt at this version, while the opened database keeps the older version
+     * number, so every step of [onUpgrade] is written to run again without effect.
+     */
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        android.util.Log.w(TAG, "database at version $oldVersion, this build reads $newVersion: starting the record over")
+        val tables = db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
+            null
+        ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+        for (table in tables) db.execSQL("DROP TABLE IF EXISTS `$table`")
+        onCreate(db)
+    }
+
     /** The system's long-term access counts, one row per app, operation and time slot (see [OpCount]). */
     private fun createOpHistoryTable(db: SQLiteDatabase) {
         db.execSQL(
-            """CREATE TABLE op_history (
+            """CREATE TABLE IF NOT EXISTS op_history (
                 span_from INTEGER NOT NULL, span_to INTEGER NOT NULL, uid INTEGER NOT NULL, pkg TEXT NOT NULL, op TEXT NOT NULL,
                 fg INTEGER NOT NULL, bg INTEGER NOT NULL, fg_rejected INTEGER NOT NULL, bg_rejected INTEGER NOT NULL,
                 duration INTEGER NOT NULL, UNIQUE (span_from, uid, pkg, op))"""
@@ -168,12 +186,12 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
 
     private fun createLookupTable(db: SQLiteDatabase) {
         db.execSQL(
-            """CREATE TABLE dns (
+            """CREATE TABLE IF NOT EXISTS dns (
                 t INTEGER NOT NULL, end_t INTEGER NOT NULL, uid INTEGER NOT NULL, domain TEXT NOT NULL, qtype INTEGER NOT NULL,
                 answers TEXT NOT NULL, rcode INTEGER NOT NULL, count INTEGER NOT NULL)"""
         )
-        db.execSQL("CREATE INDEX dns_uid ON dns (uid, t)")
-        db.execSQL("CREATE INDEX dns_time ON dns (t)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS dns_uid ON dns (uid, t)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS dns_time ON dns (t)")
     }
 
     /**
@@ -219,14 +237,14 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
     }
 
     private fun createUserActionTable(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE user_action (t INTEGER NOT NULL, uid INTEGER NOT NULL, pkg TEXT NOT NULL, action TEXT NOT NULL)")
-        db.execSQL("CREATE INDEX user_action_pkg ON user_action (pkg, t)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS user_action (t INTEGER NOT NULL, uid INTEGER NOT NULL, pkg TEXT NOT NULL, action TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS user_action_pkg ON user_action (pkg, t)")
     }
 
     /** What happened to frozen apps without the user asking here: see [PackageEvent]. */
     private fun createPackageEventTable(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE package_event (t INTEGER NOT NULL, uid INTEGER NOT NULL, pkg TEXT NOT NULL, event TEXT NOT NULL)")
-        db.execSQL("CREATE INDEX package_event_pkg ON package_event (pkg, t)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS package_event (t INTEGER NOT NULL, uid INTEGER NOT NULL, pkg TEXT NOT NULL, event TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS package_event_pkg ON package_event (pkg, t)")
     }
 
     /**
@@ -267,8 +285,8 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
     }
 
     private fun createSessionTables(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE session (id INTEGER PRIMARY KEY AUTOINCREMENT, start_t INTEGER NOT NULL, end_t INTEGER)")
-        db.execSQL("CREATE TABLE monitor_event (t INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT, UNIQUE (t, state))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS session (id INTEGER PRIMARY KEY AUTOINCREMENT, start_t INTEGER NOT NULL, end_t INTEGER)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS monitor_event (t INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT, UNIQUE (t, state))")
     }
 
     /**
@@ -304,27 +322,38 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
     ).use { c -> buildList { while (c.moveToNext()) add(MonitorEvent(c.getLong(0), c.getString(1), c.getString(2))) } }
 
     private fun addCallThread(db: SQLiteDatabase) {
-        db.execSQL("ALTER TABLE call ADD COLUMN thread TEXT")
-        db.execSQL("DROP INDEX call_identity")
-        db.execSQL("CREATE UNIQUE INDEX call_identity ON call (t, uid, IFNULL(process, ''), IFNULL(thread, ''), iface, method)")
+        addColumn(db, "call", "thread", "TEXT")
+        db.execSQL("DROP INDEX IF EXISTS call_identity")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS call_identity ON call (t, uid, IFNULL(process, ''), IFNULL(thread, ''), iface, method)")
     }
 
     private fun createConnectionTable(db: SQLiteDatabase) {
         db.execSQL(
-            """CREATE TABLE connection (
+            """CREATE TABLE IF NOT EXISTS connection (
                 t INTEGER NOT NULL, end_t INTEGER NOT NULL, uid INTEGER NOT NULL, proto TEXT NOT NULL, addr TEXT NOT NULL,
                 port INTEGER NOT NULL, count INTEGER NOT NULL, state TEXT, screen INTEGER, UNIQUE (t, uid, proto, addr, port))"""
         )
-        db.execSQL("CREATE INDEX connection_uid ON connection (uid, t)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS connection_uid ON connection (uid, t)")
     }
 
     private fun addUnattendedBytes(db: SQLiteDatabase) {
-        db.execSQL("ALTER TABLE connection ADD COLUMN sent_unattended INTEGER")
+        addColumn(db, "connection", "sent_unattended", "INTEGER")
     }
 
     private fun addConnectionBytes(db: SQLiteDatabase) {
-        db.execSQL("ALTER TABLE connection ADD COLUMN sent INTEGER")
-        db.execSQL("ALTER TABLE connection ADD COLUMN received INTEGER")
+        addColumn(db, "connection", "sent", "INTEGER")
+        addColumn(db, "connection", "received", "INTEGER")
+    }
+
+    /**
+     * Adds [column] unless the table already has it. A step normally runs once; it also runs against a
+     * database [onDowngrade] rebuilt at this version, which already holds every column.
+     */
+    private fun addColumn(db: SQLiteDatabase, table: String, column: String, type: String) {
+        val present = db.rawQuery("PRAGMA table_info(`$table`)", null).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(1)) }.any { it == column }
+        }
+        if (!present) db.execSQL("ALTER TABLE `$table` ADD COLUMN $column $type")
     }
 
     fun insertConnection(db: SQLiteDatabase, c: Connection) {
@@ -497,6 +526,7 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
             ?: exclusions.hidesProcess(uid, process)
 
     private companion object {
+        const val TAG = "JiumiStore"
         const val VERSION = 10
         /** How far before a range the monitor's rows are read for one that still covers its start. */
         const val LONGEST_MONITOR_ROW_MS = 24 * 60 * 60_000L

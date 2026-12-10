@@ -39,9 +39,7 @@
     <string name="state_persistent">系统常驻运行</string>
     <string name="section_network">连接网络</string>
     <string name="connected_to">连接 %1$s</string>
-    <string name="section_environment">环境</string>
     <string name="section_monitoring">监测</string>
-    <string name="action_stop">停止</string>
     <string name="settings_title">设置</string>
     <string name="settings_monitor_summary">服务状态、监测白名单与域名记录</string>
     <string name="monitoring_exclusions">监测白名单</string>
@@ -59,7 +57,6 @@
     <string name="settings_management_summary">管理应用联网、停用与卸载</string>
     <string name="settings_about_summary">版本、更新与开源许可</string>
     <string name="section_appearance">外观</string>
-    <string name="settings_theme">主题</string>
     <string name="settings_language">语言</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
@@ -418,7 +415,6 @@
     <string name="key_action">动作</string>
     <string name="log_section_same_action">同一动作的系统调用</string>
     <string name="settings_export">导出日志</string>
-    <string name="section_data">数据</string>
     <string name="export_range_all">全部记录</string>
     <string name="action_export">导出</string>
     <string name="export_done">已导出</string>
@@ -722,7 +718,6 @@
     <string name="filter_all">全部</string>
     <string name="filter_background">后台</string>
     <string name="about_website">官网</string>
-    <string name="access_title">连接方式</string>
     <string name="access_pick_one">按手机当前的调试设置选择。</string>
     <string name="access_wireless">无线调试</string>
     <string name="access_root">Root</string>
