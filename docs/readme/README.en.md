@@ -15,6 +15,8 @@ See what apps do in the foreground and background, then decide to keep, restrict
 
 </div>
 
+> **This repository is a personal build.** It is a personal fork of [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Its APKs are signed with a separate, self-generated certificate, so they share the package name of the official release but not its signing key: neither can be installed over or upgraded to the other. The “Download APK” link above points to the upstream releases; this fork’s own builds are in [this repository’s releases](https://github.com/libai4hao/Jiumi/releases).
+
 ## A quick look at the app
 
 <p align="center">

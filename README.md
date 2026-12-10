@@ -15,6 +15,8 @@
 
 </div>
 
+> **本仓是个人构建。** 这是 [ybblab/Jiumi](https://github.com/ybblab/Jiumi) 的个人分支，安装包用独立的自签证书签名，与上游官方包同包名、签名不同，两者不能互相覆盖安装或升级。上方「下载 APK」指向上游 Releases；本仓的构建产物见[本仓 Releases](https://github.com/libai4hao/Jiumi/releases)。
+
 ## 界面速览
 
 <p align="center">
