@@ -57,6 +57,9 @@ object ProbeMain {
             // A signal ends app_process without cleanup and orphans its watcher; the supervisor's
             // restart (or the next start) removes it. Only this monitor's own command line matches.
             removeOrphanedWatchers()
+            // The framework asks for Looper.getMainLooper() (the handler below, and calls into it), so a
+            // plain prepare() would leave it null. The method is deprecated for apps, not for app_process.
+            @Suppress("DEPRECATION")
             Looper.prepareMainLooper()
             val context = ShellContext.create()
             val identity = PackageIdentity.capture(context, packageName)

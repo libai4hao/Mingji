@@ -50,10 +50,11 @@ internal class EventSpool(private val directory: File, private val segmentBytes:
     @Synchronized
     fun append(event: JSONObject) {
         if (exclusions.blocksEvent(event)) return
-        event.put("seq", ++seq)
+        // A copy, so the caller keeps its own object: the sequence number is the spool's, not theirs.
+        val row = JSONObject(event.toString()).put("seq", ++seq)
         if (current.length() >= segmentBytes || rotateAfterWriteFailure) current = segmentFile(seq)
         rotateAfterWriteFailure = true
-        current.appendText(event.toString() + "\n")
+        current.appendText(row.toString() + "\n")
         rotateAfterWriteFailure = false
         trim()
     }

@@ -243,7 +243,9 @@ internal class AccessWatcher(context: Context, private val spool: EventSpool, pr
 }
 
 /**
- * The arguments of one OnOpNotedListener call. Their shape depends on the Android release:
+ * The arguments of one OnOpNotedListener call. Their shape depends on the Android release, so each
+ * known shape is spelled out; a shape added later is refused rather than read by position, where a
+ * new argument between the old ones would pass for flags or result:
  * - Android 11: (code, uid, package, result), without attribution tag or flags
  * - Android 12–13: (code, uid, package, attributionTag, flags, result)
  * - later releases: (op, uid, package, attributionTag, flags, result), and on Android 15+ also
@@ -254,10 +256,12 @@ internal class NotedCall(
     val op: Any, val uid: Int, val pkg: String?, val attribution: String?, val flags: Int?, val result: Int
 ) {
     companion object {
-        fun parse(args: Array<Any?>): NotedCall = when {
-            args.size == 4 -> NotedCall(args[0]!!, args[1] as Int, args[2] as String?, null, null, args[3] as Int)
-            args.size >= 6 -> NotedCall(args[0]!!, args[1] as Int, args[2] as String?, args[3] as String?,
-                args[args.size - 2] as Int, args[args.size - 1] as Int)
+        fun parse(args: Array<Any?>): NotedCall = when (args.size) {
+            4 -> NotedCall(args[0]!!, args[1] as Int, args[2] as String?, null, null, args[3] as Int)
+            6 -> NotedCall(args[0]!!, args[1] as Int, args[2] as String?, args[3] as String?,
+                args[4] as Int, args[5] as Int)
+            7 -> NotedCall(args[0]!!, args[1] as Int, args[2] as String?, args[3] as String?,
+                args[5] as Int, args[6] as Int)
             else -> throw IllegalArgumentException("unexpected onOpNoted arity ${args.size}")
         }
     }
