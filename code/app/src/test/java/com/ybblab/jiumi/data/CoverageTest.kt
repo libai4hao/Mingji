@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.ybblab.jiumi.data
+
+import com.ybblab.jiumi.probe.ProbeProtocol
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * How much of a session the monitor really watched: the stretches between its notes, minus every
+ * silence too long to be one, computed without a phone.
+ */
+class CoverageTest {
+    private fun note(t: Long, state: String, reason: String? = null) = JiumiStore.MonitorEvent(t, state, reason)
+
+    private fun compute(start: Long, end: Long?, now: Long, vararg events: JiumiStore.MonitorEvent) =
+        Coverage.compute(start, end, events.toList(), now)
+
+    @Test fun aSessionWithNoSilenceIsCoveredInFull() {
+        val r = compute(
+            0, 1_200_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(600_000, "alive"), note(900_000, "alive"), note(1_200_000, "stop")
+        )
+        assertEquals(1_200_000L, r.coveredMs)
+        assertEquals(0, r.interruptions)
+        assertEquals(listOf(0L..1_200_000L), r.spans)
+        assertEquals(1_200_000L, r.lastSeen)
+    }
+
+    @Test fun aSilentGapBreaksTheSpanAndCountsAsAnInterruption() {
+        // 7 minutes of heartbeats, then 11:40 of silence, then heartbeats again.
+        val r = compute(
+            0, 1_200_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(1_000_000, "alive"), note(1_200_000, "stop")
+        )
+        assertEquals(500_000L, r.coveredMs)
+        assertEquals(1, r.interruptions)
+        assertEquals(listOf(0L..300_000L, 1_000_000L..1_200_000L), r.spans)
+    }
+
+    @Test fun aRestartWithinTheSessionIsAnInterruption() {
+        // The monitor is started again mid-session: what lies between the two is not watched.
+        val r = compute(
+            0, 900_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(600_000, "start"), note(900_000, "alive")
+        )
+        assertEquals(600_000L, r.coveredMs)
+        assertEquals(1, r.interruptions)
+        assertEquals(listOf(0L..300_000L, 600_000L..900_000L), r.spans)
+    }
+
+    @Test fun lostNotesAreCountedApartFromTheSpan() {
+        val r = compute(
+            0, 600_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(310_000, "lost", "12"), note(600_000, "alive")
+        )
+        assertEquals(600_000L, r.coveredMs)
+        assertEquals(12L, r.lostEvents)
+        assertEquals(0, r.interruptions)
+        // A note whose count cannot be read counts nothing rather than failing the session.
+        val unreadable = compute(0, 600_000, now = Long.MAX_VALUE, note(0, "start"), note(300_000, "lost", "?"))
+        assertEquals(0L, unreadable.lostEvents)
+    }
+
+    @Test fun aMonitorStartedJustBeforeTheSessionCountsFromItsStart() {
+        val r = compute(
+            600_000, 900_000, now = Long.MAX_VALUE,
+            note(300_000, "start"), note(600_000, "alive"), note(900_000, "alive")
+        )
+        assertEquals(300_000L, r.coveredMs)
+        assertEquals(0, r.interruptions)
+        assertEquals(listOf(600_000L..900_000L), r.spans)
+    }
+
+    @Test fun anOpenSessionCountsUpToNowOnlyWhileTheLastNoteIsRecent() {
+        val running = compute(0, null, now = 600_000, note(0, "start"), note(300_000, "alive"))
+        assertEquals(600_000L, running.coveredMs)
+        assertEquals(listOf(0L..600_000L), running.spans)
+        // Nearly half an hour of silence: the monitor is gone and this stretch is not counted.
+        val stalled = compute(0, null, now = 2_000_000, note(0, "start"), note(300_000, "alive"))
+        assertEquals(300_000L, stalled.coveredMs)
+    }
+
+    @Test fun aStoppedMonitorHasNoTailAndAPartialTraceIsMarked() {
+        val r = compute(0, null, now = 900_000, note(0, "start"), note(300_000, "stop", ProbeProtocol.STOP_PARTIAL_TRACE))
+        assertEquals(300_000L, r.coveredMs)
+        assertTrue(r.partialTrace)
+        val clean = compute(0, null, now = 900_000, note(0, "start"), note(300_000, "stop"))
+        assertFalse(clean.partialTrace)
+        assertEquals(0, clean.interruptions)
+    }
+
+    @Test fun aSessionWithNoNotesCoversNothing() {
+        val r = compute(0, 900_000, now = Long.MAX_VALUE)
+        assertEquals(0L, r.coveredMs)
+        assertEquals(0, r.interruptions)
+        assertNull(r.lastSeen)
+        assertTrue(r.spans.isEmpty())    }
+}
