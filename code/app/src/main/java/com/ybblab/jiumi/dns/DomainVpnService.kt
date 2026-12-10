@@ -14,6 +14,7 @@ import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.OsConstants
+import android.util.Log
 import com.ybblab.jiumi.JiumiApp
 import com.ybblab.jiumi.R
 import com.ybblab.jiumi.data.JiumiStore
@@ -188,15 +189,21 @@ class DomainVpnService : VpnService() {
     }
 
     private fun answerTcp(peer: DnsPacket.TcpSegment, message: ByteArray, complete: (ByteArray?) -> Unit) {
-        if (!submit {
-            val t = System.currentTimeMillis()
-            val uid = ownerOf(OsConstants.IPPROTO_TCP, DnsPacket.address(peer.src), peer.srcPort,
-                DnsPacket.address(peer.dst), peer.dstPort)
-            val network = upstream
-            val reply = servers.take(2).firstNotNullOfOrNull { server -> runCatching { tcp(server, network, message) }.getOrNull() }
-            complete(reply)
-            record(t, uid, message, reply)
-        }) complete(null)
+        // A thread per query, as for UDP. Past MAX_IN_FLIGHT the query is dropped rather than queued:
+        // the asking app retries, and nothing is recorded for a query that was never forwarded.
+        if (submit { answerTcpQuery(peer, message, complete) }) return
+        Log.w(TAG, "dns over tcp dropped: more than $MAX_IN_FLIGHT queries in flight")
+        complete(null)
+    }
+
+    private fun answerTcpQuery(peer: DnsPacket.TcpSegment, message: ByteArray, complete: (ByteArray?) -> Unit) {
+        val t = System.currentTimeMillis()
+        val uid = ownerOf(OsConstants.IPPROTO_TCP, DnsPacket.address(peer.src), peer.srcPort,
+            DnsPacket.address(peer.dst), peer.dstPort)
+        val network = upstream
+        val reply = servers.take(2).firstNotNullOfOrNull { server -> runCatching { tcp(server, network, message) }.getOrNull() }
+        complete(reply)
+        record(t, uid, message, reply)
     }
 
     private fun record(t: Long, uid: Int, message: ByteArray, reply: ByteArray?) {
@@ -301,6 +308,7 @@ class DomainVpnService : VpnService() {
     }
 
     companion object {
+        private const val TAG = "DomainVpnService"
         private const val ACTION_STOP = "com.ybblab.jiumi.dns.STOP"
         /** Private addresses of this VPN; only the DNS address is routed into it. */
         private const val VPN_ADDRESS = "10.215.173.1"
