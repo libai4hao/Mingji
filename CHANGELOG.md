@@ -22,6 +22,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - An app's screen reads its operations again as soon as a permission is granted or taken away, instead of showing what the old grant allowed until the page is opened again.
 - The Apps tab keeps its list until something here changes it, so coming back to the tab does not list every package on the device again.
 - A report no longer counts each app's process starts, a figure no screen displays.
+- The app icon is a new render of the same cat on its lilac ground, drawn so the artwork stays inside the circle launchers mask and crisp at every density.
 
 ## [0.7.2] - 2026-12-11
 
