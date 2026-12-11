@@ -10,7 +10,7 @@ from pathlib import Path
 
 from check_repository import (
     APP, BUILD, PROBE, PROTOCOL, ROOT, STORE, localization_errors, migration_steps,
-    native_provenance_errors, repository_errors, version_errors,
+    native_provenance_errors, readme_errors, repository_errors, version_errors,
 )
 from release import build_identity, check_release_body
 
@@ -111,6 +111,14 @@ class RepositoryContractsTest(unittest.TestCase):
         library = next((self.root / adb / "jniLibs").rglob("libadb.so"))
         library.write_bytes(b"other")
         self.assertIn("SHA-256 differs", "\n".join(native_provenance_errors(self.root)))
+
+    def test_translations_keep_the_sections_and_table_rows_of_the_readme(self):
+        page = "# Title\n\n## Features\n\n| Feature | What |\n| --- | --- |\n| One | First |\n"
+        self.put(Path("README.md"), page)
+        self.put(Path("docs/readme/README.en.md"), page)
+        self.assertEqual(list(readme_errors(self.root)), [])
+        self.put(Path("docs/readme/README.de.md"), page.replace("| One | First |\n", ""))
+        self.assertIn("keep the sections and table rows of README.md", "\n".join(readme_errors(self.root)))
 
     def test_repository_rejects_force_added_ignored_files(self):
         self.put(Path(".gitignore"), "/ignored.txt\n")

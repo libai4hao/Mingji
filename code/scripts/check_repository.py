@@ -16,6 +16,8 @@ from xml.etree import ElementTree
 from release import build_identity
 
 ROOT = Path(__file__).resolve().parents[2]
+README = Path("README.md")
+READMES = Path("docs/readme")
 APP = Path("code/app")
 ADB = Path("code/core/adb")
 PROBE = Path("code/core/probe")
@@ -172,6 +174,33 @@ def native_provenance_errors(root):
             yield f"{path}: SHA-256 differs from libadb provenance.json"
 
 
+def readme_shape(source):
+    """Heading levels and the number of data rows of each table, in document order."""
+    headings, tables, rows = [], [], 0
+    for line in source.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("|"):
+            rows += 1
+            continue
+        if rows:
+            tables.append(rows - 2)  # the header and the separator carry no content
+            rows = 0
+        if stripped.startswith("#"):
+            headings.append(len(stripped) - len(stripped.lstrip("#")))
+    if rows:
+        tables.append(rows - 2)
+    return headings, tables
+
+
+def readme_errors(root):
+    reference = readme_shape((root / README).read_text(encoding="utf-8"))
+    for path in sorted((root / READMES).glob("README.*.md")):
+        headings, tables = readme_shape(path.read_text(encoding="utf-8"))
+        if (headings, tables) != reference:
+            yield (f"{path.relative_to(root).as_posix()}: keep the sections and table rows of README.md "
+                   f"(headings {len(headings)} of {len(reference[0])}, table rows {tables} instead of {reference[1]})")
+
+
 def repository_errors(root, base):
     ignored = git(root, "ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore", "-z")
     for path in ignored.split("\0")[:-1]:
@@ -188,6 +217,7 @@ def main():
     try:
         errors = list(localization_errors(ROOT))
         errors.extend(native_provenance_errors(ROOT))
+        errors.extend(readme_errors(ROOT))
         errors.extend(repository_errors(ROOT, args.base))
     except (ValueError, OSError, ElementTree.ParseError, subprocess.CalledProcessError) as exc:
         sys.exit(str(exc))
