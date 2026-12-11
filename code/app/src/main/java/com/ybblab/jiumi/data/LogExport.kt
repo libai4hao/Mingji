@@ -65,7 +65,8 @@ class LogExport(
             }
 
             text("README.txt", if (only == null) readme else readme + "\n" + only.pkg + " " + label(only) + "\n")
-            text("summary.md", summary(shown, from, to, label, only, about(profile)))
+            val starts = store.processStarts(from, to, uid).filter { only == null || it.appKey == only }
+            text("summary.md", summary(shown, from, to, label, only, about(profile), starts))
             profile?.let { text("app/profile.json", it.toJson().toString(2)) }
             csv("timeline.csv", TIMELINE_HEADER, timelineRows(shown, label, name))
             csv("sessions.csv", listOf("id", "start", "end", "covered_minutes", "interruptions", "lost_records", "last_seen"),
@@ -114,6 +115,9 @@ class LogExport(
         private const val BOM = "\uFEFF"
         private const val PROVIDER_PREFIX = "ContentProvider@"
 
+        /** The longest the summary's list of reasons a process was started is allowed to get. */
+        private const val MAX_STARTS = 200
+
         val TIMELINE_HEADER = listOf(
             "time", "end_time", "time_ms", "app", "package", "uid", "app_kind", "routine_system_work", "record",
             "kind_of_data", "data", "action", "api", "count", "app_state", "screen_on", "refused",
@@ -139,10 +143,12 @@ class LogExport(
 
         /**
          * The window's totals as one Markdown table, busiest first, with the profile lines when there
-         * are any. Only what the record holds; it names no app good or bad.
+         * are any, then the app's kind-by-kind behaviour and the reasons its processes were started.
+         * Only what the record holds; it names no app good or bad.
          */
         fun summary(report: Report, from: Long, to: Long, label: (AppKey) -> String, only: AppKey? = null,
-                    about: List<Pair<String, String>> = emptyList()): String = buildString {
+                    about: List<Pair<String, String>> = emptyList(),
+                    starts: List<JiumiStore.ProcessStart> = emptyList()): String = buildString {
             appendLine("# Jiumi record summary")
             appendLine()
             appendLine("- Window: " + if (from <= 0) "every record kept, up to ${Csv.time(to)}"
@@ -153,14 +159,16 @@ class LogExport(
             appendLine("- Records: ${report.timeline.size} entries, ${report.apps.size} apps")
             appendLine()
             appendLine("Counts are what Jiumi recorded on this phone. `accesses` went through; `refused` were denied by the")
-            appendLine("system; `background` happened while the app was not in use; bytes are as the system counted them.")
-            appendLine("Every row behind these numbers is in timeline.csv and raw/.")
+            appendLine("system; `background` happened while the app was not in use; `process_starts` are times the system")
+            appendLine("started one of its processes (reasons below and in raw/process_starts.csv); bytes are as the system")
+            appendLine("counted them. Every row behind these numbers is in timeline.csv and raw/.")
             appendLine()
-            appendLine("| app | package | uid | kind | accesses | calls | refused | background | destinations | sent_bytes | received_bytes | kinds_of_data |")
-            appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|")
-            report.apps.sortedByDescending { it.accesses + it.calls }.forEach { a ->
+            val startsByKey = starts.groupBy { it.appKey }
+            appendLine("| app | package | uid | kind | accesses | calls | refused | background | process_starts | destinations | sent_bytes | received_bytes | kinds_of_data |")
+            appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+            report.apps.sortedByDescending { it.accesses + it.calls + startsByKey[it.key].orEmpty().size }.forEach { a ->
                 val cells = listOf(label(a.key), a.key.pkg.orEmpty(), a.key.uid, a.kind.id, a.accesses, a.calls, a.denied,
-                    a.background, a.destinations, a.traffic?.tx ?: "", a.traffic?.rx ?: "",
+                    a.background, startsByKey[a.key].orEmpty().size, a.destinations, a.traffic?.tx ?: "", a.traffic?.rx ?: "",
                     a.categories.joinToString(", ") { kind -> report.groupOf[kind]?.let { "$it/$kind" } ?: kind })
                 appendLine(cells.joinToString(" | ", "| ", " |") { it.toString().replace("|", "\\|").replace("\n", " ") })
             }
@@ -172,6 +180,68 @@ class LogExport(
                 appendLine()
                 about.forEach { (k, v) -> appendLine("- $k: $v") }
             }
+            // One app's export answers what it read, kind by kind: the totals table only lists the kinds.
+            if (only != null) byKind(report)?.let { rows ->
+                appendLine()
+                appendLine("## Behavior by kind of data")
+                appendLine()
+                appendLine("| group | kind_of_data | times | refused | first | last |")
+                appendLine("|---|---|---|---|---|---|")
+                rows.forEach { (kind, t) ->
+                    appendLine("| ${report.groupOf[kind] ?: "-"} | $kind | ${t.count} | ${t.refused} | " +
+                        "${Csv.time(t.first) ?: "-"} | ${Csv.time(t.last) ?: "-"} |")
+                }
+            }
+            if (starts.isNotEmpty()) {
+                appendLine()
+                appendLine("## Process starts by reason")
+                appendLine()
+                appendLine("As the system reports it: why it started a process of the app, and which component it started for.")
+                appendLine()
+                appendLine("| app | reason | component | count |")
+                appendLine("|---|---|---|---|")
+                starts.groupingBy { Triple(it.appKey, it.reason, it.component) }.eachCount().entries
+                    .sortedWith(compareByDescending<Map.Entry<Triple<AppKey, String, String>, Int>> { it.value }
+                        .thenBy { it.key.second })
+                    .take(MAX_STARTS).forEach { (k, count) ->
+                        appendLine("| ${label(k.first)} | ${k.second.ifEmpty { "-" }} | ${k.third.ifEmpty { "-" }} | $count |")
+                    }
+            }
+        }
+
+        /** What a window read per kind of data: how often, how much was refused, and when. */
+        private class KindTotals {
+            var count = 0
+            var refused = 0
+            var first = Long.MAX_VALUE
+            var last = Long.MIN_VALUE
+
+            fun add(t: Long, count: Int, refused: Int) {
+                this.count += count
+                this.refused += refused
+                first = minOf(first, t)
+                last = maxOf(last, t)
+            }
+        }
+
+        /** Reads per kind of data in [report], most first; null when it holds none. */
+        private fun byKind(report: Report): List<Pair<String, KindTotals>>? {
+            val totals = LinkedHashMap<String, KindTotals>()
+            report.timeline.asSequence().flatMap { entry ->
+                ((entry.item as? TimelineItem.Segment)?.members ?: listOf(entry.item)).asSequence()
+            }.forEach { item ->
+                when (item) {
+                    // A refused attempt gave the app nothing, so it is counted apart, as in the totals table.
+                    is TimelineItem.AccessItem -> totals.getOrPut(item.category) { KindTotals() }.add(item.access.t,
+                        if (item.access.denied) 0 else item.access.count, if (item.access.denied) item.access.count else 0)
+                    is TimelineItem.CallItem -> totals.getOrPut(item.category) { KindTotals() }
+                        .add(item.call.t, item.call.count, 0)
+                    // Network rows are conversations, not reads, and the other records carry no kind.
+                    else -> Unit
+                }
+            }
+            if (totals.isEmpty()) return null
+            return totals.entries.sortedByDescending { it.value.count }.map { it.key to it.value }
         }
 
         /** Every record of the timeline, segments opened into their records, newest first. */

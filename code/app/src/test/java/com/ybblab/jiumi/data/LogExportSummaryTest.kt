@@ -16,12 +16,22 @@ class LogExportSummaryTest {
         key = key, accesses = accesses, calls = calls, categories = listOf("cat_contacts"), last = 0,
         background = background, denied = denied, destinations = destinations, traffic = traffic)
 
-    private fun report(vararg apps: AppSummary) = Report(
-        from = 0, groups = emptyList(), apps = apps.toList(),
+    private fun report(vararg apps: AppSummary, timeline: List<LogEntry> = emptyList()) = Report(
+        from = 0, groups = emptyList(), apps = apps.toList(), timeline = timeline,
         groupOf = mapOf("cat_contacts" to "group_personal"))
 
-    private fun md(app: AppSummary = summary(), only: AppKey? = key, about: List<Pair<String, String>> = emptyList()) =
-        LogExport.summary(report(app), 0, 60_000, { "微信" }, only = only, about = about)
+    private fun md(app: AppSummary = summary(), only: AppKey? = key, about: List<Pair<String, String>> = emptyList(),
+                   timeline: List<LogEntry> = emptyList(), starts: List<JiumiStore.ProcessStart> = emptyList()) =
+        LogExport.summary(report(app, timeline = timeline), 0, 60_000, { "微信" }, only = only, about = about,
+            starts = starts)
+
+    private fun start(t: Long, process: String = "com.tencent.mm", reason: String = "provider",
+                      component: String = "com.tencent.mm/.S") =
+        JiumiStore.ProcessStart(t, pid = 1, uid = 10_350, process = process, reason = reason, component = component)
+
+    private fun access(t: Long, category: String, count: Int = 1, denied: Boolean = false) = TimelineItem.AccessItem(
+        JiumiStore.Access(t, t, "android:read_contacts", 10_350, "com.tencent.mm", null, count, "fg", true,
+            if (denied) 1 else 0, false, "appops"), category)
 
     @Test
     fun aRecordOfOneAppNamesItAndCountsWhatTheRecordHolds() {
@@ -30,14 +40,14 @@ class LogExportSummaryTest {
 
         assertTrue(text.startsWith("# Jiumi record summary"))
         assertTrue(text.contains("- App: 微信 (com.tencent.mm, uid 10350)"))
-        assertTrue(text.contains("| 微信 | com.tencent.mm | 10350 | third_party | 12 | 5 | 2 | 3 | 1 | 2048 | 4096 | group_personal/cat_contacts |"))
+        assertTrue(text.contains("| 微信 | com.tencent.mm | 10350 | third_party | 12 | 5 | 2 | 3 | 0 | 1 | 2048 | 4096 | group_personal/cat_contacts |"))
     }
 
     @Test
     fun bytesTheSystemDidNotCountAreLeftEmptyRatherThanZero() {
         val text = md()
 
-        assertTrue(text.contains("| 微信 | com.tencent.mm | 10350 | third_party | 0 | 0 | 0 | 0 | 0 |  |  | group_personal/cat_contacts |"))
+        assertTrue(text.contains("| 微信 | com.tencent.mm | 10350 | third_party | 0 | 0 | 0 | 0 | 0 | 0 |  |  | group_personal/cat_contacts |"))
     }
 
     @Test
@@ -100,5 +110,55 @@ class LogExportSummaryTest {
 
         assertTrue(text.contains("| 微信 | com.tencent.mm |"))
         assertTrue(!text.contains("## App profile"))
+    }
+
+    @Test
+    fun theStartsTableCountsThemPerAppAndNamesTheReason() {
+        val text = md(starts = listOf(start(1_000), start(2_000),
+            start(3_000, reason = "broadcast", component = "com.tencent.mm/.B")))
+
+        assertTrue(text.contains("## Process starts by reason"))
+        assertTrue(text.contains("| 微信 | provider | com.tencent.mm/.S | 2 |"))
+        assertTrue(text.contains("| 微信 | broadcast | com.tencent.mm/.B | 1 |"))
+        assertTrue(text.indexOf("| 2 |") < text.indexOf("| 1 |"))
+    }
+
+    @Test
+    fun aStartTheSystemDidNotExplainIsListedWithADash() {
+        val text = md(starts = listOf(start(1_000, reason = "", component = "")))
+
+        assertTrue(text.contains("| 微信 | - | - | 1 |"))
+    }
+
+    @Test
+    fun theStartsColumnCountsWhatTheTableThenLists() {
+        val text = md(summary(accesses = 1), starts = listOf(start(1_000), start(2_000), start(3_000)))
+
+        assertTrue(text.contains("| 1 | 0 | 0 | 0 | 3 |"))
+    }
+
+    @Test
+    fun noStartsNoTable() {
+        assertTrue(!md().contains("## Process starts by reason"))
+    }
+
+    @Test
+    fun oneAppsExportSaysHowOftenItReadEachKindOfData() {
+        val text = md(timeline = listOf(LogEntry(key, access(1_000, "cat_contacts", count = 3)),
+            LogEntry(key, access(2_000, "cat_contacts", count = 2, denied = true)),
+            LogEntry(key, access(3_000, "cat_location", count = 1))))
+
+        assertTrue(text.contains("## Behavior by kind of data"))
+        assertTrue(text.contains("| group_personal | cat_contacts | 3 | 2 | "))
+        assertTrue(text.indexOf("cat_contacts") < text.indexOf("cat_location"))
+    }
+
+    @Test
+    fun aWholePhoneRecordKeepsThePerAppTableAmountsOut() {
+        val text = md(only = null, timeline = listOf(LogEntry(key, access(1_000, "cat_contacts"))),
+            starts = listOf(start(1_000)))
+
+        assertTrue(!text.contains("## Behavior by kind of data"))
+        assertTrue(text.contains("## Process starts by reason"))
     }
 }

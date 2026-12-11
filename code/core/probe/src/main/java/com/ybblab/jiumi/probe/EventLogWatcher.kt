@@ -21,9 +21,6 @@ internal class EventLogWatcher(
     @Volatile private var finishing = false
     @Volatile private var child: Process? = null
 
-    // "1794279187.669  639  677 I am_proc_start: [0,3599,10150,com.example,service,{com.example/.Sync}]"
-    private val procStart = Regex("^\\s*(\\d+)\\.(\\d{3})\\s.*am_proc_start: \\[(\\d+),(\\d+),(\\d+),([^,]+),([^,]*),(.*)]\\s*$")
-
     override fun run() {
         while (!finishing) {
             runCatching {
@@ -55,23 +52,52 @@ internal class EventLogWatcher(
     }
 
     private fun handle(line: String) {
-        val m = procStart.find(line) ?: return
-        val processName = m.groupValues[6]
-        if (processName == ownPackage) onOwnStart()
+        val start = parse(line) ?: return
+        if (start.process == ownPackage) onOwnStart()
         runCatching {
             spool.append(JSONObject()
                 .put("kind", "proc_start")
-                .put("t", m.groupValues[1].toLong() * 1000 + m.groupValues[2].toLong())
-                .put("pid", m.groupValues[4].toInt())
-                .put("uid", m.groupValues[5].toInt())
-                .put("process", processName)
-                .put("reason", m.groupValues[7])
-                .put("component", m.groupValues[8].trim('{', '}')))
+                .put("t", start.t)
+                .put("pid", start.pid)
+                .put("uid", start.uid)
+                .put("process", start.process)
+                .put("reason", start.reason)
+                .put("component", start.component))
         }
     }
+
+    /** A start as the event log reports it. */
+    internal class Start(val t: Long, val pid: Int, val uid: Int, val process: String, val reason: String, val component: String)
 
     companion object {
         /** Starts from new entries only; history before the monitor started is not replayed. */
         val COMMAND = listOf("logcat", "-b", "events", "-v", "epoch", "-T", "1", "am_proc_start:I", "*:S")
+
+        // "1794279187.669  639  677 I am_proc_start: [0,3599,10150,com.example,service,{com.example/.Sync}]"
+        // Newer builds append the result after the component, as in "...{com.example/.Sync},NULL]".
+        private val procStart =
+            Regex("^\\s*(\\d+)\\.(\\d{3})\\s.*am_proc_start: \\[(\\d+),(\\d+),(\\d+),([^,]+),([^,]*),(.*)]\\s*$")
+
+        /** [line] as a start, or null when it is not one. */
+        internal fun parse(line: String): Start? {
+            val m = procStart.find(line) ?: return null
+            return Start(
+                t = m.groupValues[1].toLong() * 1000 + m.groupValues[2].toLong(),
+                pid = m.groupValues[4].toIntOrNull() ?: return null,
+                uid = m.groupValues[5].toIntOrNull() ?: return null,
+                process = m.groupValues[6],
+                reason = m.groupValues[7],
+                component = component(m.groupValues[8])
+            )
+        }
+
+        /** The component named between the log's braces, or the first field written when it named none. */
+        private fun component(text: String): String {
+            val from = text.indexOf('{')
+            val to = text.lastIndexOf('}')
+            if (from >= 0 && to > from) return text.substring(from + 1, to)
+            // Without braces the text runs on into whatever the build writes after the component.
+            return text.substringBefore(',').trim()
+        }
     }
 }

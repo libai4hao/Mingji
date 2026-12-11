@@ -50,7 +50,7 @@ See what apps do in the foreground and background, then decide to keep, restrict
 | System history | Open an app's details to see the permission access records and totals Android retains, including some activity from before monitoring began. |
 | App profile | Open an app's details to see what the phone reports about it: version and SDK levels, APK size and splits, cleartext HTTP and debuggable, shared user ID, signing certificate fingerprints (tap to copy), apps sharing its UID or its signer, native libraries by architecture, and its declared components of all four kinds. Only what the phone reports, with long lists showing their first 20 until asked for the rest. |
 | App order | In Settings › App management › App order, sort by name, or by install, disable or uninstall time within each group, newest or oldest first. An app whose time is unknown is listed last. |
-| Export one app | From an app's details, export that app's records: the same archive as Settings › Logs › Export logs, plus `summary.md` (the window's totals in one table) and `app/profile.json` (what the phone reports about the app). |
+| Export one app | From an app's details, export that app's records: the same archive as Settings › Logs › Export logs, plus `summary.md` (the window's totals in one table, with a table per kind of data and one of the reasons processes were started) and `app/profile.json` (what the phone reports about the app). |
 
 ### Monitoring and records
 
@@ -58,7 +58,7 @@ See what apps do in the foreground and background, then decide to keep, restrict
 | --- | --- |
 | Monitoring allowlist | Choose apps not to monitor under Settings › Monitoring › Monitoring allowlist. Jiumi makes no new records for them and hides saved ones. Removing an app shows its records again. Activity while excluded is never backfilled. |
 | Notifications | While monitoring, a notification shows how long it has run, with a stop button; turn it off in Settings › Notifications. With Show summary on, it shows the session’s **accesses and how many were in the background**, naming no app. With Attention alerts on, you are notified when an app newly raises an item that needs attention, once per app and item in a session. |
-| Log export | In Settings › Logs › Export logs, save records for a selected time range as a ZIP: the records one by one, each monitoring session, the raw tables, and a `summary.md` of totals. |
+| Log export | In Settings › Logs › Export logs, save records for a selected time range as a ZIP: the records one by one, each monitoring session, the raw tables, and a `summary.md` of totals with the reasons processes were started. |
 
 ## Manage apps
 
