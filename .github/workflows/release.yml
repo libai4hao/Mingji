@@ -4,7 +4,8 @@
 # Builds, signs and verifies the APK for an existing version tag, and creates a draft release with the
 # APK, its SHA-256 and release.json: the one file the app reads to learn of a new version, from
 # github.com/<repo>/releases/latest/download/release.json (never GitHub's API). Publishing the draft
-# makes it the latest release, and the app offers it. Adapted from Droidance.
+# makes it the latest release, and the app offers it. The artifact-only option leaves release
+# creation to the caller. Adapted from Droidance.
 name: Prepare release draft
 on:
   workflow_dispatch:
@@ -21,6 +22,10 @@ on:
         description: Bilingual GitHub release body
         required: true
         type: string
+      artifact_only:
+        description: Upload the verified files without creating a GitHub release
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -53,12 +58,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NOTES_ZH: ${{ inputs.release_notes_zh }}
           RELEASE_BODY: ${{ inputs.release_body }}
+          ARTIFACT_ONLY: ${{ inputs.artifact_only }}
+          ARTIFACT_ONLY: ${{ inputs.artifact_only }}
         run: |
           test -n "${RELEASE_BODY//[[:space:]]/}"
           git merge-base --is-ancestor "refs/tags/$RELEASE_TAG^{commit}" origin/main
           python3 code/scripts/release.py identity --tag "$RELEASE_TAG" --output "$RUNNER_TEMP/release"
           printf '%s\n' "$RELEASE_BODY" > "$RUNNER_TEMP/release/release-notes.md"
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if [ "$ARTIFACT_ONLY" != "true" ] && gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'A release or draft already exists for this tag; its assets will not be replaced'; exit 1
           fi
       - name: Build unsigned release APK
@@ -95,7 +102,19 @@ jobs:
           "$tools/apksigner" verify --print-certs "$apk"
           python3 code/scripts/release.py verify-apk --identity "$RUNNER_TEMP/release/identity.json" --apk "$apk" \
             --sdk "$sdk" --certificate "$SIGNING_CERT_SHA256"
+      - name: Upload verified release files
+        if: inputs.artifact_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: jiumi-${{ inputs.tag }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/release/*.apk
+            ${{ runner.temp }}/release/*.sha256
+            ${{ runner.temp }}/release/release.json
+            ${{ runner.temp }}/release/release-notes.md
       - name: Create draft release with the APK and release.json
+        if: ${{ !inputs.artifact_only }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
