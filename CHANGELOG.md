@@ -6,6 +6,9 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Settings › App management gains 「特殊权限」: which apps the phone reports as set to allow, or set off, for display over other apps, modify system settings, all files access and usage access. Allowed apps are listed one by one and refused or ignored ones counted; the page reads only, since the system's own settings is where these are granted, and an access the phone does not answer for is named apart instead of shown empty (probe protocol 33).
+- The four lists come from three app-ops queries per access rather than one read per app, so the whole phone costs a dozen shell commands.
+
 ## [0.12.0] - 2026-12-12
 
 - Settings › App management gains 「我改过的」: what Jiumi changed and the system still reports as in effect, one row per change — permissions and special access it turned off, a standby bucket it restricted, a battery exemption it removed — each read back from the system before it is listed, and each put back from this page; network rules stay with Network access (probe protocol 32).
