@@ -99,10 +99,11 @@ class JiumiSyncTest {
 
         override fun readHistoricalOps(sinceTime: Long, skip: Int, max: Int): String = "[]"
 
-        override fun protocolVersion(): Int = 27
+        override fun protocolVersion(): Int = 28
         override fun attach(token: android.os.IBinder) = Unit
         override fun configure(config: String) = Unit
         override fun footprint(): String = ""
+        override fun diagnostics(): String = "{}"
         override fun finishRecording(): Boolean = false
         override fun shutdown() = Unit
         override fun managePackage(action: String, packageName: String, backupIdentity: String): String = "{}"

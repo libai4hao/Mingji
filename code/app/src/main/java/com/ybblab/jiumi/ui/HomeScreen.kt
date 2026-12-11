@@ -60,6 +60,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -518,20 +519,26 @@ private fun SessionStrip(state: MonitorController.UiState, controller: MonitorCo
         formatCount((live?.total ?: 0).toLong()) + stringResource(R.string.chart_unit_times) to stringResource(R.string.stat_accesses),
         state.footprint?.let { "${(it.pssKb / 1024).toInt()} MB" to stringResource(R.string.stat_memory) }
     )
-    MonitorCapsule(
-        tone = chartColor, live = true,
-        title = stringResource(R.string.monitor_live),
-        clock = clock(session.coverage.coveredMs + (now - session.measuredAt).coerceAtLeast(0L)),
-        corner = {
-            Box(Modifier.semantics { contentDescription = stopLabel }) {
-                StopButton(enabled = state.busy == null, onClick = controller::stopMonitor)
-            }
-        },
-        detail = {
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp)) { Figures(figures) }
-        },
-        message = if (state.busy == Busy.STOPPING) stringResource(R.string.monitor_saving) else statusMessage(state)
-    )
+    Column {
+        MonitorCapsule(
+            tone = chartColor, live = true,
+            title = stringResource(R.string.monitor_live),
+            clock = clock(session.coverage.coveredMs + (now - session.measuredAt).coerceAtLeast(0L)),
+            corner = {
+                Box(Modifier.semantics { contentDescription = stopLabel }) {
+                    StopButton(enabled = state.busy == null, onClick = controller::stopMonitor)
+                }
+            },
+            detail = {
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp)) { Figures(figures) }
+            },
+            message = if (state.busy == Busy.STOPPING) stringResource(R.string.monitor_saving) else statusMessage(state)
+        )
+        // Retrying is offered by the stop button; when the monitor keeps not answering, the session can still end.
+        if (state.problem == Problem.STOP && state.busy == null) {
+            TextButton(onClick = controller::endAnyway) { Text(stringResource(R.string.action_end_anyway)) }
+        }
+    }
 }
 
 /** The session is open but the monitor stopped (a reboot, Wireless debugging off): resume it, or end it. */
@@ -869,6 +876,7 @@ private fun problemText(problem: Problem): String = stringResource(
         Problem.START_NO_REPLY -> R.string.error_probe_start_no_reply
         Problem.STOP -> R.string.error_service_stop
         Problem.STOP_PARTIAL -> R.string.error_service_stop_partial
+        Problem.ENDED_UNCONFIRMED -> R.string.error_service_ended_unconfirmed
         Problem.SHIZUKU_CONNECTION -> R.string.error_shizuku_connection
         Problem.SHIZUKU_AUTHORIZATION -> R.string.error_shizuku_authorization
         Problem.SHIZUKU_UNSUPPORTED -> R.string.error_shizuku_unsupported

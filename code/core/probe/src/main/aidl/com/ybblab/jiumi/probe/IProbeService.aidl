@@ -29,6 +29,11 @@ interface IProbeService {
     String readHistoricalOps(long sinceTime, int skip, int max);
     /** The monitor's own resource use. Returns JSON. */
     String footprint();
+    /**
+     * For a problem report: JSON {"uid","pid","context" (its SELinux context),"uptimeMs","log" (the
+     * end of its own log: collectors started or refused, exits)}. Holds no recorded events.
+     */
+    String diagnostics();
     /** Stops the collectors, writes their remaining events, and returns true if trace records were lost. */
     boolean finishRecording();
     void shutdown();

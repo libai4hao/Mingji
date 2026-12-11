@@ -29,6 +29,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 - A failed pairing says which part failed (no endpoint found, handshake refused, key unavailable) instead of one generic message.
 - Pairing works on Android 11: the TLS keying material the protocol needs is taken from Conscrypt there, since the platform's export API starts at Android 12.
 - A connection that fails after pairing can be retried from the pairing page without a new code, and the pairing log can be copied from there, with the state it was written in, for a report.
+- A stop gives up after 30 seconds instead of waiting on a monitor that hangs, and a stop that could not be confirmed offers to end the session anyway.
+- The exported log adds diagnostics/monitor.txt: the phone, how the monitor was started, its identity, SELinux context and own log, and what failed in reaching it. It holds no records.
 - Records are kept for 30 days, rolling: older monitoring rows and sessions are dropped once an hour, so the store stops growing and reports stop getting slower. What you did to apps is kept, and the time columns are indexed so the drop is cheap.
 
 ## [0.7.2] - 2026-12-11

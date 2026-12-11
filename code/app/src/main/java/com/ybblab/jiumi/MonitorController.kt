@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -109,7 +110,7 @@ class MonitorController(
         val running: Boolean get() = session.end == null
     }
     enum class Problem(val isShizuku: Boolean = false, val isShizukuReadiness: Boolean = false) {
-        CONNECT, START, START_COMMAND, START_NO_REPLY, STOP, STOP_PARTIAL,
+        CONNECT, START, START_COMMAND, START_NO_REPLY, STOP, STOP_PARTIAL, ENDED_UNCONFIRMED,
         SHIZUKU_CONNECTION(isShizuku = true, isShizukuReadiness = true),
         SHIZUKU_AUTHORIZATION(isShizuku = true, isShizukuReadiness = true),
         SHIZUKU_UNSUPPORTED(isShizuku = true, isShizukuReadiness = true),
@@ -204,7 +205,7 @@ class MonitorController(
     private val settings = context.getSharedPreferences("jiumi_settings", Context.MODE_PRIVATE)
     @Volatile private var inventoryByUid: Map<Int, List<String>> = emptyMap()
     private val owners = PackageOwners(context.packageManager, catalogPackages = { inventoryByUid[it].orEmpty() })
-    private val sync = JiumiSync(store, rules)
+    private val sync = JiumiSync(store, rules) { what, error -> note(what, error) }
     val monitoringExclusions = monitoring.exclusions
     internal val networkManagement = NetworkManagement(context) { probe.service.value }
     private val usage = NetworkUsage(context)
@@ -239,6 +240,19 @@ class MonitorController(
         locationProviderOf = { pkg -> pkg != null && pkg in locationProviders }
     )
     private val syncLock = Mutex()
+    /** What went wrong in reaching the monitor, for a problem report; exported with the record. */
+    private val monitorLog = com.ybblab.jiumi.adb.PairingLog(java.io.File(context.filesDir, "logs/$MONITOR_LOG"))
+    @Volatile private var lastNote: String? = null
+
+    /** Notes a failure once while it repeats: a sync that keeps failing fails every few seconds. */
+    private fun note(what: String, error: Throwable? = null) {
+        val text = what + (error?.let { e ->
+            ": " + generateSequence(e) { it.cause }.take(3).joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message}" }
+        } ?: "")
+        if (text == lastNote) return
+        lastNote = text
+        monitorLog.event(text)
+    }
     private var configuredService: com.ybblab.jiumi.probe.IProbeService? = null
     private var sentConfig: String? = null
 
@@ -878,6 +892,35 @@ class MonitorController(
         pairing.reconnect(restoreWirelessDebugging = false)
     }
 
+    /**
+     * For a problem report: the phone, the way the monitor is started, the monitor's own account (its
+     * identity, SELinux context and log) and what failed in reaching it. No recorded events.
+     */
+    private fun monitorDiagnostics(): String = buildString {
+        appendLine("Jiumi ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), monitor protocol ${com.ybblab.jiumi.probe.ProbeProtocol.VERSION}")
+        appendLine("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} " +
+            "(API ${android.os.Build.VERSION.SDK_INT}), ${android.os.Build.DISPLAY}")
+        val status = local.value
+        appendLine("method=${access.method.value} root=${access.root.state.value} shizuku=${access.shizuku.state.value}")
+        appendLine("busy=${status.busy} problem=${status.problem} session open=${store.hasOpenSession()}")
+        val service = probe.service.value
+        if (service == null) appendLine("monitor: not connected")
+        else runCatching { org.json.JSONObject(service.diagnostics()) }.fold(
+            onSuccess = { d ->
+                appendLine("monitor: uid=${d.optInt("uid")} pid=${d.optInt("pid")} context=${d.optString("context")} " +
+                    "up=${d.optLong("uptimeMs") / 1000}s")
+                appendLine()
+                appendLine("--- monitor log")
+                appendLine(d.optString("log").trimEnd())
+            },
+            onFailure = { appendLine("monitor: connected, but did not answer: ${it.javaClass.simpleName}: ${it.message}") }
+        )
+        appendLine()
+        appendLine("--- app")
+        listOf("$MONITOR_LOG.1", MONITOR_LOG).map { java.io.File(context.filesDir, "logs/$it") }.filter { it.isFile }
+            .forEach { append(it.readText()) }
+    }.trimEnd() + "\n"
+
     /** What the pairing log holds, with the state it was written in, for a report. */
     fun pairingDiagnostics(): String = buildString {
         appendLine("Jiumi ${BuildConfig.VERSION_NAME} | Android API ${android.os.Build.VERSION.SDK_INT}")
@@ -1198,7 +1241,10 @@ class MonitorController(
     fun stopMonitor() {
         if (local.getAndUpdate { if (it.busy == null) it.copy(busy = Busy.STOPPING, problem = null) else it }.busy != null) return
         scope.launch(Dispatchers.IO) {
-            val stopped = runCatching {
+            // Not a child of this wait: a monitor that hangs instead of failing would otherwise hold the
+            // stop for good. Past the limit the stop counts as unconfirmed, and the session can be ended.
+            val work = scope.async(Dispatchers.IO) {
+                runCatching {
                 manageLock.withLock {
                     val service = probe.service.value ?: return@withLock false
                     val partial = syncLock.withLock {
@@ -1210,9 +1256,13 @@ class MonitorController(
                     check(withTimeoutOrNull(5_000) { probe.service.first { it == null }; true } == true)
                     partial
                 }
+                }
             }
+            val stopped = withTimeoutOrNull(STOP_TIMEOUT_MS) { work.await() }
+                ?: Result.failure(java.util.concurrent.TimeoutException("monitor did not finish in ${STOP_TIMEOUT_MS / 1000}s"))
             if (stopped.isFailure) {
                 android.util.Log.w(TAG, "Could not finish monitoring", stopped.exceptionOrNull())
+                note("stop not confirmed", stopped.exceptionOrNull())
                 local.update { it.copy(busy = null, problem = Problem.STOP) }
                 return@launch
             }
@@ -1224,6 +1274,28 @@ class MonitorController(
             refresh()
             // Closing a legacy listener can restart adbd, so wait until the session is finished.
             if (probe.service.value == null) runCatching { pairing.closePendingLocalListener() }
+        }
+    }
+
+    /**
+     * After a stop that could not confirm the last records were saved, ends the session all the same:
+     * the monitor is asked to stop without waiting for it, and what was saved before is kept. Otherwise
+     * a monitor that no longer answers as it should leaves a session that can never be ended.
+     */
+    fun endAnyway() {
+        if (local.getAndUpdate { if (it.busy == null) it.copy(busy = Busy.STOPPING, problem = null) else it }.busy != null) return
+        scope.launch(Dispatchers.IO) {
+            // Not awaited: the monitor this is for may not answer at all.
+            probe.service.value?.let { service ->
+                scope.launch(Dispatchers.IO) { runCatching { service.shutdown() }.onFailure { note("shutdown not accepted", it) } }
+            }
+            note("session ended without confirming the last records")
+            val now = System.currentTimeMillis()
+            store.sessions().filter { it.end == null }.forEach { store.endSession(it.id, now) }
+            showSessionChange(opened = false)
+            showIndicator()
+            local.update { it.copy(busy = null, problem = Problem.ENDED_UNCONFIRMED) }
+            refresh()
         }
     }
 
@@ -1446,7 +1518,7 @@ class MonitorController(
             syncLock.withLock {
                 probe.service.value?.let { service ->
                     configure(service)
-                    runCatching { sync.sync(service) }.onFailure { android.util.Log.w(TAG, "sync failed", it) }
+                    runCatching { sync.sync(service) }.onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
                     refreshLocationProviders(service)
                 }
                 rebuild()
@@ -1476,7 +1548,7 @@ class MonitorController(
     }
 
     private fun pullLiveChanges(service: com.ybblab.jiumi.probe.IProbeService): Boolean =
-        runCatching { sync.sync(service) }.onFailure { android.util.Log.w(TAG, "sync failed", it) }.getOrDefault(false)
+        runCatching { sync.sync(service) }.onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }.getOrDefault(false)
 
     private val scrollingTimelines = java.util.concurrent.ConcurrentHashMap.newKeySet<Any>()
 
@@ -1582,7 +1654,7 @@ class MonitorController(
         runCatching { service.configure(config) }.onSuccess {
             configuredService = service
             sentConfig = config
-        }.onFailure { android.util.Log.w(TAG, "probe configuration failed", it) }
+        }.onFailure { android.util.Log.w(TAG, "probe configuration failed", it); note("monitor configuration failed", it) }
     }
 
     fun setRange(range: Range) {
@@ -1641,7 +1713,7 @@ class MonitorController(
             val pairingLog = java.io.File(context.filesDir, "logs/adb.log").takeIf { it.isFile }?.readBytes()
             context.contentResolver.openOutputStream(uri)!!.use { out ->
                 LogExport(store, label, name).write(out, from, to, builder.report(from, to), sessions, readme,
-                    listOfNotNull(pairingLog?.let { "pairing.log" to it }).toMap())
+                    listOfNotNull(pairingLog?.let { "pairing.log" to it }, "monitor.txt" to monitorDiagnostics().toByteArray()).toMap())
             }
         }.onFailure { android.util.Log.w(TAG, "export failed", it) }.isSuccess
     }
@@ -1675,6 +1747,7 @@ class MonitorController(
         /** How often old records are dropped; the store is opened most days, so this is enough. */
         const val PRUNE_EVERY_MS = 60 * 60_000L
         const val TAG = "JiumiSync"
+        const val MONITOR_LOG = "monitor.log"
         const val SHIZUKU_TAG = "JiumiShizuku"
         const val KEY_SPOOL_MB = "spool_limit_mb"
         const val KEY_ALLOW_REMOVE = "allow_remove_preinstalled"
@@ -1683,6 +1756,8 @@ class MonitorController(
         const val CONNECT_TIMEOUT_MS = 30_000L
         const val RESUME_DELAY_MS = 3_000L
         const val START_TIMEOUT_MS = 15_000L
+        /** How long a stop waits for the monitor to save its last records and go. */
+        const val STOP_TIMEOUT_MS = 30_000L
         const val PROBE_SHELL_MS = 30_000L
         const val SHELL_PACKAGES_FILE = "shell_packages.json"
         const val LOCATION_PROVIDERS_FILE = "location_providers.json"

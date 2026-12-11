@@ -23,6 +23,8 @@
     <string name="error_service_start">监测没有启动，或启动后没有回应。请重试；仍不行时可以重启手机后再试。</string>
     <string name="monitor_saving">正在保存最后一批记录…</string>
     <string name="error_service_stop">停止监测时未能确认最后一批记录已保存。监测仍连接时可以重试。</string>
+    <string name="error_service_ended_unconfirmed">监测已结束。最后一批记录未能确认保存，结束前的一小段可能缺失。</string>
+    <string name="action_end_anyway">仍然结束</string>
     <string name="error_service_stop_partial">监测已停止。部分系统调用或联网追踪记录未能保存。</string>
     <string name="session_partial_trace">追踪记录不完整</string>
     <string name="range_today">今天</string>
@@ -422,7 +424,7 @@
     <string name="action_export">导出</string>
     <string name="export_done">已导出</string>
     <string name="export_failed">导出失败</string>
-    <string name="export_readme">揪咪导出的日志\n范围：%1$s\n导出时间：%2$s\n\n文件\ntimeline.csv：每条记录一行，与应用内的时间轴一致，合并的记录已展开。适合阅读和分析。\nsessions.csv：每次监测的开始、结束、实际监测时长、中断次数和丢失的记录数。\nraw/accesses.csv：系统权限管理（AppOps）实时通知的权限访问，原样记录。\nraw/calls.csv：调用追踪记下的系统接口和数据库（内容提供者）调用，原样记录。\nraw/connections.csv：网络连接；流量需要手机系统支持，不支持时为空。\nraw/dns.csv：开启「记录域名」后，各应用查询的域名和解析出的地址；result 为 DNS 结果码（0 找到，3 不存在，-1 无应答）。\nraw/process_starts.csv：监测期间的进程启动。\nraw/monitor_events.csv：监测服务的启动、心跳和停止，用于计算实际监测时长。\ndiagnostics/pairing.log：无线调试配对日志，排查问题用。\n\n字段\n时间为带时区的本地时间，time_ms 为毫秒时间戳。\napp_state：top 前台，fgsvc 前台服务，fg 可见，bg 后台，cch 已缓存，gone 未运行，pers 常驻系统进程。\nrefused：这次访问被系统拒绝。\nresult（raw/accesses.csv）：0 允许，1 忽略，2 出错，3 按权限处理，4 仅前台允许。\nsame_action_calls：计为同一动作的系统调用及次数。\nroutine_system_work：系统服务和硬件服务的例行工作。\n\n所有数据只在本机采集和保存；导出的文件由你自行保管。\n</string>
+    <string name="export_readme">揪咪导出的日志\n范围：%1$s\n导出时间：%2$s\n\n文件\ntimeline.csv：每条记录一行，与应用内的时间轴一致，合并的记录已展开。适合阅读和分析。\nsessions.csv：每次监测的开始、结束、实际监测时长、中断次数和丢失的记录数。\nraw/accesses.csv：系统权限管理（AppOps）实时通知的权限访问，原样记录。\nraw/calls.csv：调用追踪记下的系统接口和数据库（内容提供者）调用，原样记录。\nraw/connections.csv：网络连接；流量需要手机系统支持，不支持时为空。\nraw/dns.csv：开启「记录域名」后，各应用查询的域名和解析出的地址；result 为 DNS 结果码（0 找到，3 不存在，-1 无应答）。\nraw/process_starts.csv：监测期间的进程启动。\nraw/monitor_events.csv：监测服务的启动、心跳和停止，用于计算实际监测时长。\ndiagnostics/pairing.log：无线调试配对日志，排查问题用。\ndiagnostics/monitor.txt：手机型号、监测的启动方式、监测服务自己的日志，以及连接监测时出过的错，反馈问题时附上。不含监测记录。\n\n字段\n时间为带时区的本地时间，time_ms 为毫秒时间戳。\napp_state：top 前台，fgsvc 前台服务，fg 可见，bg 后台，cch 已缓存，gone 未运行，pers 常驻系统进程。\nrefused：这次访问被系统拒绝。\nresult（raw/accesses.csv）：0 允许，1 忽略，2 出错，3 按权限处理，4 仅前台允许。\nsame_action_calls：计为同一动作的系统调用及次数。\nroutine_system_work：系统服务和硬件服务的例行工作。\n\n所有数据只在本机采集和保存；导出的文件由你自行保管。\n</string>
     <string name="act_iwifimanager_startscan">扫描附近 Wi-Fi</string>
     <string name="act_ibluetoothscan_startscan">扫描附近蓝牙设备</string>
     <string name="act_ibluetoothgatt_startscan">扫描附近蓝牙设备</string>

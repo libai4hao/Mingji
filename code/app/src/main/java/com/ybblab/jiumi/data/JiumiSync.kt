@@ -8,7 +8,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Copies the monitor's spool and the system access history into the local store. */
-class JiumiSync(private val store: JiumiStore, private val rules: AccessRules) {
+/** [onFailure] hears of a read that failed, for a problem report. */
+class JiumiSync(
+    private val store: JiumiStore,
+    private val rules: AccessRules,
+    private val onFailure: (what: String, error: Throwable) -> Unit = { _, _ -> }
+) {
 
     private var discreteRetryAfter = 0L
     private var countsRetryAfter = 0L
@@ -25,14 +30,14 @@ class JiumiSync(private val store: JiumiStore, private val rules: AccessRules) {
             discreteRetryAfter = elapsed + HISTORY_RETRY_MS
             val discrete = runCatching { pullDiscrete(service) }
                 .onSuccess { store.setMeta(store.writableDatabase, KEY_DISCRETE_READ_AT, now) }
-                .onFailure { android.util.Log.w(TAG, "system access record not read", it) }
+                .onFailure { android.util.Log.w(TAG, "system access record not read", it); onFailure("system access record not read", it) }
             changed = changed || discrete.getOrDefault(false)
         }
         if (elapsed >= countsRetryAfter && now - store.meta(KEY_COUNTS_READ_AT) >= COUNTS_EVERY_MS) {
             countsRetryAfter = elapsed + HISTORY_RETRY_MS
             val counts = runCatching { pullCounts(service, now) }
                 .onSuccess { store.setMeta(store.writableDatabase, KEY_COUNTS_READ_AT, now) }
-                .onFailure { android.util.Log.w(TAG, "system access counts not read", it) }
+                .onFailure { android.util.Log.w(TAG, "system access counts not read", it); onFailure("system access counts not read", it) }
             changed = changed || counts.getOrDefault(false)
         }
         return changed

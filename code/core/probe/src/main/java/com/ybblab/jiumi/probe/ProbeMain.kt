@@ -111,7 +111,7 @@ object ProbeMain {
                     handler.postDelayed(this, PACKAGE_CHECK_INTERVAL_MS)
                 }
             }, PACKAGE_CHECK_INTERVAL_MS)
-            log("monitor started pid=${Process.myPid()}")
+            log("monitor started pid=${Process.myPid()} context=${selinuxContext()}")
             Looper.loop()
         } catch (error: Throwable) {
             log("monitor failed: ${error.javaClass.simpleName}: ${error.message}")
@@ -166,6 +166,10 @@ object ProbeMain {
             }
         }
     }
+
+    /** This process's SELinux context; the shell's is u:r:shell:s0, a root manager's is its own. */
+    internal fun selinuxContext(): String =
+        runCatching { File("/proc/self/attr/current").readText().trim('\u0000', ' ', '\n') }.getOrDefault("unknown")
 
     internal fun log(message: String) {
         println("${System.currentTimeMillis() / 1000} $message")
