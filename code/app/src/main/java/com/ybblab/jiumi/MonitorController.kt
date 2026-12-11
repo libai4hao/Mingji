@@ -873,6 +873,19 @@ class MonitorController(
 
     fun submitInAppPairingCode(code: String): Boolean = pairing.submitInAppPairingCode(code)
 
+    /** Tries the saved pairing again, without touching wireless debugging's own switch. */
+    fun retryWirelessConnection() {
+        pairing.reconnect(restoreWirelessDebugging = false)
+    }
+
+    /** What the pairing log holds, with the state it was written in, for a report. */
+    fun pairingDiagnostics(): String = buildString {
+        appendLine("Jiumi ${BuildConfig.VERSION_NAME} | Android API ${android.os.Build.VERSION.SDK_INT}")
+        appendLine("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+        appendLine("state=${pairing.state.value.name} trust=${pairing.pairingTrustState.value.name} failure=${pairing.failure.value?.name}")
+        append(pairing.pairingDiagnostics())
+    }.trimEnd()
+
     /**
      * When a session is still open but no monitor is connected (after an app update, a restart of the
      * phone, or a monitor that was ended), starts it again the way it was started, so an interruption

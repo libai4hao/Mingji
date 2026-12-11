@@ -59,6 +59,8 @@ fun PairingScreen(
     val state by controller.state.collectAsStateWithLifecycle()
     val inFlow = state.pairingState in setOf(PairingState.DISCOVERING, PairingState.AWAITING_CODE, PairingState.PAIRING)
     val paired = state.trust == PairingTrustState.PAIRED
+    // Paired, but the connection failed: the saved pairing can be tried again without a new code.
+    val connectionFailed = paired && state.pairingFailure != null
     var confirmUnpair by rememberSaveable { mutableStateOf(false) }
 
     SubScreen(
@@ -67,6 +69,8 @@ fun PairingScreen(
             when {
                 state.pairingState == PairingState.PAIRING -> Unit
                 inFlow -> BottomAction(stringResource(R.string.action_cancel), filled = false, onClick = controller::cancelPairing)
+                connectionFailed -> BottomAction(stringResource(R.string.pairing_retry_connection),
+                    onClick = controller::retryWirelessConnection)
                 paired -> BottomAction(stringResource(R.string.action_done), onClick = onBack)
                 else -> BottomAction(stringResource(
                     if (state.trust == PairingTrustState.PAIRING_REQUIRED) R.string.pairing_required else R.string.action_start_pairing
@@ -116,6 +120,12 @@ fun PairingScreen(
                 state.pairingFailure?.let {
                     Text(stringResource(it.messageRes()), style = MaterialTheme.typography.bodySmall, color = StatusWarning,
                         modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp))
+                    CopyPairingDiagnostics(controller, Modifier.padding(horizontal = 8.dp))
+                    if (connectionFailed) {
+                        TextButton(modifier = Modifier.padding(horizontal = 8.dp), onClick = onOpenWirelessDebugging) {
+                            Text(stringResource(R.string.action_open_wireless_debugging))
+                        }
+                    }
                 }
             }
             if (!paired) {
@@ -191,4 +201,20 @@ private fun StepRow(index: Int, title: String, desc: String) {
             Text(desc, style = MaterialTheme.typography.bodySmall, color = Ink.secondary, modifier = Modifier.padding(top = 2.dp))
         }
     }
+}
+
+/** Copies the pairing log and state, so a failed connection can be reported with it. */
+@Composable
+internal fun CopyPairingDiagnostics(controller: MonitorController, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val label = stringResource(R.string.pairing_copy_diagnostics)
+    val copied = stringResource(R.string.pairing_diagnostics_copied)
+    TextButton(modifier = modifier, onClick = {
+        context.getSystemService(android.content.ClipboardManager::class.java)
+            ?.setPrimaryClip(android.content.ClipData.newPlainText(label, controller.pairingDiagnostics()))
+        // Before Android 13, the system shows no confirmation of its own.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }) { Text(label) }
 }

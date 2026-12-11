@@ -7,6 +7,9 @@
     <string name="pairing_paired">Paired</string>
     <string name="pairing_required">Pair again</string>
     <string name="pairing_in_progress">Pairing…</string>
+    <string name="pairing_retry_connection">Retry connection</string>
+    <string name="pairing_copy_diagnostics">Copy pairing diagnostics</string>
+    <string name="pairing_diagnostics_copied">Pairing diagnostics copied</string>
     <string name="pairing_connecting">Connecting…</string>
     <string name="pairing_hint">In Wireless debugging, tap “Pair device with pairing code”, then enter the code in the notification.</string>
     <string name="service_starting">Starting…</string>

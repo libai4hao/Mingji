@@ -7,6 +7,9 @@
     <string name="pairing_paired">已配对</string>
     <string name="pairing_required">需要重新配对</string>
     <string name="pairing_in_progress">配对中…</string>
+    <string name="pairing_retry_connection">重试连接</string>
+    <string name="pairing_copy_diagnostics">复制配对诊断</string>
+    <string name="pairing_diagnostics_copied">已复制配对诊断</string>
     <string name="pairing_connecting">连接中…</string>
     <string name="pairing_hint">在「无线调试」中点「使用配对码配对设备」，然后在通知栏输入配对码。</string>
     <string name="service_starting">启动中…</string>

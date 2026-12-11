@@ -28,6 +28,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Wireless pairing recovers from a failed attempt without starting over: discovery, the socket, the TLS handshake and the code exchange each report the step they stopped at, and a pairing that already went through is reused instead of asked for again.
 - A failed pairing says which part failed (no endpoint found, handshake refused, key unavailable) instead of one generic message.
 - Pairing works on Android 11: the TLS keying material the protocol needs is taken from Conscrypt there, since the platform's export API starts at Android 12.
+- A connection that fails after pairing can be retried from the pairing page without a new code, and the pairing log can be copied from there, with the state it was written in, for a report.
 - Records are kept for 30 days, rolling: older monitoring rows and sessions are dropped once an hour, so the store stops growing and reports stop getting slower. What you did to apps is kept, and the time columns are indexed so the drop is cheap.
 
 ## [0.7.2] - 2026-12-11
