@@ -45,7 +45,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 scripts/check_repository.py --base origin/main
 ```
 
-这两个脚本按 POSIX 路径与 LF 换行编写，在 Windows 的检出上会因反斜杠与 CRLF 出现误报，本地结果仅供参考，以 CI 为准。
+这两个脚本在 Windows 与 Linux 上都能跑：git 路径统一按 POSIX 处理，文件哈希比对时把 CRLF 归一成 LF，换行差异不算改动。
 
 数据库与监测同步的单测跑在 Robolectric 提供的 Android 运行时上，首次运行需联网下载约 100 MB 的运行时，之后走本地缓存。
 
@@ -130,7 +130,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 scripts/check_repository.py --base origin/main
 ```
 
-Those scripts are written for POSIX paths and LF endings: on a Windows checkout they report false positives from backslashes and CRLF, so treat a local run as advisory and CI as the answer.
+Both scripts run on Windows as well as Linux: git paths are compared in POSIX form and file hashes after normalizing CRLF to LF, so a checkout's line endings are not reported as a change.
 
 The database and spool-sync tests run on the Android runtime Robolectric provides, which is about 100 MB to download on the first run and cached afterwards.
 

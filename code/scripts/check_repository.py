@@ -64,15 +64,16 @@ def migration_steps(source):
 
 def version_errors(root, base):
     def before(path):
-        return git(root, "show", f"{base}:{path}")
+        # Git paths are POSIX even where the checkout is not; a Windows Path string is not.
+        return git(root, "show", f"{base}:{Path(path).as_posix()}")
 
     def after(path):
         return (root / path).read_text(encoding="utf-8")
 
     files = git(root, "diff", "--name-only", "--no-renames", "-z", base, "--", "code").split("\0")[:-1]
-    if any(path.endswith(".aidl") for path in files) or str(PROTOCOL) in files:
+    if any(path.endswith(".aidl") for path in files) or PROTOCOL.as_posix() in files:
         def aidl_changed(path):
-            exists_before = bool(git(root, "ls-tree", base, "--", path))
+            exists_before = bool(git(root, "ls-tree", base, "--", Path(path).as_posix()))
             old = aidl_tokens(before(path)) if exists_before else None
             new = aidl_tokens(after(path)) if (root / path).exists() else None
             return old != new
@@ -82,7 +83,7 @@ def version_errors(root, base):
         if new < old or protocol_change and new == old:
             yield f"{PROTOCOL}: increase ProbeProtocol.VERSION when an AIDL contract changes"
 
-    if str(STORE) in files:
+    if STORE.as_posix() in files:
         old_code, new_code = before(STORE), after(STORE)
         old, new = compare_version(old_code, new_code, r"^\s*const val VERSION\s*=\s*(\d+)\s*$")
         if new < old or schema(old_code) != schema(new_code) and new == old:
@@ -90,7 +91,7 @@ def version_errors(root, base):
         if new > old and not set(range(old + 1, new + 1)) <= migration_steps(new_code):
             yield f"{STORE}: add an onUpgrade step for each new database version"
 
-    if str(BUILD) in files:
+    if BUILD.as_posix() in files:
         old = build_identity(before(BUILD))
         new = build_identity(after(BUILD))
         old_code, new_code = old["version_code"], new["version_code"]
@@ -136,12 +137,19 @@ def localization_errors(root):
         chinese = text_resources(res / "values-zh")
         for kind, name in sorted(default):
             if default[kind, name] and (kind, name) not in chinese:
-                yield f"{res.relative_to(root)}/values-zh: missing {kind} {name}"
+                yield f"{res.relative_to(root).as_posix()}/values-zh: missing {kind} {name}"
         for directory, resources in (("values", default), ("values-zh", chinese)):
             if module == APP:
                 for choices in sorted(set(rule_text_groups(rules))):
                     if all(("string", name) not in resources for name in choices):
-                        yield f"{res.relative_to(root)}/{directory}: missing rule text {' or '.join(choices)}"
+                        yield f"{res.relative_to(root).as_posix()}/{directory}: missing rule text {' or '.join(choices)}"
+
+
+def matches_provenance(path, digest):
+    """A file's bytes as provenance recorded them; a Windows checkout turns the text files' LF into CRLF."""
+    data = path.read_bytes()
+    return hashlib.sha256(data).hexdigest() == digest or \
+        hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest() == digest
 
 
 def native_provenance_errors(root):
@@ -162,7 +170,7 @@ def native_provenance_errors(root):
     if on_disk != license_hashes.keys():
         yield "The packaged libadb license files must match provenance.json"
     for path, digest in (declared | library_hashes | license_hashes).items():
-        if not (root / path).is_file() or hashlib.sha256((root / path).read_bytes()).hexdigest() != digest:
+        if not (root / path).is_file() or not matches_provenance(root / path, digest):
             yield f"{path}: SHA-256 differs from libadb provenance.json"
 
 

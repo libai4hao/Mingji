@@ -51,8 +51,9 @@ class RepositoryContractsTest(unittest.TestCase):
     def test_schema_change_needs_both_a_version_bump_and_an_upgrade_step(self):
         old = (self.root / STORE).read_text()
         step = max(migration_steps(old)) + 1
-        updated = old.replace("CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)",
-                              "CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER)")
+        # Either form of the statement, so the test survives "IF NOT EXISTS" being added.
+        updated = re.sub(r"CREATE TABLE (?:IF NOT EXISTS )?meta \(key TEXT PRIMARY KEY, value INTEGER NOT NULL\)",
+                         "CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER)", old)
         self.put(STORE, updated)
         self.assertIn("increase the database version", "\n".join(version_errors(self.root, "HEAD")))
         updated = re.sub(r'const val VERSION = \d+', f'const val VERSION = {step}', updated)
