@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-12
+
+- Settings › App management gains 「我改过的」: what Jiumi changed and the system still reports as in effect, one row per change — permissions and special access it turned off, a standby bucket it restricted, a battery exemption it removed — each read back from the system before it is listed, and each put back from this page; network rules stay with Network access (probe protocol 32).
+- Only what Jiumi's own record still matches is offered as undoable: an app installed again since, or a change already undone elsewhere, is left out of the list rather than guessed at.
+
 ## [0.11.0] - 2026-12-12
 
 - Settings › App management gains 「权限概览」, which lists every installed app's declared permissions by group, with how many of each group the system has granted; a switch leaves the phone's own services out and shows only the apps a person installed. It is read-only: the monitor answers for all apps in one call, and opening an app leads to the page that can change its permissions (probe protocol 31).
