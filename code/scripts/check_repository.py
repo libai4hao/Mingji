@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 ybblab
+# SPDX-License-Identifier: Apache-2.0
+
+"""Check repository contracts that Android Lint and the build cannot see."""
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from xml.etree import ElementTree
+
+from release import build_identity, valid_version
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = Path("code/app")
+ADB = Path("code/core/adb")
+PROBE = Path("code/core/probe")
+KOTLIN = Path("src/main/java/com/ybblab/jiumi")
+STORE = APP / KOTLIN / "data/JiumiStore.kt"
+PROTOCOL = PROBE / KOTLIN / "probe/ProbeProtocol.kt"
+BUILD = APP / "build.gradle.kts"
+RULES = APP / "src/main/assets/rules"
+DDL = re.compile(
+    r'\bdb\.execSQL\s*\(\s*("""|")\s*((?:CREATE|ALTER|DROP)\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\b.*?)\1',
+    re.IGNORECASE | re.DOTALL,
+)
+AIDL_TOKEN = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\w+|[^\s]')
+MAINTAINER_EMAIL = "2029643353@qq.com"
+COMMIT_SUBJECT = re.compile(r"[a-z]+\([a-z0-9][a-z0-9_.-]*\): [A-Za-z][ -~]*")
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", *args], cwd=root, text=True)
+
+
+def compare_version(old, new, pattern):
+    def read(source):
+        values = re.findall(pattern, source, re.MULTILINE)
+        if len(values) != 1:
+            raise ValueError(f"expected exactly one version matching {pattern!r}")
+        return int(values[0])
+
+    return read(old), read(new)
+
+
+def aidl_tokens(source):
+    return tuple(token for token in AIDL_TOKEN.findall(source) if not token.startswith(("//", "/*")))
+
+
+def schema(source):
+    return tuple(" ".join(sql.split()) for _, sql in DDL.findall(source))
+
+
+def migration_steps(source):
+    upgrade = re.search(r"^    override fun onUpgrade\(.*?^    }", source, re.MULTILINE | re.DOTALL)
+    if upgrade is None:
+        return set()
+    return {int(step) for step in re.findall(r'\bif\s*\(\s*oldVersion\s*<\s*(\d+)\s*\)', upgrade[0])}
+
+
+def version_errors(root, base):
+    def before(path):
+        return git(root, "show", f"{base}:{path}")
+
+    def after(path):
+        return (root / path).read_text(encoding="utf-8")
+
+    files = git(root, "diff", "--name-only", "--no-renames", "-z", base, "--", "code").split("\0")[:-1]
+    if any(path.endswith(".aidl") for path in files) or str(PROTOCOL) in files:
+        def aidl_changed(path):
+            exists_before = bool(git(root, "ls-tree", base, "--", path))
+            old = aidl_tokens(before(path)) if exists_before else None
+            new = aidl_tokens(after(path)) if (root / path).exists() else None
+            return old != new
+
+        protocol_change = any(aidl_changed(p) for p in files if p.endswith(".aidl"))
+        old, new = compare_version(before(PROTOCOL), after(PROTOCOL), r"^\s*const val VERSION\s*=\s*(\d+)\s*$")
+        if new < old or protocol_change and new == old:
+            yield f"{PROTOCOL}: increase ProbeProtocol.VERSION when an AIDL contract changes"
+
+    if str(STORE) in files:
+        old_code, new_code = before(STORE), after(STORE)
+        old, new = compare_version(old_code, new_code, r"^\s*const val VERSION\s*=\s*(\d+)\s*$")
+        if new < old or schema(old_code) != schema(new_code) and new == old:
+            yield f"{STORE}: increase the database version when SQL schema changes"
+        if new > old and not set(range(old + 1, new + 1)) <= migration_steps(new_code):
+            yield f"{STORE}: add an onUpgrade step for each new database version"
+
+    if str(BUILD) in files:
+        old = build_identity(before(BUILD))
+        new = build_identity(after(BUILD))
+        old_code, new_code = old["version_code"], new["version_code"]
+        old_name, new_name = old["version_name"], new["version_name"]
+        if (old_code, old_name) != (new_code, new_name):
+            subjects = git(root, "log", "--format=%s", f"{base}..HEAD", "--", str(BUILD)).splitlines()
+            if new_code <= old_code or new_name == old_name or f"Release {new_name}" not in subjects:
+                yield f"{BUILD}: only Release {new_name} may change both versionName and increasing versionCode"
+
+
+def text_resources(directory):
+    resources = {}
+    for path in sorted(directory.glob("*.xml")):
+        for element in ElementTree.parse(path).getroot():
+            kind = element.tag
+            if kind == "item":
+                kind = element.get("type")
+            if kind in {"string", "plurals", "string-array", "array"} and element.get("name"):
+                resources[kind, element.get("name")] = element.get("translatable") != "false"
+    return resources
+
+
+def rule_text_groups(rules):
+    for category in rules["categories"]:
+        name = category["id"]
+        yield (f"cat_{name}",)
+        yield (f"catd_{name}",)
+        for op in category.get("ops", ()):
+            yield (f"act_{op.removeprefix('android:')}",)
+        for call in category.get("calls", ()):
+            if not call.startswith("ContentProvider@") and not call.endswith(".*"):
+                interface, _, method = call.partition(".")
+                yield (f"act_{interface.lower()}_{method.lower()}", f"act_{method.lower()}")
+    for group in rules["groups"]:
+        yield (f"group_{group['id']}",)
+
+
+def localization_errors(root):
+    rules = json.loads((root / RULES / "access_categories.json").read_text(encoding="utf-8"))
+    for module in (APP, ADB):
+        res = root / module / "src/main/res"
+        default = text_resources(res / "values")
+        chinese = text_resources(res / "values-zh")
+        for kind, name in sorted(default):
+            if default[kind, name] and (kind, name) not in chinese:
+                yield f"{res.relative_to(root)}/values-zh: missing {kind} {name}"
+        for directory, resources in (("values", default), ("values-zh", chinese)):
+            if module == APP:
+                for choices in sorted(set(rule_text_groups(rules))):
+                    if all(("string", name) not in resources for name in choices):
+                        yield f"{res.relative_to(root)}/{directory}: missing rule text {' or '.join(choices)}"
+
+
+def native_provenance_errors(root):
+    recipe = Path("code/third_party/libadb")
+    provenance = json.loads((root / recipe / "provenance.json").read_text(encoding="utf-8"))
+    adb = ADB / "src/main"
+    jni = adb / "jniLibs"
+    licenses = adb / "assets/licenses/libadb"
+    declared = {recipe / name: digest for name, digest in provenance["recipe_input_sha256"].items()}
+    library_hashes = {jni / abi / "libadb.so": metadata["sha256"]
+                      for abi, metadata in provenance["libraries"].items()}
+    license_hashes = {licenses / name: digest for name, digest in provenance["license_output_sha256"].items()}
+    packaged = {p.relative_to(root) for module in (APP, ADB, PROBE)
+                for p in (root / module / "src").glob("*/jniLibs/*/libadb.so")}
+    if packaged != library_hashes.keys():
+        yield "The packaged libadb.so files must match the ABIs and paths in libadb provenance.json"
+    on_disk = {p.relative_to(root) for p in (root / licenses).rglob("*") if p.is_file()}
+    if on_disk != license_hashes.keys():
+        yield "The packaged libadb license files must match provenance.json"
+    for path, digest in (declared | library_hashes | license_hashes).items():
+        if not (root / path).is_file() or hashlib.sha256((root / path).read_bytes()).hexdigest() != digest:
+            yield f"{path}: SHA-256 differs from libadb provenance.json"
+
+
+def repository_errors(root, base):
+    ignored = git(root, "ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore", "-z")
+    for path in ignored.split("\0")[:-1]:
+        yield f"{path}: tracked file matches the repository's ignore rules"
+    if not base or re.fullmatch("0+", base):
+        return
+    yield from version_errors(root, base)
+    subjects = git(root, "log", "--no-merges", "--first-parent", "--format=%ae%x09%s", f"{base}..HEAD")
+    for line in subjects.splitlines():
+        author, _, subject = line.partition("\t")
+        release = subject.startswith("Release ") and valid_version(subject.removeprefix("Release "))
+        if author == MAINTAINER_EMAIL and not (release or COMMIT_SUBJECT.fullmatch(subject)):
+            yield f"{subject!r}: use type(scope): English summary for maintainer commits"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", help="Git revision to compare for protocol, schema and release checks")
+    args = parser.parse_args()
+    try:
+        errors = list(localization_errors(ROOT))
+        errors.extend(native_provenance_errors(ROOT))
+        errors.extend(repository_errors(ROOT, args.base))
+    except (ValueError, OSError, ElementTree.ParseError, subprocess.CalledProcessError) as exc:
+        sys.exit(str(exc))
+    if errors:
+        sys.exit("\n".join(errors))
+
+
+if __name__ == "__main__":
+    main()

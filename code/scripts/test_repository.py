@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: 2026 ybblab
+# SPDX-License-Identifier: Apache-2.0
+
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from check_repository import (
+    APP, BUILD, PROBE, PROTOCOL, ROOT, STORE, localization_errors, migration_steps,
+    native_provenance_errors, repository_errors, version_errors,
+)
+from release import build_identity, check_release_body
+
+
+class RepositoryContractsTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.aidl = next((ROOT / PROBE).rglob("IProbeService.aidl")).relative_to(ROOT)
+        for path in (self.aidl, PROTOCOL, STORE, BUILD):
+            self.put(path, (ROOT / path).read_text(encoding="utf-8"))
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.commit("Initial fixture")
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+    def commit(self, title):
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                 "-c", "core.hooksPath=/dev/null", "commit", "-qm", title)
+
+    def put(self, path, text):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def test_aidl_comments_do_not_require_a_bump_but_contract_edits_do(self):
+        original = (self.root / self.aidl).read_text()
+        self.put(self.aidl, "// clarification\n" + original)
+        self.assertEqual(list(version_errors(self.root, "HEAD")), [])
+        self.put(self.aidl, original.replace("interface IProbeService {", "interface IProbeService {\n    void example();"))
+        self.assertIn("increase ProbeProtocol.VERSION", "\n".join(version_errors(self.root, "HEAD")))
+        (self.root / self.aidl).unlink()
+        self.assertIn("increase ProbeProtocol.VERSION", "\n".join(version_errors(self.root, "HEAD")))
+
+    def test_schema_change_needs_both_a_version_bump_and_an_upgrade_step(self):
+        old = (self.root / STORE).read_text()
+        step = max(migration_steps(old)) + 1
+        updated = old.replace("CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)",
+                              "CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER)")
+        self.put(STORE, updated)
+        self.assertIn("increase the database version", "\n".join(version_errors(self.root, "HEAD")))
+        updated = re.sub(r'const val VERSION = \d+', f'const val VERSION = {step}', updated)
+        self.put(STORE, updated)
+        self.assertIn("add an onUpgrade step", "\n".join(version_errors(self.root, "HEAD")))
+        updated = updated.replace("fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {",
+                                  "fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {\n"
+                                  f"        if (oldVersion < {step}) updateMeta(db)")
+        self.put(STORE, updated)
+        self.assertEqual(list(version_errors(self.root, "HEAD")), [])
+
+    def test_release_version_changes_need_a_matching_release_commit(self):
+        old = (self.root / BUILD).read_text()
+        identity = build_identity(old)
+        major, minor, patch = map(int, identity["version_name"].split("-")[0].split("."))
+        version = f"{major}.{minor}.{patch + 1}"
+        newer = old.replace(f'versionName = "{identity["version_name"]}"', f'versionName = "{version}"')
+        newer = re.sub(r'versionCode = \d+', f'versionCode = {identity["version_code"] + 1}', newer)
+        self.put(BUILD, newer)
+        self.assertIn(f"only Release {version}", "\n".join(version_errors(self.root, "HEAD")))
+        self.git("add", str(BUILD))
+        self.commit(f"Release {version}")
+        self.assertEqual(list(version_errors(self.root, "HEAD^")), [])
+
+    def test_each_locale_needs_names_and_both_forms_of_traced_method_lookup_are_supported(self):
+        assets = APP / "src/main/assets/rules/access_categories.json"
+        res = APP / "src/main/res"
+        self.put(assets, '{"categories":[{"id":"clipboard","calls":["IClipboard.read"]}],"groups":[]}')
+        values = """<resources><string name="cat_clipboard">Read</string>
+            <string name="catd_clipboard">Text</string><string name="act_iclipboard_read">Get</string>
+            <string name="app_label">Jiumi</string><string name="package" translatable="false">org.example</string>
+            </resources>"""
+        self.put(res / "values/strings.xml", values)
+        self.put(res / "values-zh/strings.xml", values.replace('<string name="app_label">Jiumi</string>', ''))
+        self.assertEqual(list(localization_errors(self.root)),
+                         ["code/app/src/main/res/values-zh: missing string app_label"])
+        self.put(res / "values-zh/strings.xml", values)
+        self.assertEqual(list(localization_errors(self.root)), [])
+
+    def test_release_body_checks_language_order_and_bullet_count(self):
+        chinese = "- 第一項\n- 第二項\n- 第三項"
+        english = "- First\n- Second\n- Third"
+        check_release_body(f"{chinese}\n\n{english}\n")
+        with self.assertRaisesRegex(ValueError, "Chinese first"):
+            check_release_body(f"{english}\n\n{chinese}")
+        with self.assertRaisesRegex(ValueError, "three to five"):
+            check_release_body(f"{chinese}\n\n- First")
+
+    def test_native_provenance_rejects_packaged_files_with_changed_bytes(self):
+        native = Path("code/third_party/libadb")
+        adb = Path("code/core/adb/src/main")
+        for path in (native, adb / "assets/licenses/libadb", adb / "jniLibs"):
+            shutil.copytree(ROOT / path, self.root / path)
+        self.assertEqual(list(native_provenance_errors(self.root)), [])
+        library = next((self.root / adb / "jniLibs").rglob("libadb.so"))
+        library.write_bytes(b"other")
+        self.assertIn("SHA-256 differs", "\n".join(native_provenance_errors(self.root)))
+
+    def test_repository_rejects_force_added_ignored_files(self):
+        self.put(Path(".gitignore"), "/ignored.txt\n")
+        self.put(Path("ignored.txt"), "private")
+        self.git("add", "-f", "ignored.txt")
+        self.assertEqual(list(repository_errors(self.root, None)),
+                         ["ignored.txt: tracked file matches the repository's ignore rules"])
+
+
+if __name__ == "__main__":
+    unittest.main()

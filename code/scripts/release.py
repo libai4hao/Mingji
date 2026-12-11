@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 GRADLE = "code/app/build.gradle.kts"
@@ -74,6 +75,19 @@ def changelog_entry(path, version):
     return entry[1].strip()
 
 
+def check_release_body(body):
+    """The release page carries a Chinese list first and an English one second, each three to five bullets."""
+    blocks = re.split(r"\n\s*\n", body.strip())
+    if len(blocks) != 2:
+        raise ValueError("Release body needs Chinese and English bullet lists separated by a blank line")
+    for block, language in zip(blocks, ("Chinese", "English")):
+        lines = block.splitlines()
+        if not 3 <= len(lines) <= 5 or any(not re.fullmatch(r"[-*+]\s+\S.*", line) for line in lines):
+            raise ValueError(f"{language} release notes need three to five bullets without a heading")
+        if bool(re.search(r"[\u3400-\u9fff]", block)) != (language == "Chinese"):
+            raise ValueError("Release body needs Chinese first and English second")
+
+
 def verify_apk(apk, expected, sdk, certificate):
     analyzer = sdk / 'cmdline-tools/latest/bin/apkanalyzer'
     tools = sorted((sdk / 'build-tools').iterdir())[-1]
@@ -109,8 +123,12 @@ def main():
     verify.add_argument('--apk', type=Path, required=True)
     verify.add_argument('--sdk', type=Path, required=True)
     verify.add_argument('--certificate', required=True)
+    sub.add_parser('check-body')
     args = parser.parse_args()
-    if args.command == 'identity':
+    if args.command == 'check-body':
+        check_release_body(sys.stdin.read())
+        print('Release body has Chinese then English bullets')
+    elif args.command == 'identity':
         data, notes = tagged_identity(args.tag)
         notes_zh = os.environ.get('RELEASE_NOTES_ZH', '').strip()
         if not notes_zh:

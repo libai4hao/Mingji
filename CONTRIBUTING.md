@@ -37,6 +37,16 @@ cd code
 
 涉及监测行为的改动请在真机上验证，并在 PR 里写明机型、系统版本和连接方式；构建通过不等于功能可用。
 
+协议与表版本、两语文案、规则文本、libadb 溯源这类构建看不到的约定，由 `code/scripts/check_repository.py` 与它的单测检查，CI 每次推送都会跑：
+
+```sh
+cd code
+python3 -m unittest discover -s scripts -p 'test_*.py'
+python3 scripts/check_repository.py --base origin/main
+```
+
+这两个脚本按 POSIX 路径与 LF 换行编写，在 Windows 的检出上会因反斜杠与 CRLF 出现误报，本地结果仅供参考，以 CI 为准。
+
 数据库与监测同步的单测跑在 Robolectric 提供的 Android 运行时上，首次运行需联网下载约 100 MB 的运行时，之后走本地缓存。
 
 ### 代码结构
@@ -111,6 +121,16 @@ cd code
 ```
 
 Changes to monitoring behaviour should be tried on a real phone; say which model, system version and connection method in the pull request. A passing build alone does not show that a feature works.
+
+Contracts a build cannot see — protocol and database versions, both languages' text, rule text, the libadb provenance — are checked by `code/scripts/check_repository.py` and its tests, which CI runs on every push:
+
+```sh
+cd code
+python3 -m unittest discover -s scripts -p 'test_*.py'
+python3 scripts/check_repository.py --base origin/main
+```
+
+Those scripts are written for POSIX paths and LF endings: on a Windows checkout they report false positives from backslashes and CRLF, so treat a local run as advisory and CI as the answer.
 
 The database and spool-sync tests run on the Android runtime Robolectric provides, which is about 100 MB to download on the first run and cached afterwards.
 

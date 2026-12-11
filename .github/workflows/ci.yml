@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 ybblab
 # SPDX-License-Identifier: Apache-2.0
 #
-# On every push and pull request, or on demand: unit tests, lint and a debug build.
+# On every push and pull request, or on demand: repository contracts, unit tests, lint and a debug build.
 name: CI
 on:
   push:
@@ -21,7 +21,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # The contract check compares against the commit the push started from.
+          fetch-depth: 0
           persist-credentials: false
+      - name: Repository contracts
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+          python3 scripts/check_repository.py --base "$BASE"
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
