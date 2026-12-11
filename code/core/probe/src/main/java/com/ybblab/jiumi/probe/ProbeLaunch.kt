@@ -11,6 +11,8 @@ object ProbeLaunch {
     private val packagePattern = Regex("[A-Za-z0-9_.]+")
     private const val LOG_ROTATE_BYTES = 262_144
     private const val RESTART_DELAY_SECONDS = 5
+    /** The ADB shell's SELinux context. */
+    private const val SHELL_CONTEXT = "u:r:shell:s0"
 
     /**
      * A small supervisor restarts the monitor after a crash. Exit code 0 means an intentional stop,
@@ -21,7 +23,15 @@ object ProbeLaunch {
         require(packagePattern.matches(packageName)) { "invalid package" }
         val dir = ProbeProtocol.dataDirectory(packageName)
         val log = "$dir/probe.log"
-        val supervisor = "while :; do " +
+        // Started through a root manager, the shell keeps the manager's SELinux context, which the system
+        // may refuse what it allows the ADB shell. The monitor takes the ADB shell's context, as over ADB,
+        // and opens its output again: what it was handed belongs to the old context. Where the policy
+        // refuses the change it runs as before, and its log says so.
+        val shellContext = "case \"\$(cat /proc/self/attr/current 2>/dev/null)\" in $SHELL_CONTEXT*) ;; " +
+            "*) echo -n $SHELL_CONTEXT 2>/dev/null >/proc/self/attr/current || " +
+            "echo \"\$(date +%s) supervisor: kept context \$(cat /proc/self/attr/current)\" ;; esac; " +
+            "exec </dev/null >>$log 2>&1; "
+        val supervisor = shellContext + "while :; do " +
             "app_process /system/bin --nice-name=${ProbeProtocol.PROCESS_NAME} ${ProbeProtocol.MAIN_CLASS} " +
             "$packageName ${ProbeProtocol.VERSION} \"\$CLASSPATH\"; " +
             "rc=\$?; echo \"\$(date +%s) supervisor: monitor exited rc=\$rc\"; " +

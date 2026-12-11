@@ -5,7 +5,6 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <sys/capability.h>
-#include <sys/prctl.h>
 #include <unistd.h>
 
 enum { SHELL_ID = 2000, INET_GROUP = 3003 };
@@ -54,10 +53,12 @@ int main(int argc, char **argv) {
     }
 
     // Clear permitted, effective and inheritable capabilities. Clearing the permitted and inheritable
-    // sets also clears ambient capabilities. Prevent future execs from granting new privileges.
+    // sets also clears ambient capabilities. No-new-privileges is not set: the ADB shell has no such
+    // flag, and with it SELinux refuses the domain changes the shell makes, such as into perfetto's for
+    // call tracing.
     struct __user_cap_header_struct header = { .version = _LINUX_CAPABILITY_VERSION_3 };
     struct __user_cap_data_struct empty_caps[_LINUX_CAPABILITY_U32S_3] = {0};
-    if (capset(&header, empty_caps) != 0 || prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L) != 0) {
+    if (capset(&header, empty_caps) != 0) {
         perror("jiumi shell: drop privileges");
         return 1;
     }

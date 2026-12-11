@@ -23,6 +23,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - The Apps tab keeps its list until something here changes it, so coming back to the tab does not list every package on the device again.
 - A report no longer counts each app's process starts, a figure no screen displays.
 - The app icon is a new render of the same cat on its lilac ground, drawn so the artwork stays inside the circle launchers mask and crisp at every density.
+- Started through a root manager, the monitor takes the ADB shell's SELinux context as it does over ADB, and the launcher no longer forbids privilege changes, so call tracing can move into perfetto's domain.
 
 ## [0.7.2] - 2026-12-11
 
