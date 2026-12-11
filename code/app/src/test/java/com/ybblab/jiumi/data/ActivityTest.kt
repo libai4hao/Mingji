@@ -93,6 +93,23 @@ class ActivityTest {
         assertEquals(1, activity.backgroundTotal)
     }
 
+    @Test fun theSystemsCountNeverAddsToTheRecordsInItsSlot() {
+        // The two count the same reads: what the slot holds beyond them stands, never their sum.
+        val activity = Activity.of(listOf(read(slot(2) + 1_000, count = 3)), emptyList(), listOf(app()), from, to,
+            spans = listOf(from..to), system = listOf(SystemSlot(slot(2), slot(3), key, CONTACTS, 7, 0)))
+        assertEquals(7, activity.values[2])
+        assertEquals(7, activity.total)
+    }
+
+    @Test fun aSystemSlotReachingPastTheWindowCountsItsShareInsideIt() {
+        // A slot twice as long as the part of it the window holds, so half of its count is inside.
+        val activity = Activity.of(emptyList(), emptyList(), listOf(app()), from, to, spans = listOf(from..to),
+            system = listOf(SystemSlot(from - 2 * STEP, from + 2 * STEP, key, CONTACTS, 8, 0)))
+        assertEquals(4, activity.total)
+        assertTrue(activity.shared[0] && activity.shared[1])
+        assertFalse(activity.shared[2])
+    }
+
     @Test fun theSystemsCountStandsForASlotItCountsMore() {
         val activity = Activity.of(emptyList(), raised, listOf(app()), from, to, spans = listOf(from..to),
             system = listOf(SystemSlot(slot(2), slot(2) + 4 * MINUTE, key, CONTACTS, 7, 4)))

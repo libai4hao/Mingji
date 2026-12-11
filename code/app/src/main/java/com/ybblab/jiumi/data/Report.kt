@@ -143,7 +143,10 @@ class AppDetail(
     /** The system's own counts over the window's days, most first. */
     val systemCounts: List<SystemCount> = emptyList(),
     /** Every package that runs under the app's uid, when more than one does: records by uid alone cannot tell them apart. */
-    val sharedUid: List<String> = emptyList()
+    val sharedUid: List<String> = emptyList(),
+    /** The window the detail was read over: its chart and its counts take the same one. */
+    val from: Long = 0L,
+    val to: Long = Long.MAX_VALUE
 ) {
     internal val timelineSource = TimelineSource(items) { it }
 }
@@ -298,7 +301,7 @@ class ReportBuilder(
             .mapValues { (_, list) -> list.reduce(NetworkUsage.Traffic::plus) }
 
         val opCounts = store.opCounts(from, to).filter { it.uid != excludedUid }.groupBy { AppKey(it.uid, it.pkg) }
-        val systemByKey = opCounts.mapValues { systemCounts(it.value) }.filterValues { it.isNotEmpty() }
+        val systemByKey = opCounts.mapValues { systemCounts(it.value, from, to) }.filterValues { it.isNotEmpty() }
         val keys = (keyedAccesses.map { it.first } + keyedCalls.map { it.first } + connections.keys +
             trafficByKey.keys + systemByKey.keys).toSet()
         val accessesByKey = keyedAccesses.groupBy({ it.first }, { it.second })
@@ -392,8 +395,9 @@ class ReportBuilder(
         return AppDetail(items, categoryGroups(), rules.groups.associate { it.id to it.icon },
             Behavior.summaries(items, routine), routine, destinations, traffic,
             domains.values.filter { it.domain !in reached }.sortedWith(compareByDescending<DomainSummary> { it.lookups }.thenByDescending { it.last }),
-            systemCounts = key.pkg?.let { pkg -> systemCounts(store.opCounts(from, to, key.uid).filter { it.pkg == pkg }) }.orEmpty(),
-            sharedUid = if (key.uid < 0) emptyList() else packagesOfUid(key.uid).sorted().takeIf { it.size > 1 }.orEmpty())
+            systemCounts = key.pkg?.let { pkg -> systemCounts(store.opCounts(from, to, key.uid).filter { it.pkg == pkg }, from, to) }.orEmpty(),
+            sharedUid = if (key.uid < 0) emptyList() else packagesOfUid(key.uid).sorted().takeIf { it.size > 1 }.orEmpty(),
+            from = from, to = to)
     }
 
     private fun showAction(action: JiumiStore.UserAction): Boolean = store.exclusions.let {
@@ -401,8 +405,8 @@ class ReportBuilder(
     }
 
     /** The system's counts per kind of data, most first; operations outside every kind are left out. */
-    private fun systemCounts(rows: List<JiumiStore.OpCount>): List<SystemCount> =
-        rows.mapNotNull { r -> (rules.categoryOf(r.op) ?: r.op.takeIf(SystemCount::isVendor))?.let { it to r } }
+    private fun systemCounts(rows: List<JiumiStore.OpCount>, from: Long, to: Long): List<SystemCount> =
+        rows.mapNotNull { inWindow(it, from, to) }.mapNotNull { r -> (rules.categoryOf(r.op) ?: r.op.takeIf(SystemCount::isVendor))?.let { it to r } }
             .groupBy({ it.first }, { it.second })
             .map { (category, list) -> list.filter { it.op !in rules.activeOnlyOps && it.op !in rules.callConfirmedOps }.let { used ->
                 SystemCount(category, used.sumOf { it.fg }, used.sumOf { it.bg }, list.sumOf { rejected(it) })
@@ -410,6 +414,23 @@ class ReportBuilder(
             .filter { it.fg + it.bg + it.rejected > 0 }
             // Kinds of data first, then the maker's own operations.
             .sortedWith(compareBy<SystemCount> { it.vendor }.thenByDescending { it.fg + it.bg + it.rejected })
+
+    /** [r]'s share inside [from, to], cut by time as [SystemShare] cuts a slot; null when none of it is. */
+    private fun inWindow(r: JiumiStore.OpCount, from: Long, to: Long): JiumiStore.OpCount? {
+        val a = maxOf(r.from, from)
+        val b = minOf(r.to, to)
+        if (r.to <= r.from) return r.takeIf { r.from in from..to }
+        if (a >= b) return null
+        if (a == r.from && b == r.to) return r
+        fun cut(n: Long) = n * (b - r.from) / (r.to - r.from) - n * (a - r.from) / (r.to - r.from)
+        // Uses cut as one, so they add up to what the chart places for the slot.
+        val uses = cut(r.fg + r.bg)
+        val bg = cut(r.bg).coerceIn(0L, uses)
+        val rejected = cut(r.fgRejected + r.bgRejected)
+        val bgRejected = cut(r.bgRejected).coerceIn(0L, rejected)
+        return r.copy(fg = uses - bg, bg = bg, fgRejected = rejected - bgRejected, bgRejected = bgRejected,
+            durationMs = cut(r.durationMs))
+    }
 
     /** Refusals of sensitive operations the system actually recorded. */
     private fun rejected(r: JiumiStore.OpCount): Long {

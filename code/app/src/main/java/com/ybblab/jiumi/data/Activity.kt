@@ -53,9 +53,9 @@ class Activity(val buckets: Buckets, val covered: BooleanArray, val hits: List<H
          * stretches the monitor ran. Attention by background reads and by uploads is placed at each
          * record; frequent reads at the start of the busiest 60 minutes that reached the threshold. The
          * system's long-term counts ([system]) are placed in the slot that holds the middle of theirs, when
-         * theirs is no longer than ours; a longer one is divided by time over the slots it covers, and
-         * those slots are marked [shared]. Where they count more than the records do, they stand for the
-         * slot: the two overlap, so they are never added up. [category], when given, keeps only that kind of data.
+         * theirs lies in the window and is no longer than ours; any other is divided by time over the
+         * slots it covers, and those slots are marked [shared]. Only what a slot holds beyond the
+         * records in it is placed ([SystemShare]): the two overlap, so they are never added up. [category], when given, keeps only that kind of data.
          */
         fun of(
             entries: List<LogEntry>, attention: List<Attention>, apps: List<AppSummary>,
@@ -128,48 +128,34 @@ class Activity(val buckets: Buckets, val covered: BooleanArray, val hits: List<H
                 app.frequentDenied?.takeIf { category == null || it.category == category }
                     ?.let { add(AttentionRules.FREQUENT_DENIED, app.key, it.from, it.count) }
             }
-            // The system's slots, each within one of ours.
-            val systemCount = LongArray(buckets.size)
-            val systemBackground = LongArray(buckets.size)
-            val systemApps = Array(buckets.size) { HashSet<AppKey>() }
-            val systemBehind = LongArray(buckets.size)
+            // What the system's slots hold beyond the records in them, by the rule every count shares.
             val raisedBackground = raised[AttentionRules.BACKGROUND].orEmpty()
             val shared = BooleanArray(buckets.size)
-            val sharedCount = LongArray(buckets.size)
-            val sharedBehind = LongArray(buckets.size)
-            system.filter { category == null || it.category == category }.forEach { s ->
+            fun place(i: Int, count: Long, behind: Long) {
+                buckets.total[i] = (buckets.total[i] + count).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                background[i] = (background[i] + behind).coerceAtMost(buckets.total[i].toLong()).toInt()
+            }
+            for (x in SystemShare.extras(entries, system, from, to, routine, category)) {
+                val s = x.slot
                 // The system cuts its own slots (a quarter hour lately, about a day or longer before),
-                // not on our boundaries: one no longer than ours, give or take a tenth, goes where its
-                // middle falls. A longer one is divided by time over the slots it covers within the
-                // window; when within it nobody can tell, so it is drawn apart and raises nothing.
-                if (s.to - s.from > buckets.stepMs + buckets.stepMs / 10) {
-                    share(s, buckets, from, to, offsetMs) { i, count, behind ->
-                        sharedCount[i] += count
-                        if (s.key !in routine) sharedBehind[i] += behind
+                // not on our boundaries: one inside the window and no longer than ours, give or take a
+                // tenth, goes where its middle falls. Any other is divided by time over the slots it
+                // covers within the window; where within it nobody can tell, so it is drawn apart and
+                // raises nothing.
+                if (s.from >= from && s.to <= to && s.to - s.from <= buckets.stepMs + buckets.stepMs / 10) {
+                    val i = Behavior.index(buckets, s.from + (s.to - s.from) / 2, offsetMs)
+                    if (i !in 0 until buckets.size) continue
+                    place(i, x.count, x.background)
+                    if (s.key in raisedBackground && x.background > 0) {
+                        counts[i].merge(AttentionRules.BACKGROUND, x.background.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), Int::plus)
+                        who[i] += s.key
+                    }
+                } else {
+                    val part = SystemSlot(maxOf(s.from, from), minOf(s.to, to), s.key, s.category, x.count, x.background)
+                    share(part, buckets, from, to, offsetMs) { i, count, behind ->
+                        place(i, count, behind)
                         shared[i] = true
                     }
-                    return@forEach
-                }
-                val i = Behavior.index(buckets, (s.from + s.to) / 2, offsetMs)
-                if (i !in 0 until buckets.size) return@forEach
-                systemCount[i] += s.count
-                if (s.key !in routine) systemBehind[i] += s.background
-                if (s.key in raisedBackground && s.background > 0) { systemBackground[i] += s.background; systemApps[i] += s.key }
-            }
-            for (i in 0 until buckets.size) {
-                // A shared-out count only stands where nothing better placed counts more.
-                if (sharedCount[i] > maxOf(systemCount[i], buckets.total[i].toLong())) {
-                    systemCount[i] = sharedCount[i]
-                    systemBehind[i] = sharedBehind[i]
-                } else shared[i] = false
-                // Where the system's count stands for the slot, so does its background part.
-                if (systemCount[i] > buckets.total[i]) {
-                    buckets.total[i] = systemCount[i].coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    background[i] = systemBehind[i].coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                }
-                if (systemBackground[i] > (counts[i][AttentionRules.BACKGROUND] ?: 0)) {
-                    counts[i][AttentionRules.BACKGROUND] = systemBackground[i].coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    who[i] += systemApps[i]
                 }
             }
             val hits = (0 until buckets.size).map { Hits(counts[it], who[it]) }

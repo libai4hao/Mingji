@@ -6,6 +6,9 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- A slot the system counted is placed once and only what it holds beyond the monitor's records stands, so the chart, an app's kinds of data and its counts read the same number; a slot that starts before the window counts only its share inside it, by time.
+- Reads less than a minute apart fold into one entry instead of five, and an entry never runs past midnight, so each day lists only that day's records.
+- The system's per-kind counts on an app's page cut a slot that reaches past the window by time, as the chart does, instead of counting the whole of it.
 - On Android 11, whose regular AppOps dump carries the latest access of each attribution but no history table, the monitor reads those accesses instead of failing to read history at all, and an import of the system's historical counts there is empty rather than an error. Which dump options a phone offers is read once from its own help text, and every dump is bounded in time.
 - Wireless discovery stops asking the system's service resolver from the thread that draws the screen and from inside the pairing lock, and a restarted discovery no longer leaves the old one running: turning wireless debugging off and on again ends in an endpoint instead of "no endpoint found". Replies that compress repeated names are read again, and a record named by the bare service type rather than an instance is accepted.
 - On Android 17 and later a debugging flag the system reports as 0 without letting the app read it is treated as unknown instead of off, and a connect attempt no longer gives up as "wireless debugging is off" before it has looked for the port.

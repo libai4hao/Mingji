@@ -199,9 +199,8 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
 
     /** Counts of slots whose middle falls within [from, to), optionally of one uid. */
     fun opCounts(from: Long, to: Long, uid: Int? = null): List<OpCount> {
-        // An expression has no type to convert the bound text to, so the bounds are cast to compare as numbers.
-        val middle = "(span_from + span_to) / 2"
-        val range = "$middle >= CAST(? AS INTEGER) AND $middle < CAST(? AS INTEGER)"
+        // Every slot that reaches into the window; what of it counts there is the reader's to cut.
+        val range = "span_to > ? AND span_from < ?"
         val where = if (uid == null) range else "$range AND uid = ?"
         val args = listOfNotNull(from.toString(), to.toString(), uid?.toString()).toTypedArray()
         return readableDatabase.rawQuery(

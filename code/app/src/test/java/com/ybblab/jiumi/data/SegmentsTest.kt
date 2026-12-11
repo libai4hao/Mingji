@@ -32,9 +32,20 @@ class SegmentsTest {
     }
 
     @Test fun aRunStaysOpenWhileItsLastReadLasts() {
-        // A read that lasted ten minutes reaches the one four minutes after it ended.
-        val segment = Segments.merge(listOf(read(0, end = 10 * MINUTE), read(14 * MINUTE))).single()
+        // A read that lasted ten minutes reaches one that starts just after it ended, but not one that
+        // starts beyond the gap: the run is open to its own end, not indefinitely.
+        val segment = Segments.merge(listOf(read(0, end = 10 * MINUTE), read(10 * MINUTE + 1_000))).single()
         assertEquals(2, (segment as TimelineItem.Segment).members.size)
+        assertEquals(2, Segments.merge(listOf(read(0, end = 10 * MINUTE),
+            read(10 * MINUTE + Segments.GAP_MS + 1))).size)
+    }
+
+    @Test fun aRunNeverCrossesMidnight() {
+        val day = 24 * 60 * MINUTE
+        val late = day - 2 * MINUTE
+        // Two reads a minute apart fold, and stay apart, by whether they fall on the same day.
+        assertEquals(1, Segments.merge(listOf(read(late), read(late + MINUTE)), dayOf = { it / day }).size)
+        assertEquals(2, Segments.merge(listOf(read(late), read(day + MINUTE)), dayOf = { it / day }).size)
     }
 
     @Test fun aRefusalDoesNotJoinAnAllowedRead() {
