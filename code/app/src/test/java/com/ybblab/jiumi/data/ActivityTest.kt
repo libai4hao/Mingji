@@ -93,12 +93,21 @@ class ActivityTest {
         assertEquals(4, activity.backgroundTotal)
     }
 
-    @Test fun aSystemSlotLongerThanOursIsLeftOut() {
-        // A day's count cannot be put in one of twelve five-minute slots without a guess.
+    @Test fun aSystemSlotLongerThanOursIsSpreadOverTheSlotsItCovers() {
+        // Six minutes of the system's count over two five-minute slots: divided by time, not guessed.
         val activity = Activity.of(emptyList(), emptyList(), listOf(app()), from, to, spans = listOf(from..to),
             system = listOf(SystemSlot(slot(2), slot(2) + 6 * MINUTE, key, CONTACTS, 7, 4)))
-        assertEquals(0, activity.values[2])
-        assertTrue(activity.hits[2].byItem.isEmpty())
+        assertEquals(5, activity.values[2])
+        assertEquals(2, activity.values[3])
+        assertEquals(7, activity.total)
+        assertTrue(activity.shared[2] && activity.shared[3])
+    }
+
+    @Test fun aSlotOnlyTheSystemTellsIsMarkedAsItsRecord() {
+        val activity = Activity.of(emptyList(), emptyList(), listOf(app()), from, to, spans = emptyList(),
+            system = listOf(SystemSlot(slot(2), slot(2) + 4 * MINUTE, key, CONTACTS, 7, 4)))
+        assertEquals(7, activity.values[2])
+        assertTrue(activity.fromSystem(2))
     }
 
     @Test fun onlyTheKindOfDataAskedForIsTold() {

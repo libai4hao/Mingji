@@ -906,6 +906,8 @@
     <string name="chart_unrecorded">No records</string>
     <string name="chart_collecting">Collecting · the curve shows in about %1$d min</string>
     <string name="chart_not_monitored">Not monitored</string>
+    <string name="chart_from_system">From Android\'s record</string>
+    <string name="chart_system_shared">Android\'s total, spread by time</string>
     <string name="attention_slot_none">Nothing raised</string>
     <string name="attention_slot_apps">%1$d apps</string>
     <!-- The total, then the part in the background: one short line. -->

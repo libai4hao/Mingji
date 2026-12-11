@@ -897,6 +897,8 @@
     <string name="chart_unrecorded">无记录</string>
     <string name="chart_collecting">正在采集 · 约 %1$d 分钟后显示曲线</string>
     <string name="chart_not_monitored">未监测</string>
+    <string name="chart_from_system">来自系统记录</string>
+    <string name="chart_system_shared">系统汇总，按时长均分</string>
     <string name="attention_slot_none">没有需要关注的行为</string>
     <string name="attention_slot_apps">%1$d 个应用</string>
     <string name="notification_summary">访问 %1$s 次 · 后台 %2$s 次</string>

@@ -94,7 +94,8 @@ private val chartLabel: TextStyle @Composable @ReadOnlyComposable
  * watched, or still to come) breaks the line, and a dashed stroke bridges the gap. With [references],
  * the busiest slot is marked ([peakLabel], else its count) and a faint dashed line marks the average, so the line can be read
  * without touching it; [onSelect] lets a tap or a horizontal slide pick a slot. [growing] is the slot
- * under way: the point just before it is marked, with a dashed run to it, and only that far.
+ * under way: the point just before it is marked, with a dashed run to it, and only that far. Slots
+ * [fromSystem] hold only the system's record, not the monitor's: their line is dashed and paler.
  */
 @Composable
 fun ActivityCurve(
@@ -106,6 +107,7 @@ fun ActivityCurve(
     peakLabel: String? = null,
     unrecorded: List<Boolean> = emptyList(),
     unrecordedLabel: String = "",
+    fromSystem: List<Boolean> = emptyList(),
     pendingLabel: String? = null,
     selected: Int? = null,
     onSelect: ((Int?) -> Unit)? = null
@@ -168,12 +170,26 @@ fun ActivityCurve(
             }
         }
         drawLine(ink.copy(alpha = 0.08f), Offset(0f, bottom), Offset(size.width, bottom), 1f)
-        val segments = ArrayList<List<Offset>>()
-        var run = ArrayList<Offset>()
+        // Runs of slots with a count, split where the monitor's own records give way to the system's
+        // record: a run carries on from the last point of the one before it, so the line stays whole.
+        class Run(val points: ArrayList<Offset>, val system: Boolean, val afterGap: Boolean)
+        val segments = ArrayList<Run>()
+        var run: Run? = null
+        var gap = false
         values.forEachIndexed { i, v ->
-            if (v == null) { if (run.isNotEmpty()) segments += run; run = ArrayList() } else run += Offset(x(i), y(v))
+            if (v == null) { run?.let { segments += it }; run = null; gap = true; return@forEachIndexed }
+            val system = fromSystem.getOrElse(i) { false }
+            val p = Offset(x(i), y(v))
+            val current = run
+            if (current == null) {
+                run = Run(arrayListOf(p), system, gap && segments.isNotEmpty())
+            } else if (current.system != system) {
+                segments += current
+                run = Run(arrayListOf(current.points.last(), p), system, false)
+            } else current.points += p
+            gap = false
         }
-        if (run.isNotEmpty()) segments += run
+        run?.let { segments += it }
 
         if (references && known.size > 1) {
             val avg = known.average().toFloat()
@@ -187,15 +203,22 @@ fun ActivityCurve(
 
         val fade = Brush.verticalGradient(listOf(color.copy(alpha = if (dark) 0.30f else 0.20f), color.copy(alpha = 0f)), top, bottom)
         val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        segments.forEach { points ->
-            if (points.size == 1) { drawCircle(color, 1.8.dp.toPx(), points[0]); return@forEach }
+        // The system's record, not the monitor's: dashed, and paler.
+        val systemColor = color.copy(alpha = 0.6f)
+        val systemFade = Brush.verticalGradient(listOf(color.copy(alpha = if (dark) 0.14f else 0.09f), color.copy(alpha = 0f)), top, bottom)
+        val systemStroke = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
+        segments.forEach { r ->
+            val points = r.points
+            if (points.size == 1) { drawCircle(if (r.system) systemColor else color, 1.8.dp.toPx(), points[0]); return@forEach }
             val line = smooth(points)
             val area = Path().apply { addPath(line); lineTo(points.last().x, bottom); lineTo(points.first().x, bottom); close() }
-            drawPath(area, fade)
-            drawPath(line, color, style = stroke)
+            drawPath(area, if (r.system) systemFade else fade)
+            drawPath(line, if (r.system) systemColor else color, style = if (r.system) systemStroke else stroke)
         }
         segments.zipWithNext().forEach { (a, b) ->
-            drawLine(ink.copy(alpha = 0.25f), a.last(), b.first(), 1.2.dp.toPx(),
+            if (!b.afterGap) return@forEach
+            drawLine(ink.copy(alpha = 0.25f), a.points.last(), b.points.first(), 1.2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)))
         }
 
@@ -294,6 +317,8 @@ fun ActivityCard(
                 when {
                     selected == null -> spanLabel(activity, range, live)
                     activity.unrecorded(selected) -> stringResource(R.string.chart_not_monitored)
+                    activity.shared[selected] && activity.fromSystem(selected) -> stringResource(R.string.chart_system_shared)
+                    activity.fromSystem(selected) -> stringResource(R.string.chart_from_system)
                     else -> ""
                 },
                 style = chartLabel, color = Ink.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -317,6 +342,7 @@ fun ActivityCard(
         ActivityCurve(if (pending != null) List(values.size) { null } else plotted, height = 72.dp, growing = growing,
             peakLabel = peak?.let { whenLabel(activity, range, it) },
             unrecorded = List(activity.size) { activity.unrecorded(it) }, unrecordedLabel = stringResource(R.string.chart_unrecorded),
+            fromSystem = List(activity.size) { activity.fromSystem(it) },
             pendingLabel = pending, selected = selected, onSelect = onSelect)
         // A picked slot's note takes the axis's line: the long names need the whole width.
         val note = selected?.takeIf { values[it] != null }?.let { activity.hits[it] }
