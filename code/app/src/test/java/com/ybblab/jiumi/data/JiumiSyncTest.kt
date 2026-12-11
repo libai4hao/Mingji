@@ -1,0 +1,130 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.ybblab.jiumi.data
+
+import com.ybblab.jiumi.probe.IProbeService
+import com.ybblab.jiumi.probe.MonitoringExclusions
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * Copying the monitor's spool into the store: a page of events is stored and its cursor moves, and
+ * events the monitor no longer holds are recorded as lost rather than vanishing.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class JiumiSyncTest {
+    private val policy = MutableStateFlow(MonitoringExclusions())
+    private lateinit var store: JiumiStore
+    private lateinit var sync: JiumiSync
+
+    @Before fun open() {
+        store = JiumiStore(RuntimeEnvironment.getApplication(), policy)
+        sync = JiumiSync(store, AccessRules(listOf(AccessRules.Category("contacts", listOf(OP), emptyList(), emptyList()))))
+    }
+
+    @After fun close() = store.close()
+
+    @Test fun aPageOfEventsIsStoredAndTheCursorFollows() {
+        val probe = FakeProbe(page(last = 2, events = listOf(accessEvent(1), accessEvent(2, NOW + 1_000))))
+        assertEquals(2, sync.pullEvents(probe))
+        assertEquals(2L, store.meta("event_seq"))
+        assertEquals(EPOCH, store.meta("event_epoch"))
+        assertEquals(2, store.accesses(NOW - MINUTE, NOW + MINUTE).size)
+        assertTrue(store.monitorEvents(0, Long.MAX_VALUE).isEmpty())
+    }
+
+    @Test fun aGapBeforeTheFirstEventIsRecordedAsLost() {
+        // The spool starts at 5, so 1 to 4 were dropped before this read.
+        val probe = FakeProbe(page(last = 5, events = listOf(accessEvent(5))))
+        // The access, and the marker that says events are missing.
+        assertEquals(2, sync.pullEvents(probe))
+        val lost = store.monitorEvents(0, Long.MAX_VALUE).single()
+        assertEquals("lost", lost.state)
+        assertEquals("4", lost.reason)
+        assertEquals(NOW, lost.t)
+        assertEquals(5L, store.meta("event_seq"))
+    }
+
+    @Test fun eventsPastTheEndOfTheLastPageAreCountedAndTheCursorMoves() {
+        val probe = FakeProbe(page(last = 3, events = listOf(accessEvent(1))))
+        assertEquals(2, sync.pullEvents(probe))
+        assertEquals("2", store.monitorEvents(0, Long.MAX_VALUE).single().reason)
+        assertEquals(3L, store.meta("event_seq"))
+    }
+
+    @Test fun anExcludedAppIsNotCopied() {
+        policy.value = MonitoringExclusions(listOf(MonitoringExclusions.Rule(PKG, UID, 0)))
+        val probe = FakeProbe(page(last = 1, events = listOf(accessEvent(1))))
+        assertEquals(0, sync.pullEvents(probe))
+        assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+        // The cursor still moves: the event was read and left out on purpose, not missed.
+        assertEquals(1L, store.meta("event_seq"))
+    }
+
+    @Test fun syncReportsChangeAndReadsTheSystemRecordOnce() {
+        val probe = FakeProbe(page(last = 1, events = listOf(accessEvent(1))))
+        assertTrue(sync.sync(probe, now = NOW))
+        assertEquals(NOW, store.meta("system_access_read_at"))
+        assertEquals(NOW, store.meta("system_counts_read_at"))
+    }
+
+    private fun accessEvent(seq: Long, t: Long = NOW) = JSONObject()
+        .put("seq", seq).put("t", t).put("kind", "access").put("op", OP).put("uid", UID).put("pkg", PKG)
+        .put("count", 1).put("state", "top").put("screen", true).put("result", 0).put("flags", 0)
+
+    private fun page(last: Long, events: List<JSONObject>, more: Boolean = false) = JSONObject()
+        .put("epoch", EPOCH).put("first", 1L).put("last", last).put("more", more)
+        .put("events", JSONArray(events)).toString()
+
+    /** The monitor, answering with pages in the order they are handed over and nothing else. */
+    private class FakeProbe(vararg pages: String) : IProbeService.Stub() {
+        private val pages = pages.toMutableList()
+        override fun readEvents(epoch: Long, afterSeq: Long, max: Int): String =
+            if (pages.isEmpty()) emptyPage(epoch, afterSeq) else pages.removeAt(0)
+
+        override fun readDiscreteHistory(fromTime: Long, offset: Int, max: Int): String =
+            JSONObject().put("events", JSONArray()).put("next", 0).put("more", false).toString()
+
+        override fun readHistoricalOps(sinceTime: Long, skip: Int, max: Int): String = "[]"
+
+        override fun protocolVersion(): Int = 27
+        override fun attach(token: android.os.IBinder) = Unit
+        override fun configure(config: String) = Unit
+        override fun footprint(): String = ""
+        override fun finishRecording(): Boolean = false
+        override fun shutdown() = Unit
+        override fun managePackage(action: String, packageName: String, backupIdentity: String): String = "{}"
+        override fun listPackages(): String = "[]"
+        override fun locationProviders(): String = "[]"
+        override fun alarmWakeups(packageName: String): String = "[]"
+        override fun appAccess(packageName: String, uid: Int, action: String, permission: String, expert: Boolean): String = "{}"
+        override fun ownedNetworkRules(): String = "[]"
+        override fun packageState(packageName: String, checkRunning: Boolean): String = "{}"
+    }
+
+    private companion object {
+        const val UID = 10123
+        const val PKG = "com.example.chat"
+        const val OP = "read_contacts"
+        const val EPOCH = 1L
+        const val NOW = 1_700_000_000_000L
+        const val MINUTE = 60_000L
+
+        /** The page a well-behaved monitor answers with once it has nothing left. */
+        fun emptyPage(epoch: Long, after: Long): String =
+            JSONObject().put("epoch", epoch).put("first", 1L).put("last", after).put("more", false)
+                .put("events", JSONArray()).toString()
+    }
+}

@@ -1,0 +1,115 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.ybblab.jiumi.data
+
+import com.ybblab.jiumi.probe.MonitoringExclusions
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * The record kept on the phone: what one row stands for, what is read back, and what a downgrade or
+ * an exclusion takes away. The database itself comes from Robolectric, not from a phone.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class JiumiStoreTest {
+    private val policy = MutableStateFlow(MonitoringExclusions())
+    private lateinit var store: JiumiStore
+
+    @Before fun open() {
+        store = JiumiStore(RuntimeEnvironment.getApplication(), policy)
+    }
+
+    @After fun close() = store.close()
+
+    @Test fun duplicateRowsOfOneAccessAreKeptOnce() {
+        val db = store.writableDatabase
+        assertTrue(store.insertAccess(db, access()))
+        // The same time, operation, caller, package, tag and source: one access seen twice.
+        assertFalse(store.insertAccess(db, access()))
+        assertEquals(1, store.accesses(NOW - MINUTE, NOW + MINUTE).size)
+    }
+
+    @Test fun importedHistoryIsLeftOutOfReports() {
+        assertTrue(store.insertAccess(store.writableDatabase, access(source = "history")))
+        assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+    }
+
+    @Test fun anExcludedAppIsNotReadBack() {
+        store.insertAccess(store.writableDatabase, access())
+        policy.value = MonitoringExclusions(listOf(MonitoringExclusions.Rule(PKG, UID, 0)))
+        assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+    }
+
+    @Test fun closingASessionEndsTheNewestOpenRow() {
+        val db = store.writableDatabase
+        assertTrue(store.insertAccess(db, access(source = "active")))
+        store.closeSession(db, OP, UID, PKG, null, NOW + 400)
+        assertEquals(NOW + 400, store.accesses(NOW - MINUTE, NOW + MINUTE).single().end)
+    }
+
+    @Test fun aDowngradeStartsTheRecordOver() {
+        val db = store.writableDatabase
+        store.insertAccess(db, access())
+        // An older build opening a database written by a newer one: 10 is what this build reads.
+        store.onDowngrade(db, 11, 10)
+        assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+        assertTrue(store.insertAccess(db, access(NOW + 1)))
+    }
+
+    @Test fun actionsAndEventsReadBackTogetherInTimeOrder() {
+        store.insertUserAction(JiumiStore.UserAction(NOW, UID, PKG, "disable"))
+        store.insertPackageEvent(NOW + 100, UID, PKG, JiumiStore.PackageEvent.LAPSED)
+        store.insertUserAction(JiumiStore.UserAction(NOW + 200, UID, PKG, "enable"))
+        store.insertUserAction(JiumiStore.UserAction(NOW + 300, OTHER_UID, OTHER_PKG, "remove"))
+        assertEquals(
+            listOf("disable", "lapsed", "enable", "remove"),
+            store.userActions(0, NOW + 1_000).map { it.action }
+        )
+        assertEquals(3, store.userActions(0, NOW + 1_000, PKG).size)
+    }
+
+    @Test fun aSlotTheAllowlistHidesSurvivesTheNextRefresh() {
+        store.replaceOpCounts(listOf(count(PKG), count(OTHER_PKG)), since = 0, slots = emptyList())
+        policy.value = MonitoringExclusions(listOf(MonitoringExclusions.Rule(PKG, UID, 0)))
+        // The next refresh cannot read the hidden package again, so its cached slot has to stay;
+        // the other package's slot is replaced by what the refresh read, which is nothing.
+        store.replaceOpCounts(emptyList(), since = NOW + 1, slots = emptyList())
+        assertEquals(listOf(PKG), storedOpPackages())
+    }
+
+    private fun access(t: Long = NOW, source: String = "live") = JiumiStore.Access(
+        t = t, end = t, op = OP, uid = UID, pkg = PKG, attr = null, count = 1,
+        state = "top", screen = true, result = 0, proxied = false, source = source
+    )
+
+    private fun count(pkg: String) = JiumiStore.OpCount(
+        from = NOW, to = NOW + 1_000, uid = UID, pkg = pkg, op = OP,
+        fg = 3, bg = 1, fgRejected = 0, bgRejected = 0, durationMs = 5
+    )
+
+    private fun storedOpPackages(): List<String> =
+        store.readableDatabase.rawQuery("SELECT pkg FROM op_history", null).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
+        }
+
+    private companion object {
+        const val UID = 10123
+        const val OTHER_UID = 10124
+        const val PKG = "com.example.chat"
+        const val OTHER_PKG = "com.example.notes"
+        const val OP = "read_contacts"
+        const val NOW = 1_700_000_000_000L
+        const val MINUTE = 60_000L
+    }
+}

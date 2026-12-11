@@ -37,6 +37,8 @@ cd code
 
 涉及监测行为的改动请在真机上验证，并在 PR 里写明机型、系统版本和连接方式；构建通过不等于功能可用。
 
+数据库与监测同步的单测跑在 Robolectric 提供的 Android 运行时上，首次运行需联网下载约 100 MB 的运行时，之后走本地缓存。
+
 ### 代码结构
 
 | 目录 | 内容 |
@@ -109,6 +111,8 @@ cd code
 ```
 
 Changes to monitoring behaviour should be tried on a real phone; say which model, system version and connection method in the pull request. A passing build alone does not show that a feature works.
+
+The database and spool-sync tests run on the Android runtime Robolectric provides, which is about 100 MB to download on the first run and cached afterwards.
 
 ### Layout
 
