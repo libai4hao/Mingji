@@ -234,17 +234,28 @@ data class SystemModule(val pkg: String, val path: String, val version: Long?)
 
 data class ShellCatalog(val packages: List<ShellPackage> = emptyList(), val modules: List<SystemModule>? = null) {
     companion object {
+        /**
+         * The layout of the cached list. 2 added when each package was first installed. A cache written
+         * before it cannot say when anything was installed, so a newer read replaces it whole rather
+         * than filling in only the sections it did not read in full.
+         */
+        const val FORMAT = 2
+
+        fun isCurrent(json: JSONObject?): Boolean = (json?.optInt("format", 0) ?: 0) >= FORMAT
+
         /** A partial read can supply a new section but cannot replace one already read in full. */
         fun retainCompleteSections(fresh: JSONObject, saved: JSONObject?): JSONObject = fresh.apply {
-            val oldModules = saved?.optJSONArray("modules")
+            // An older layout is dropped whole: it holds nothing this read did not, and lacks what it added.
+            val kept = saved?.takeIf(::isCurrent)
+            val oldModules = kept?.optJSONArray("modules")
             if (optJSONArray("modules") == null || optJSONArray("modules")?.length() == 0 && oldModules != null) {
                 put("modules", oldModules)
             }
-            val oldPackages = saved?.optJSONArray("packages")
-            if (oldPackages != null && (!optBoolean("packagesComplete") && saved.optBoolean("packagesComplete", true) ||
+            val oldPackages = kept?.optJSONArray("packages")
+            if (oldPackages != null && (!optBoolean("packagesComplete") && kept.optBoolean("packagesComplete", true) ||
                     optJSONArray("packages")?.length() == 0)) {
                 put("packages", oldPackages)
-                put("packagesComplete", saved.optBoolean("packagesComplete", true))
+                put("packagesComplete", kept.optBoolean("packagesComplete", true))
             }
         }
 

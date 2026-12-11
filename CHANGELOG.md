@@ -7,7 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 - An app's own records can be exported from its page: the same archive as Settings → Export logs, holding that app's timeline, counts and raw tables only, saved as `jiumi-<package>-<time>.zip`.
-- Apps can be sorted, under Settings → App management: by name, or by install, disable or uninstall time within each group that came from, newest or oldest first. A disable or uninstall time is taken from an action Jiumi verified here, and an app whose time is unknown is listed last.
+- Apps can be sorted, under Settings → App management: by name, or by install, disable or uninstall time within each group that came from, newest or oldest first. A disable or uninstall time is taken from an action Jiumi verified here, and an app whose time is unknown is listed last. A list cached before Jiumi read install times is replaced whole on the next read instead of being kept, so the times appear as soon as the monitor has listed the phone once.
 - A slot the system counted is placed once and only what it holds beyond the monitor's records stands, so the chart, an app's kinds of data and its counts read the same number; a slot that starts before the window counts only its share inside it, by time.
 - Reads less than a minute apart fold into one entry instead of five, and an entry never runs past midnight, so each day lists only that day's records.
 - The system's per-kind counts on an app's page cut a slot that reaches past the window by time, as the chart does, instead of counting the whole of it.

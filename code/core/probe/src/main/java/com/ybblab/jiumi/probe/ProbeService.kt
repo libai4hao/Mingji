@@ -487,7 +487,9 @@ internal class ProbeService(
         val complete = dump != null && "android" in dump.userStates &&
             lists[1].orEmpty().keys.all { it in dump.userStates }
         return JSONObject().put("packages", packages).put("packagesComplete", complete)
-            .put("modules", modulesFuture.join()).toString()
+            .put("modules", modulesFuture.join())
+            // The layout of this list, so a cache written before it is replaced rather than merged.
+            .put("format", PackageInventory.FORMAT).toString()
     }
 
     private fun packageList(vararg flags: String): String? = runCatching {

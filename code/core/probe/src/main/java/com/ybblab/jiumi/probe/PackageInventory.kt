@@ -7,6 +7,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object PackageInventory {
+    /** The layout of the list this emits; the app keeps a cache under the same number. */
+    const val FORMAT = 2
+
     private val name = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*""")
     private val moduleLine = Regex("""package:(.+)=([^\s]+)(?:\s+versionCode:(\d+))?""")
     private const val PER_USER_RANGE = 100_000
