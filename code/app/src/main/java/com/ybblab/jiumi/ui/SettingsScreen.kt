@@ -152,6 +152,7 @@ internal fun SettingsSectionScreen(
     onOpenMonitoringExclusions: () -> Unit,
     onOpenNetworkManagement: () -> Unit,
     onOpenPermissionOverview: () -> Unit,
+    onOpenSpecialAccess: () -> Unit,
     onOpenOwnedChanges: () -> Unit,
     onOpenAppSort: () -> Unit,
     onHideFromRecentsChange: (Boolean) -> Unit,
@@ -378,6 +379,11 @@ internal fun SettingsSectionScreen(
                             ListRow(stringResource(R.string.permission_overview_title),
                                 subtitle = stringResource(R.string.permission_overview_summary),
                                 leading = { IconTile(JiumiIcons.Lock) }, onClick = onOpenPermissionOverview) { Chevron() }
+                            InsetDivider()
+                            // Who holds overlay, settings, all files and usage — read from the system, read only.
+                            ListRow(stringResource(R.string.special_access_title),
+                                subtitle = stringResource(R.string.special_access_summary),
+                                leading = { IconTile(JiumiIcons.Shield) }, onClick = onOpenSpecialAccess) { Chevron() }
                             InsetDivider()
                             // What this app changed and the system still reports: each row can be put back.
                             ListRow(stringResource(R.string.owned_changes_title),

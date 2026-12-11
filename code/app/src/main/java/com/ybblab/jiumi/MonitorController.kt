@@ -717,6 +717,19 @@ class MonitorController(
     }
 
     /**
+     * Which apps hold each of the four special accesses, as IProbeService.specialAccess returns them, or
+     * "lock" instead — "monitor" when none runs, "timeout" when it did not answer in time. A read never
+     * starts one: these are changed in the system's own settings, so there is nothing to change here.
+     */
+    suspend fun specialAccess(): org.json.JSONObject = withContext(Dispatchers.IO) {
+        val service = probe.service.value ?: return@withContext JSONObject().put("lock", "monitor")
+        withTimeoutOrNull(SPECIAL_ACCESS_TIMEOUT_MS) {
+            runCatching { org.json.JSONObject(service.specialAccess()) }
+                .getOrElse { JSONObject().put("lock", "unknown") }
+        } ?: JSONObject().put("lock", "timeout")
+    }
+
+    /**
      * How the app may run in the background, as the monitor reads it, or the [action] applied first:
      * "forceStop", "bucketRestrict", "bucketRestore", "batteryRemove", "batteryRestore". A read needs a
      * running monitor; a change starts one. See [com.ybblab.jiumi.data.AppProfile] and IProbeService.
@@ -1827,6 +1840,8 @@ class MonitorController(
         const val PERMISSION_OVERVIEW_TIMEOUT_MS = 30_000L
         /** Reading back each change reads one app's grants and state per entry, a command or two each. */
         const val OWNED_CHANGES_TIMEOUT_MS = 60_000L
+        /** Three app-ops queries per access over the whole phone, plus one package list. */
+        const val SPECIAL_ACCESS_TIMEOUT_MS = 30_000L
         const val SHELL_PACKAGES_FILE = "shell_packages.json"
         const val LOCATION_PROVIDERS_FILE = "location_providers.json"
         const val PROVIDERS_MAX_AGE_MS = 10 * 60_000L

@@ -81,6 +81,14 @@ interface IProbeService {
      */
     String ownedChanges();
     /**
+     * Which apps hold each of four special accesses for the calling user: SYSTEM_ALERT_WINDOW,
+     * WRITE_SETTINGS, MANAGE_EXTERNAL_STORAGE and GET_USAGE_STATS, as app ops report them. JSON
+     * {"apps":[{"pkg","uid","system"}],"ops":{op:[pkg]},"opsOff":{op:[pkg]},"missing":[op]} — "ops" lists
+     * apps set to allow, "opsOff" those set off explicitly (ignore or deny), "missing" the ops this
+     * phone does not report. Apps not installed for the user are left out.
+     */
+    String specialAccess();
+    /**
      * A package's state for the calling user, read back after a change made outside the monitor (as
      * root). JSON {"installed":bool,"enabled":n,"suspended":bool}, plus "running" when asked for and
      * known; {} when the state could not be read.

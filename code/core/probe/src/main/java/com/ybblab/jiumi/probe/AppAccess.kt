@@ -140,6 +140,48 @@ internal class AppAccess(context: Context, directory: File, private val self: St
         return out
     }
 
+    /**
+     * Which apps hold each of the four special accesses, as app ops report them for [user]: set to allow,
+     * or set off explicitly. An op this phone does not answer is named in "missing" instead of being
+     * shown empty. Read-only: these are changed in the system's own settings.
+     */
+    @Synchronized
+    fun specialAccess(user: Int): JSONObject {
+        val installed = command("cmd", "package", "list", "packages", "--user", "$user", "-U")
+            ?: return JSONObject().put("lock", "unknown")
+        val uids = LinkedHashMap<String, Int>()
+        for (line in installed.lineSequence()) {
+            val match = packageRow.matchEntire(line.trim()) ?: continue
+            val uid = match.groupValues[2].toIntOrNull() ?: continue
+            if (uid / USER_RANGE != user) continue
+            uids[match.groupValues[1]] = uid
+        }
+        val system = command("cmd", "package", "list", "packages", "--user", "$user", "-s")
+            ?.let(::packageLines).orEmpty().toSet()
+        val apps = JSONArray()
+        for ((pkg, uid) in uids) {
+            apps.put(JSONObject().put("pkg", pkg).put("uid", uid).put("system", pkg in system))
+        }
+        val ops = JSONObject()
+        val off = JSONObject()
+        val missing = JSONArray()
+        for (op in SPECIAL_OPS) {
+            fun query(mode: String) = command("cmd", "appops", "query-op", "--user", "$user", op, mode)
+                ?.takeUnless { it.trimStart().startsWith("Error") }?.let(::packageLines)
+            // All three are asked: "ignore" and "deny" both mean the app does not have it.
+            val allowed = query("allow")
+            val ignored = query("ignore")
+            val denied = query("deny")
+            if (allowed == null || ignored == null || denied == null) {
+                missing.put(op)
+                continue
+            }
+            ops.put(op, JSONArray(allowed.filter { it in uids }))
+            off.put(op, JSONArray((ignored + denied).distinct().filter { it in uids }))
+        }
+        return JSONObject().put("apps", apps).put("ops", ops).put("opsOff", off).put("missing", missing)
+    }
+
     private fun command(vararg args: String): String? =
         runCatching { Shell.run(args.toList()) }.getOrNull()?.takeIf { it.exitCode == 0 }?.output?.trimEnd()
 
@@ -527,6 +569,16 @@ internal class AppAccess(context: Context, directory: File, private val self: St
         const val BATTERY_SYSTEM = "system"
         const val BATTERY_USER = "user"
         const val BATTERY_NONE = "none"
+        /** The special accesses the page lists, in the order it lists them. */
+        val SPECIAL_OPS = listOf("SYSTEM_ALERT_WINDOW", "WRITE_SETTINGS", "MANAGE_EXTERNAL_STORAGE", "GET_USAGE_STATS")
+
+        /**
+         * The package names an `appops query-op` or `pm list packages` answer lists, one per line, with any
+         * "package:" prefix and anything after the name dropped.
+         */
+        fun packageLines(output: String): List<String> =
+            output.lineSequence().map { it.trim().removePrefix("package:").substringBefore(' ') }
+                .filter { packageName.matches(it) }.distinct().toList()
         private const val USER_RANGE = 100_000
         private val backgroundActions = setOf("background", "forceStop", "bucketRestrict", "bucketRestore", "batteryRemove",
             "batteryRestore")
@@ -536,6 +588,7 @@ internal class AppAccess(context: Context, directory: File, private val self: St
         private val opList = Regex("""[A-Z0-9_]+(?:,[A-Z0-9_]+)*""")
         private val deniedModes = setOf("ignore", "deny", "errored")
         private val packageRow = Regex("""package:([A-Za-z0-9_.]+)\s+uid:(\d+)""")
+        private val packageName = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*""")
         private val userList = Regex("""UserInfo\{(\d+):[^}]*\}(?:\s+running)?""")
         private val permissionName = Regex("""[A-Za-z0-9_.]+""")
         private val firewallRow = Regex("""(\d+) ((?:[A-Z0-9_]+_MATCH)(?: [A-Z0-9_]+_MATCH)*)""")
