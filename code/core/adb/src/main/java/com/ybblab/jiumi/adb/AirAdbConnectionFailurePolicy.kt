@@ -20,6 +20,9 @@ object AirAdbConnectionFailurePolicy {
         RegexOption.IGNORE_CASE
     )
 
+    internal fun endpointFailure(endpointFound: Boolean): AirPairingFailure =
+        if (endpointFound) AirPairingFailure.ADB_ENDPOINT_UNREACHABLE else AirPairingFailure.ADB_ENDPOINT_NOT_FOUND
+
     fun requiresPairing(error: Throwable): Boolean =
         generateSequence(error as Throwable?) { it.cause }
             .any { it is AirAdbAuthorizationException }

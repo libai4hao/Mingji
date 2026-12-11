@@ -17,3 +17,9 @@ object AirAdbPortPolicy {
         if (port != null && port in 1..65535 && port != LEGACY_ADB_TCPIP_PORT) add(port)
     }
 }
+
+internal fun readAdbPortProperty(name: String): Int? = runCatching {
+    ProcessBuilder("/system/bin/getprop", name).start().inputStream.bufferedReader().use {
+        it.readText().trim().toIntOrNull()?.takeIf { port -> port in 1..65535 }
+    }
+}.getOrNull()

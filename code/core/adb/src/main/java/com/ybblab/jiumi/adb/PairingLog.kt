@@ -8,20 +8,32 @@ import java.io.File
 
 /** Bounded local diagnostics for pairing; never leaves the device. */
 class PairingLog(private val file: File) {
+    private val pairingEvents = ArrayDeque<String>()
+
+    /** Only pass diagnostic fields suitable for sharing, such as stages and exception types. */
+    @Synchronized
+    internal fun pairingEvent(message: String) {
+        if (pairingEvents.size == MAX_PAIRING_EVENTS) pairingEvents.removeFirst()
+        pairingEvents.addLast(message)
+        event(message)
+    }
+
+    @Synchronized
+    internal fun pairingDiagnostics(): String = pairingEvents.joinToString("\n")
+
     @Synchronized
     fun event(message: String) {
         Log.i(TAG, message)
         runCatching {
             file.parentFile?.mkdirs()
-            // One rotate keeps the log under [MAX_BYTES]; were it to fail the file would only grow, so it
-            // is emptied instead. Diagnostics are worth less than a file that never stops growing.
-            if (file.length() > MAX_BYTES && !file.renameTo(File(file.path + ".1"))) file.writeText("")
+            if (file.length() > MAX_BYTES) file.renameTo(File(file.path + ".1"))
             file.appendText("${System.currentTimeMillis()} $message\n")
         }
     }
 
     private companion object {
         const val TAG = "JiumiAdb"
+        const val MAX_PAIRING_EVENTS = 40
         const val MAX_BYTES = 256 * 1024L
     }
 }

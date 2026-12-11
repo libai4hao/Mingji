@@ -25,7 +25,7 @@
     <string name="settings_air_wifi_unavailable_detail">Pairing is still valid. Jiumi will try to resume open monitoring sessions when Wi-Fi and Wireless debugging are available again.</string>
     <string name="settings_air_pairing_service_not_found">No pairing service was found. Reopen the system pairing dialog and enter the new code while the dialog stays open.</string>
     <string name="settings_air_pairing_timeout">Pairing timed out. Reopen the system pairing dialog to get a new code.</string>
-    <string name="settings_air_pairing_rejected">Android rejected the pairing. Get a new pairing code and try again.</string>
+    <string name="settings_air_pairing_rejected">Pairing verification failed. Keep the system dialog open and try a fresh code.</string>
     <string name="settings_air_pairing_connection_failed">Could not connect to the system pairing service. Get a new pairing code and try again.</string>
     <string name="settings_air_adb_health_check_failed">The wireless ADB bridge health check failed. Try again shortly.</string>
     <string name="settings_air_adb_health_response_missing">The wireless ADB bridge did not return a valid response. Try again shortly.</string>
@@ -33,9 +33,13 @@
     <string name="settings_air_adb_identity_response_missing">The wireless ADB shell identity response was invalid. Try again shortly.</string>
     <string name="settings_air_adb_wrong_identity">Wireless debugging is running with an unsupported identity. Start it as Android shell (UID 2000), or select Root.</string>
     <string name="settings_air_adb_connection_failed">The wireless ADB connection failed. Make sure Wireless debugging is still on.</string>
-    <string name="settings_air_adb_endpoint_not_found">No wireless ADB endpoint was found. Make sure Wireless debugging is on.</string>
+    <string name="settings_air_adb_endpoint_not_found">Pairing is saved, but Jiumi couldn’t find the wireless debugging connection port. Check Wireless debugging and retry.</string>
+    <string name="settings_air_adb_endpoint_unreachable">Jiumi found the wireless debugging connection port but couldn’t connect. Pairing is saved. Try connecting again.</string>
     <string name="settings_air_debug_port_invalid">Enter a port from 1 to 65535.</string>
     <string name="settings_air_local_adb_connection_failed">Could not connect to the local debugging port. Keep USB debugging enabled and approve the system debugging authorization prompt.</string>
     <string name="settings_air_local_port_close_failed">Could not confirm that the debugging port is closed; the port record was kept. Reconnect with Wi-Fi and try again.</string>
     <string name="settings_air_wireless_debugging_off">Wireless debugging is off. Turn it on in Developer options, then try again.</string>
+    <string name="settings_air_notification_connecting_text">Pairing is complete. Connecting to the wireless debugging channel…</string>
+    <string name="settings_air_pairing_handshake_failed">Couldn’t finish the pairing handshake. Open a new pairing dialog and try again.</string>
+    <string name="settings_air_pairing_key_unavailable">Couldn’t prepare Jiumi’s local ADB key. Try again or copy pairing diagnostics.</string>
 </resources>

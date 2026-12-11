@@ -17,6 +17,7 @@ import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.Principal
+import java.security.Provider
 import java.security.PrivateKey
 import java.security.ProviderException
 import java.security.Signature
@@ -69,10 +70,10 @@ class AirAdbKey private constructor(
      * accept this app, by the key it allowed when pairing (or the user allows on the local port), and
      * its own certificate is self-signed and made anew, so there is no authority to check it against;
      * Shizuku and the adb tool accept it the same way. Connections only ever go to this phone itself,
-     * 127.0.0.1 or its own Wi-Fi address.
+     * over loopback or its own Wi-Fi address.
      */
     @android.annotation.SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
-    private fun createSslContext(): SSLContext {
+    internal fun createSslContext(provider: Provider? = null): SSLContext {
         val certificate = createSelfSignedCertificate(privateKey, publicKey)
         val keyManager = object : X509ExtendedKeyManager() {
             private val alias = "adb"
@@ -101,7 +102,8 @@ class AirAdbKey private constructor(
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         }
 
-        return SSLContext.getInstance("TLS").apply {
+        val context = if (provider == null) SSLContext.getInstance("TLS") else SSLContext.getInstance("TLS", provider)
+        return context.apply {
             init(arrayOf(keyManager), arrayOf(trustManager), null)
         }
     }

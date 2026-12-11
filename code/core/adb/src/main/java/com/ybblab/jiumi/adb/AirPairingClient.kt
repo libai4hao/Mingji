@@ -4,7 +4,9 @@
 package com.ybblab.jiumi.adb
 
 import android.net.ssl.SSLSockets
+import android.os.Build
 import moe.shizuku.manager.adb.PairingContext
+import org.conscrypt.Conscrypt
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -17,13 +19,13 @@ import javax.net.ssl.SSLSocket
 
 /**
  * Implements the ADB wireless pairing protocol:
- * TLS handshake → TLS keying material export → SPAKE2+ exchange → PeerInfo exchange
+ * TLS handshake → TLS keying material export → SPAKE2 exchange → PeerInfo exchange
  */
-class AirPairingClient(
-    private val host: String,
-    private val port: Int,
+internal class AirPairingClient(
+    private val endpoint: InetSocketAddress,
     private val pairCode: String,
-    private val adbKey: AirAdbKey
+    private val adbKey: AirAdbKey,
+    private val onStage: (String) -> Unit
 ) : Closeable {
 
     companion object {
@@ -37,6 +39,8 @@ class AirPairingClient(
         private const val KEYING_MATERIAL_LENGTH = 64
         private const val CONNECT_TIMEOUT_MS = 3_000
         private const val READ_TIMEOUT_MS = 8_000
+        // The platform export API starts at Android 12. Keep this provider private to Android 11 pairing.
+        private val android11Provider by lazy { Conscrypt.newProvider() }
     }
 
     private lateinit var inputStream: DataInputStream
@@ -47,14 +51,23 @@ class AirPairingClient(
     override fun close() = socket.close()
 
     fun pair(): Boolean = use {
-        val sslSocket = try {
+        onStage("tls_context")
+        val sslContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) adbKey.sslContext
+            else adbKey.createSslContext(android11Provider)
+        onStage("tcp")
+        try {
             socket.tcpNoDelay = true
-            socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
-            adbKey.sslContext.socketFactory.createSocket(socket, host, port, true) as SSLSocket
+            socket.connect(endpoint, CONNECT_TIMEOUT_MS)
         } catch (error: IOException) {
             throw PairingEndpointException(error)
         }
-        sslSocket.use { tls ->
+        onStage("tls_handshake")
+        val tlsSocket = try {
+            sslContext.socketFactory.createSocket(socket, endpoint.address.hostAddress, endpoint.port, true) as SSLSocket
+        } catch (error: IOException) {
+            throw PairingEndpointException(error)
+        }
+        tlsSocket.use pairing@{ tls ->
             try {
                 tls.soTimeout = READ_TIMEOUT_MS
                 tls.startHandshake()
@@ -62,8 +75,12 @@ class AirPairingClient(
                 throw PairingEndpointException(error)
             }
             try {
+                onStage("tls_export")
                 setupTlsConnection(tls)
-                doExchangeMsgs() && doExchangePeerInfo()
+                onStage("spake2")
+                if (!doExchangeMsgs()) return@pairing false
+                onStage("peer_info")
+                doExchangePeerInfo()
             } finally {
                 pairingContext?.destroy()
             }
@@ -79,7 +96,7 @@ class AirPairingClient(
         val password = codeBytes + keyingMaterial
 
         pairingContext = PairingContext.create(password)
-            ?: throw IllegalStateException("Failed to create SPAKE2+ PairingContext")
+            ?: throw IllegalStateException("Failed to create SPAKE2 PairingContext")
     }
 
     private fun doExchangeMsgs(): Boolean {
@@ -134,12 +151,12 @@ class AirPairingClient(
 
     @Throws(IOException::class)
     private fun exportKeyingMaterial(socket: SSLSocket): ByteArray {
-        return SSLSockets.exportKeyingMaterial(
-            socket,
-            KEYING_MATERIAL_LABEL,
-            null,
-            KEYING_MATERIAL_LENGTH
-        ) ?: throw IOException("SSLSockets.exportKeyingMaterial returned null")
+        val material = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SSLSockets.exportKeyingMaterial(socket, KEYING_MATERIAL_LABEL, null, KEYING_MATERIAL_LENGTH)
+        } else {
+            Conscrypt.exportKeyingMaterial(socket, KEYING_MATERIAL_LABEL, null, KEYING_MATERIAL_LENGTH)
+        }
+        return material ?: throw IOException("TLS keying material unavailable")
     }
 }
 

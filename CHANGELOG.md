@@ -25,6 +25,9 @@ Versions follow [Semantic Versioning](https://semver.org).
 - The app icon is a new render of the same cat on its lilac ground, drawn so the artwork stays inside the circle launchers mask and crisp at every density.
 - Started through a root manager, the monitor takes the ADB shell's SELinux context as it does over ADB, and the launcher no longer forbids privilege changes, so call tracing can move into perfetto's domain.
 - Starting or stopping a session is shown at once, instead of waiting for the report to be rebuilt behind a running sync.
+- Wireless pairing recovers from a failed attempt without starting over: discovery, the socket, the TLS handshake and the code exchange each report the step they stopped at, and a pairing that already went through is reused instead of asked for again.
+- A failed pairing says which part failed (no endpoint found, handshake refused, key unavailable) instead of one generic message.
+- Pairing works on Android 11: the TLS keying material the protocol needs is taken from Conscrypt there, since the platform's export API starts at Android 12.
 
 ## [0.7.2] - 2026-12-11
 

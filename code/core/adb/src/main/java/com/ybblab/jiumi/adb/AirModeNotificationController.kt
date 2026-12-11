@@ -48,6 +48,8 @@ class AirModeNotificationController(
     }
 
     @Volatile private var pairingNotificationActive = false
+    @Volatile private var inputSession: String? = null
+    @Volatile private var mayRestoreInputSession = true
 
     private val notificationManager = NotificationManagerCompat.from(context)
     private val localizedContext get() = ContextCompat.getContextForLanguage(context)
@@ -73,8 +75,17 @@ class AirModeNotificationController(
         }
     }
 
-    /** Android retains the live input notification across app process recreation. */
-    fun currentPairingSession(): String? = runCatching {
+    // Some notification UIs remove the actions as they deliver a reply.
+    internal fun currentPairingSession(): String? =
+        inputSession ?: if (mayRestoreInputSession) restoredInputSession() else null
+
+    private fun clearInputSession() {
+        mayRestoreInputSession = false
+        inputSession = null
+    }
+
+    /** Android can retain an input notification across app process recreation. */
+    private fun restoredInputSession(): String? = runCatching {
         val notification = notificationManager.activeNotifications
             .firstOrNull { it.id == NOTIFICATION_ID && it.tag == null }?.notification
             ?: return@runCatching null
@@ -165,6 +176,8 @@ class AirModeNotificationController(
         // Keep an open reply attached when the search updates the existing notification.
         return post(if (alert) "pairing_request" else "pairing_input_ready", notification).fold(
             onSuccess = {
+                inputSession = session
+                mayRestoreInputSession = false
                 PairingNotificationPostResult(
                     posted = true,
                     availability = AirPairingNotificationAvailability.AVAILABLE
@@ -198,7 +211,13 @@ class AirModeNotificationController(
     }
 
     private fun post(kind: String, notification: android.app.Notification): Result<Unit> =
-        runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) throw SecurityException("Notification permission unavailable")
+            notificationManager.notify(NOTIFICATION_ID, notification)
+        }
             .onSuccess {
                 logPairingEvent(
                     "pairing notification sent: kind=$kind notifications_enabled=${notificationManager.areNotificationsEnabled()}"
@@ -214,6 +233,7 @@ class AirModeNotificationController(
     private fun logPairingEvent(event: String) = log.event(event)
 
     fun showPairingSubmitted(timeoutMs: Long) {
+        clearInputSession()
         pairingNotificationActive = true
         showStatus(
             R.string.settings_air_notification_submitted_title,
@@ -225,6 +245,7 @@ class AirModeNotificationController(
     }
 
     fun showPairingWaitingForService(timeoutMs: Long) {
+        clearInputSession()
         pairingNotificationActive = true
         showStatus(
             R.string.settings_air_notification_submitted_title,
@@ -235,7 +256,18 @@ class AirModeNotificationController(
         )
     }
 
+    fun showPairingConnecting() {
+        if (!pairingNotificationActive) return
+        showStatus(
+            R.string.settings_air_notification_succeeded_title,
+            R.string.settings_air_notification_connecting_text,
+            ongoing = false,
+            indeterminate = true
+        )
+    }
+
     fun showPairingSucceeded() {
+        if (!pairingNotificationActive) return
         pairingNotificationActive = false
         showStatus(
             R.string.settings_air_notification_succeeded_title,
@@ -257,11 +289,12 @@ class AirModeNotificationController(
         if (allowRetry) {
             // A RemoteInput submission changes the notification's system state. Replace it
             // with a fresh ongoing input notification, rather than updating the submitted one.
-            notificationManager.cancel(NOTIFICATION_ID)
+            cancel()
             showPairingRequest(failure)
             return
         }
         pairingNotificationActive = false
+        clearInputSession()
         ensureChannel()
         val notification = builder(
             R.string.settings_air_notification_failed_title,
@@ -274,6 +307,7 @@ class AirModeNotificationController(
 
     fun showConnectionFailure(failure: AirPairingFailure) {
         if (!pairingNotificationActive) return
+        pairingNotificationActive = false
         showStatus(
             R.string.settings_air_notification_connection_failed_title,
             failure.messageRes(),
@@ -282,6 +316,8 @@ class AirModeNotificationController(
     }
 
     fun showPairingRequired() {
+        pairingNotificationActive = false
+        clearInputSession()
         ensureChannel()
         // Pairing must start in Jiumi before opening the system's code dialog.
         val contentIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
@@ -299,6 +335,7 @@ class AirModeNotificationController(
     }
 
     fun cancel() {
+        clearInputSession()
         pairingNotificationActive = false
         notificationManager.cancel(NOTIFICATION_ID)
         logPairingEvent("pairing notification canceled: id=$NOTIFICATION_ID")

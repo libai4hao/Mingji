@@ -25,6 +25,8 @@ fun AirPairingFailure.messageRes(): Int = when (this) {
     AirPairingFailure.PAIRING_TIMEOUT -> R.string.settings_air_pairing_timeout
     AirPairingFailure.PAIRING_REJECTED -> R.string.settings_air_pairing_rejected
     AirPairingFailure.PAIRING_CONNECTION_FAILED -> R.string.settings_air_pairing_connection_failed
+    AirPairingFailure.PAIRING_HANDSHAKE_FAILED -> R.string.settings_air_pairing_handshake_failed
+    AirPairingFailure.PAIRING_KEY_UNAVAILABLE -> R.string.settings_air_pairing_key_unavailable
     AirPairingFailure.ADB_HEALTH_CHECK_FAILED -> R.string.settings_air_adb_health_check_failed
     AirPairingFailure.ADB_HEALTH_RESPONSE_MISSING ->
         R.string.settings_air_adb_health_response_missing
@@ -34,6 +36,7 @@ fun AirPairingFailure.messageRes(): Int = when (this) {
     AirPairingFailure.ADB_WRONG_IDENTITY -> R.string.settings_air_adb_wrong_identity
     AirPairingFailure.ADB_CONNECTION_FAILED -> R.string.settings_air_adb_connection_failed
     AirPairingFailure.ADB_ENDPOINT_NOT_FOUND -> R.string.settings_air_adb_endpoint_not_found
+    AirPairingFailure.ADB_ENDPOINT_UNREACHABLE -> R.string.settings_air_adb_endpoint_unreachable
     AirPairingFailure.WIRELESS_DEBUGGING_OFF -> R.string.settings_air_wireless_debugging_off
     AirPairingFailure.LOCAL_ADB_CONNECTION_FAILED -> R.string.settings_air_local_adb_connection_failed
     AirPairingFailure.LOCAL_PORT_CLOSE_FAILED -> R.string.settings_air_local_port_close_failed

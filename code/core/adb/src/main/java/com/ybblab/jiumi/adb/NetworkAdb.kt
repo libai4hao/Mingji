@@ -92,8 +92,8 @@ class NetworkAdb(
             // Prefer the previously verified port, then the system's classic port or the default.
             // Discovery is limited to the traditional ADB service and always connects to loopback.
             val candidates = port?.let(::listOf)
-                ?: listOfNotNull(_savedPort.value, propertyPort("service.adb.tcp.port"),
-                    propertyPort("persist.adb.tcp.port"), 5555)
+                ?: listOfNotNull(_savedPort.value, readAdbPortProperty("service.adb.tcp.port"),
+                    readAdbPortProperty("persist.adb.tcp.port"), 5555)
             for (candidate in candidates) {
                 ensureActive()
                 when (val result = tryPort(candidate)) {
@@ -117,15 +117,10 @@ class NetworkAdb(
         }
     }
 
-    private fun propertyPort(name: String): Int? = runCatching {
-        ProcessBuilder("/system/bin/getprop", name).start().inputStream.bufferedReader().use {
-            it.readText().trim().toIntOrNull()?.takeIf { port -> port in 1..65535 }
-        }
-    }.getOrNull()
-
     private suspend fun discoverPort(): Int? {
         val found = CompletableDeferred<Int>()
-        val discovery = AirMdnsDiscovery(context, scope, "_adb._tcp", { _, port -> found.complete(port) })
+        val discovery = AirMdnsDiscovery(context, scope, "_adb._tcp",
+            onResolved = { found.complete(it.first().port) }, loopbackOnly = true)
         return try {
             discovery.start()
             withTimeoutOrNull(2_500) { found.await() }

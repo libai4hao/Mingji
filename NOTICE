@@ -41,3 +41,10 @@ Third-Party Software Attributions
    - Icons derived from Feather: Copyright (c) 2013-present Cole Bemis, MIT License.
    - The app's interface icons are drawn from Lucide paths; the full license text
      is bundled as assets/licenses/lucide-LICENSE.txt.
+7. Conscrypt for Android 2.10.0
+   - Source: https://github.com/google/conscrypt/tree/2.10.0
+   - Copyright 2016 The Android Open Source Project and the Conscrypt contributors.
+   - License: Apache License 2.0; used only for the Android 11 pairing TLS socket.
+   - Includes BoringSSL (https://github.com/google/boringssl/tree/0.20261105.0),
+     and portions of Netty and Apache Harmony. The upstream notices and licenses
+     are bundled under assets/licenses/conscrypt/.

@@ -21,6 +21,18 @@
       ]
     },
     {
+      "name": "Conscrypt",
+      "license": "Apache-2.0",
+      "url": "https://github.com/google/conscrypt",
+      "files": [
+        "licenses/conscrypt/LICENSE",
+        "licenses/conscrypt/NOTICE",
+        "licenses/conscrypt/BoringSSL-LICENSE.txt",
+        "licenses/conscrypt/LICENSE.netty.txt",
+        "licenses/conscrypt/LICENSE.harmony.txt"
+      ]
+    },
+    {
       "name": "Android NDK",
       "license": "Apache-2.0",
       "url": "https://developer.android.com/ndk",

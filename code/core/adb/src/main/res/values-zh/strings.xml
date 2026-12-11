@@ -25,7 +25,7 @@
     <string name="settings_air_wifi_unavailable_detail">配对仍然有效。Wi-Fi 和无线调试恢复后，揪咪会尝试续上未结束的监测。</string>
     <string name="settings_air_pairing_service_not_found">未发现配对服务。请重新打开系统配对弹窗，保持弹窗打开并输入新配对码。</string>
     <string name="settings_air_pairing_timeout">配对已超时。请重新打开系统配对弹窗，获取新的配对码。</string>
-    <string name="settings_air_pairing_rejected">系统拒绝了配对。请获取新的配对码后重试。</string>
+    <string name="settings_air_pairing_rejected">配对验证未通过。请保持系统弹窗打开，使用新的配对码重试。</string>
     <string name="settings_air_pairing_connection_failed">无法连接系统配对服务。请获取新的配对码后重试。</string>
     <string name="settings_air_adb_health_check_failed">无线 ADB 通道健康检查失败，请稍后重试。</string>
     <string name="settings_air_adb_health_response_missing">无线 ADB 通道没有返回有效响应，请稍后重试。</string>
@@ -33,9 +33,13 @@
     <string name="settings_air_adb_identity_response_missing">无线调试通道身份响应无效，请稍后重试。</string>
     <string name="settings_air_adb_wrong_identity">无线调试通道的身份不受支持。请使用 Android shell（UID 2000），或选择 Root 方式。</string>
     <string name="settings_air_adb_connection_failed">无线 ADB 连接失败，请确认无线调试仍已开启。</string>
-    <string name="settings_air_adb_endpoint_not_found">未找到可连接的无线 ADB 端口，请确认无线调试已开启。</string>
+    <string name="settings_air_adb_endpoint_not_found">配对已保存，但揪咪未发现无线调试连接端口。请确认无线调试已开启，然后重试连接。</string>
+    <string name="settings_air_adb_endpoint_unreachable">揪咪找到了无线调试连接端口，但未能连上。配对已保存，请重试连接。</string>
     <string name="settings_air_debug_port_invalid">请输入 1 到 65535 之间的端口。</string>
     <string name="settings_air_local_adb_connection_failed">无法连接本机调试端口。请确认 USB 调试已开启，并允许系统弹出的调试授权。</string>
     <string name="settings_air_local_port_close_failed">无法确认调试端口已关闭，已保留端口记录；请连接 Wi-Fi 后重试。</string>
     <string name="settings_air_wireless_debugging_off">无线调试没有开启，请在开发者选项中打开后重试。</string>
+    <string name="settings_air_notification_connecting_text">配对已完成，正在连接无线调试通道…</string>
+    <string name="settings_air_pairing_handshake_failed">未能完成配对握手。请重新打开系统配对弹窗后重试。</string>
+    <string name="settings_air_pairing_key_unavailable">无法准备揪咪的本机 ADB 密钥。请重试，或复制配对诊断。</string>
 </resources>

@@ -45,12 +45,12 @@ import com.ybblab.jiumi.ui.icons.JiumiIcons
 import com.ybblab.jiumi.ui.theme.AppShapes
 import com.ybblab.jiumi.ui.theme.Ink
 
-/** The window a Quick Settings tile opens over the system's pairing dialog; it closes itself once paired. */
+/** The window a Quick Settings tile opens over the system's pairing dialog. */
 @Composable
 internal fun PairingTilePanel(controller: MonitorController, onClose: () -> Unit) {
     val state by controller.state.collectAsStateWithLifecycle()
     val done = state.trust == PairingTrustState.PAIRED && state.pairingState != PairingState.PAIRING &&
-        state.pairingState != PairingState.CONNECTING
+        state.pairingState != PairingState.CONNECTING && state.pairingFailure == null
     LaunchedEffect(done) {
         if (done) {
             kotlinx.coroutines.delay(CLOSE_DELAY_MS)
