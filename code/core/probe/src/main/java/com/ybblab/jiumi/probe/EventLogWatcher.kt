@@ -94,7 +94,8 @@ internal class EventLogWatcher(
         /** The component named between the log's braces, or the first field written when it named none. */
         private fun component(text: String): String {
             val from = text.indexOf('{')
-            val to = text.lastIndexOf('}')
+            // A provider start writes more braces after it, "{component},{ callingPackage = x }".
+            val to = text.indexOf('}', startIndex = from + 1)
             if (from >= 0 && to > from) return text.substring(from + 1, to)
             // Without braces the text runs on into whatever the build writes after the component.
             return text.substringBefore(',').trim()

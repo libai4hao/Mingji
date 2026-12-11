@@ -47,6 +47,16 @@ class EventLogWatcherTest {
     }
 
     @Test
+    fun aProviderStartKeepsOnlyItsComponentNotTheCallerThatFollows() {
+        val start = parse("1797005056.778  1234  5678 I am_proc_start: [0,27359,10401,com.example:card,content provider," +
+            "{com.example/com.example.CardProvider},{ callingPackage = com.example.caller ]")
+
+        assertEquals("com.example:card", start?.process)
+        assertEquals("content provider", start?.reason)
+        assertEquals("com.example/com.example.CardProvider", start?.component)
+    }
+
+    @Test
     fun aStartWhoseNumbersDoNotParseIsDroppedRatherThanThrown() {
         assertNull(parse("1794279187.669  639  677 I am_proc_start: [0,x,10150,com.example,service,{com.example/.S}]"))
     }
