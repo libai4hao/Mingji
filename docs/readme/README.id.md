@@ -131,6 +131,7 @@ Saat menggunakan proses debug nirkabel, mengaktifkan proses debug USB juga dapat
 - **Catatan menunjukkan aktivitas dan koneksi.** Jiumi dapat menunjukkan bahwa izin digunakan atau akses ditolak. Jiumi tidak dapat melihat pesan, kata sandi, atau isi lalu lintas jaringan.
 - **Cakupan bergantung pada sistem.** Koneksi singkat dapat berakhir di antara pengambilan sampel. Tindakan seperti membaca berkas secara langsung mungkin tidak menghasilkan sinyal yang dapat digunakan. Pengukuran lalu lintas per koneksi memerlukan Android 14 atau lebih baru dan dukungan sistem. Untuk mengurangi peringatan keliru, Jiumi mengabaikan sebagian aktivitas yang tidak dapat dikonfirmasi.
 - **Ringkasan dan peringkat menghitung secara berbeda.** Ringkasan menambahkan hitungan per rentang waktu yang disimpan Android, yang dapat mencakup waktu sebelum pemantauan. Peringkat hanya menghitung catatan Jiumi satu per satu. Jika sesi melebihi 31 hari, ringkasan **Session** dan notifikasi hanya menghitung 31 hari pertama; gunakan **30 days**.
+- **Catatan disimpan selama 30 hari.** Data pemantauan yang lebih lama dihapus seiring berjalannya periode bergulir; tindakan Anda pada aplikasi tetap disimpan. Ekspor, ringkasan, dan peringkat mencakup periode ini.
 - **Pemantauan menggunakan lebih banyak daya baterai.** Besarnya bergantung pada aktivitas aplikasi. Hentikan pemantauan dari notifikasi jika sudah tidak diperlukan.
 
 ## Membangun dari kode sumber

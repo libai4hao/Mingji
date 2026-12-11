@@ -131,6 +131,7 @@ Ao usar a depuração sem fio, ativar também a depuração USB ajuda a manter o
 - **Os registros descrevem atividades e conexões.** O Jiumi pode mostrar que uma permissão foi usada ou que um acesso foi negado. Ele não consegue ver mensagens, senhas nem o conteúdo do tráfego de rede.
 - **A cobertura depende do sistema.** Conexões curtas podem terminar entre duas amostras. Ações como a leitura direta de arquivos podem não produzir um sinal utilizável. A medição do tráfego por conexão exige Android 14 ou posterior e precisa de suporte do sistema. Para reduzir alertas incorretos, o Jiumi deixa de fora algumas atividades que não consegue confirmar.
 - **A visão geral e a classificação contam de formas diferentes.** A visão geral inclui as contagens por intervalo mantidas pelo Android, que podem abranger um período anterior ao monitoramento. A classificação conta apenas os registros individuais do Jiumi. Em sessões com mais de 31 dias, a visão **Session** e a notificação contam só os primeiros 31; use **30 days**.
+- **Os registros são mantidos por 30 dias.** Os dados de monitoramento mais antigos são removidos conforme a janela avança; o que você fez nos apps é mantido. Exportações, visão geral e classificação cobrem essa janela.
 - **O monitoramento consome mais bateria.** O consumo depende da atividade dos apps. Quando não precisar mais do monitoramento, interrompa-o pela notificação.
 
 ## Compilar a partir do código-fonte

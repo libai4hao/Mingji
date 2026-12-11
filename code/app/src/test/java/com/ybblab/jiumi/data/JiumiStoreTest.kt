@@ -61,8 +61,8 @@ class JiumiStoreTest {
     @Test fun aDowngradeStartsTheRecordOver() {
         val db = store.writableDatabase
         store.insertAccess(db, access())
-        // An older build opening a database written by a newer one: 10 is what this build reads.
-        store.onDowngrade(db, 11, 10)
+        // An older build opening a database written by a newer one: 11 is what this build reads.
+        store.onDowngrade(db, 12, 11)
         assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
         assertTrue(store.insertAccess(db, access(NOW + 1)))
     }
@@ -77,6 +77,29 @@ class JiumiStoreTest {
             store.userActions(0, NOW + 1_000).map { it.action }
         )
         assertEquals(3, store.userActions(0, NOW + 1_000, PKG).size)
+    }
+
+    @Test fun recordsOlderThanTheWindowArePruned() {
+        val db = store.writableDatabase
+        store.insertAccess(db, access(NOW - 40 * DAY))
+        store.insertAccess(db, access(NOW))
+        store.prune(NOW - 30 * DAY)
+        assertEquals(listOf(NOW), store.accesses(0, NOW + MINUTE).map { it.t })
+    }
+
+    @Test fun pruningKeepsWhatTheUserDidToApps() {
+        store.insertUserAction(JiumiStore.UserAction(NOW - 40 * DAY, UID, PKG, "disable"))
+        store.insertUserAction(JiumiStore.UserAction(NOW, UID, PKG, "enable"))
+        store.prune(NOW - 30 * DAY)
+        assertEquals(listOf("disable", "enable"), store.userActions(0, NOW + 1).map { it.action })
+    }
+
+    @Test fun pruningDropsSessionsThatEndedBeforeTheWindowButNotTheOpenOne() {
+        val old = store.startSession(NOW - 40 * DAY)
+        store.endSession(old, NOW - 40 * DAY + MINUTE)
+        store.startSession(NOW)
+        store.prune(NOW - 30 * DAY)
+        assertEquals(listOf(NOW), store.sessions().map { it.start })
     }
 
     @Test fun aSlotTheAllowlistHidesSurvivesTheNextRefresh() {
@@ -111,5 +134,6 @@ class JiumiStoreTest {
         const val OP = "read_contacts"
         const val NOW = 1_700_000_000_000L
         const val MINUTE = 60_000L
+        const val DAY = 24 * 60 * MINUTE
     }
 }

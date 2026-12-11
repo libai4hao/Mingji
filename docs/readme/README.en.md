@@ -131,6 +131,7 @@ When using wireless debugging, turning on USB debugging as well helps keep a run
 - **Records describe activity and connections.** Jiumi can show that a permission was used or an access was denied. It cannot see messages, passwords or the contents of network transfers.
 - **Coverage depends on the system.** Short connections can end between samples, and actions such as direct file reads may produce no usable signal. Per-connection traffic requires Android 14 or later and system support. Jiumi leaves out some activity it cannot confirm to reduce false reports.
 - **The overview and ranking count differently.** The overview adds counts Android keeps by time span, which can include some time before monitoring began. The ranking counts only Jiumi’s individual records. In a session longer than 31 days, the Session overview and notification summary count only the first 31 days; use 30 days instead.
+- **Records are kept for 30 days.** Monitoring data older than that is removed as the window rolls; what you did to apps is kept. Exports, the overview and the ranking cover this window.
 - **Monitoring uses extra battery.** The amount depends on app activity. Stop monitoring from the notification when you no longer need it.
 
 ## Build from source

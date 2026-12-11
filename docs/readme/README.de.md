@@ -131,6 +131,7 @@ Wenn du drahtloses Debugging nutzt, kann zusätzlich aktiviertes USB-Debugging d
 - **Die Einträge beschreiben Aktivitäten und Verbindungen.** Jiumi kann anzeigen, dass eine Berechtigung verwendet oder ein Zugriff abgelehnt wurde. Nachrichten, Passwörter und Inhalte des Netzwerkverkehrs kann die App nicht einsehen.
 - **Was erfasst werden kann, hängt vom System ab.** Kurze Verbindungen können zwischen zwei Abfragen enden. Aktionen wie direkte Dateizugriffe liefern möglicherweise kein auswertbares Signal. Messwerte zum Datenverkehr pro Verbindung setzen Android 14 oder neuer und passende Systemunterstützung voraus. Jiumi lässt einige nicht bestätigbare Aktivitäten weg, um Fehlmeldungen zu reduzieren.
 - **Übersicht und Rangliste zählen unterschiedlich.** Die Übersicht ergänzt die von Android nach Zeitabschnitten gespeicherten Zahlen, die Zeit vor Beginn der Überwachung enthalten können. Die Rangliste zählt nur Jiumis Einzeleinträge. Dauert eine Sitzung länger als 31 Tage, zählen die Übersicht **Session** und die Benachrichtigung nur die ersten 31 Tage. Nutze dann **30 days**.
+- **Aufzeichnungen werden 30 Tage lang behalten.** Ältere Überwachungsdaten werden mit dem rollierenden Zeitfenster gelöscht; was du an Apps geändert hast, bleibt erhalten. Exporte, Übersicht und Rangliste decken dieses Fenster ab.
 - **Die Überwachung verbraucht zusätzlich Akku.** Wie viel, hängt von der App-Aktivität ab. Beende die Überwachung über die Benachrichtigung, wenn du sie nicht mehr brauchst.
 
 ## Aus dem Quellcode bauen

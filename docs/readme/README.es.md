@@ -131,6 +131,7 @@ Si usas la depuración inalámbrica, activar también la depuración USB ayuda a
 - **Los registros describen la actividad y las conexiones.** Jiumi puede mostrar que se usó un permiso o que se denegó un acceso. No puede ver mensajes, contraseñas ni el contenido del tráfico de red.
 - **La cobertura depende del sistema.** Las conexiones breves pueden terminar entre dos muestras y algunas acciones, como la lectura directa de archivos, pueden no producir señales utilizables. Las estadísticas de tráfico por conexión requieren Android 14 o posterior y que el sistema las admita. Para reducir los falsos avisos, Jiumi omite parte de la actividad que no puede confirmar.
 - **El resumen y la clasificación cuentan de forma distinta.** El resumen añade los recuentos por intervalos que conserva Android, que pueden incluir un tiempo anterior a la monitorización. La clasificación solo cuenta los registros individuales de Jiumi. En sesiones de más de 31 días, el resumen **Session** y el de la notificación solo cuentan los primeros 31; usa **30 days**.
+- **Los registros se guardan 30 días.** Los datos de monitorización más antiguos se eliminan a medida que avanza la ventana; lo que hiciste con las apps se conserva. Las exportaciones, el resumen y la clasificación abarcan esa ventana.
 - **La monitorización consume más batería.** El consumo depende de la actividad de las aplicaciones. Cuando dejes de necesitarla, detén la monitorización desde la notificación.
 
 ## Compilar desde el código fuente

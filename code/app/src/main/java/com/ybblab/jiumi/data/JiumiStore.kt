@@ -95,6 +95,7 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         if (oldVersion < 8) createLookupTable(db)
         if (oldVersion < 9) createOpHistoryTable(db)
         if (oldVersion < 10) createPackageEventTable(db)
+        if (oldVersion < 11) indexRecordTimes(db)
     }
 
     /**
@@ -113,6 +114,34 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
         for (table in tables) db.execSQL("DROP TABLE IF EXISTS `$table`")
         onCreate(db)
+    }
+
+    /** Lets [prune] find old rows of every table by time alone. */
+    private fun indexRecordTimes(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS call_time ON call (t)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS connection_time ON connection (t)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS process_time ON process_start (t)")
+    }
+
+    /**
+     * Drops the monitoring records from before [before], and the sessions that ended before it: the
+     * store keeps a rolling window, so its size, and the time a report takes, stop growing. What the
+     * user did to apps from here is kept: it is small and tells an app's management history.
+     */
+    fun prune(before: Long) {
+        val db = writableDatabase
+        val args = arrayOf(before.toString())
+        db.beginTransaction()
+        try {
+            for (table in listOf("access", "call", "connection", "dns", "process_start", "monitor_event")) {
+                db.delete(table, "t < CAST(? AS INTEGER)", args)
+            }
+            db.delete("op_history", "span_to <= CAST(? AS INTEGER)", args)
+            db.delete("session", "end_t IS NOT NULL AND end_t < CAST(? AS INTEGER)", args)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     /** The system's long-term access counts, one row per app, operation and time slot (see [OpCount]). */
@@ -508,7 +537,7 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
 
     private companion object {
         const val TAG = "JiumiStore"
-        const val VERSION = 10
+        const val VERSION = 11
         /** How far before a range the monitor's rows are read for one that still covers its start. */
         const val LONGEST_MONITOR_ROW_MS = 24 * 60 * 60_000L
     }

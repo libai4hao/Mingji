@@ -1514,6 +1514,12 @@ class MonitorController(
     private fun rebuild() {
         val now = System.currentTimeMillis()
         val changes = sessionChanges
+        // Records are kept for the longest range shown, rolling; older ones go once an hour.
+        if (now - prunedAt >= PRUNE_EVERY_MS) {
+            runCatching { store.prune(daysEndingToday(now, KEPT_DAYS)) }
+                .onFailure { android.util.Log.w(TAG, "old records not removed", it) }
+            prunedAt = now
+        }
         val requested = local.value
         val range = requested.range
         val selected = requested.selected
@@ -1540,6 +1546,7 @@ class MonitorController(
     }
 
     // Kept under syncLock.
+    private var prunedAt = 0L
     private var rebuiltAt = 0L
     private var rebuildCostMs = 0L
     private var pendingLive = false
@@ -1591,7 +1598,7 @@ class MonitorController(
         Range.SESSION -> session?.let { it.session.start to (it.session.end ?: now) } ?: (now to now)
         Range.TODAY -> daysEndingToday(now, 1) to now
         Range.WEEK -> daysEndingToday(now, 7) to now
-        Range.MONTH -> daysEndingToday(now, 30) to now
+        Range.MONTH -> daysEndingToday(now, KEPT_DAYS) to now
     }
 
     /** Local midnight [days] - 1 days before today's. */
@@ -1650,6 +1657,10 @@ class MonitorController(
     private fun definesPermission(name: String) = runCatching { context.packageManager.getPermissionInfo(name, 0) }.isSuccess
 
     private companion object {
+        /** Days of records kept, the longest range shown included. */
+        const val KEPT_DAYS = 30
+        /** How often old records are dropped; the store is opened most days, so this is enough. */
+        const val PRUNE_EVERY_MS = 60 * 60_000L
         const val TAG = "JiumiSync"
         const val SHIZUKU_TAG = "JiumiShizuku"
         const val KEY_SPOOL_MB = "spool_limit_mb"
