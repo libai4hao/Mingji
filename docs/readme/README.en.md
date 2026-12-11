@@ -9,7 +9,7 @@ See what apps do in the foreground and background, then decide to keep, restrict
 
 **[Download APK](https://github.com/ybblab/Jiumi/releases/latest)** · [Guide](https://jiumi.ybblab.com/en/download/) · [Website](https://jiumi.ybblab.com/en/)
 
-<sub>Android 11 and later · ARM64 · APK about 4 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
+<sub>Android 11 and later · ARM64 · APK about 6 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
 
 [简体中文](../../README.md) · **English** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
@@ -44,10 +44,13 @@ See what apps do in the foreground and background, then decide to keep, restrict
 | Activity overview | See the total, trend, average, peak and background count for the **session, today, 7 days or 30 days**. Tap or slide along the curve to read a time span. Spans neither monitored nor recorded are marked No records. |
 | Needs attention | Use the **heatmap** to see which days and hours stand out, and review data sent in the background, sensitive activity in the background, repeated reads and repeated attempts after refusal. |
 | Ranking by app | Find the most active apps by all or background accesses and compare the data they reached. Routine system work is folded separately. |
-| App details | Follow a single app on the same curve. Tap a kind of data to show only that kind in the curve and timeline. |
+| App details | Follow a single app on the same curve. Tap a kind of data to show only that kind in the curve and timeline. Its app profile lists what the phone reports about the app. |
 | Activity records | Browse **56 types of access in 12 groups**, including location, clipboard and device identifiers. View records by time, app or type, and filter for background activity. |
 | Network activity | See connection addresses and available traffic measurements by app. With domain recording enabled, matched connections can show a domain. |
 | System history | Open an app's details to see the permission access records and totals Android retains, including some activity from before monitoring began. |
+| App profile | Open an app's details to see what the phone reports about it: version and SDK levels, APK size and splits, cleartext HTTP and debuggable, shared user ID, signing certificate fingerprints (tap to copy), apps sharing its UID or its signer, native libraries by architecture, and its declared components of all four kinds. Only what the phone reports, with long lists showing their first 20 until asked for the rest. |
+| App order | In Settings › App management › App order, sort by name, or by install, disable or uninstall time within each group, newest or oldest first. An app whose time is unknown is listed last. |
+| Export one app | From an app's details, export that app's records: the same archive as Settings › Logs › Export logs, plus `summary.md` (the window's totals in one table) and `app/profile.json` (what the phone reports about the app). |
 
 ### Monitoring and records
 
@@ -55,7 +58,7 @@ See what apps do in the foreground and background, then decide to keep, restrict
 | --- | --- |
 | Monitoring allowlist | Choose apps not to monitor under Settings › Monitoring › Monitoring allowlist. Jiumi makes no new records for them and hides saved ones. Removing an app shows its records again. Activity while excluded is never backfilled. |
 | Notifications | While monitoring, a notification shows how long it has run, with a stop button; turn it off in Settings › Notifications. With Show summary on, it shows the session’s **accesses and how many were in the background**, naming no app. With Attention alerts on, you are notified when an app newly raises an item that needs attention, once per app and item in a session. |
-| Log export | In Settings › Logs › Export logs, save records for a selected time range as a ZIP containing CSV files. |
+| Log export | In Settings › Logs › Export logs, save records for a selected time range as a ZIP: the records one by one, each monitoring session, the raw tables, and a `summary.md` of totals. |
 
 ## Manage apps
 

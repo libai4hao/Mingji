@@ -9,13 +9,15 @@
 
 **[APK 다운로드](https://github.com/ybblab/Jiumi/releases/latest)** · [사용 가이드](https://jiumi.ybblab.com/en/download/) · [공식 웹사이트](https://jiumi.ybblab.com/en/)
 
-<sub>Android 11 이상 · ARM64 · APK 약 4 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
+<sub>Android 11 이상 · ARM64 · APK 약 6 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
 </div>
 
 > **이 저장소는 개인 빌드입니다.** [ybblab/Jiumi](https://github.com/ybblab/Jiumi)의 개인 포크이며, APK는 별도로 생성한 자체 인증서로 서명합니다. 패키지 이름은 공식 버전과 같지만 서명 키가 달라 두 빌드를 서로 덮어 설치하거나 업데이트할 수 없습니다. 위의 “APK 다운로드” 링크는 공식 릴리스로 연결되며, 이 포크의 빌드는 [이 저장소의 릴리스](https://github.com/libai4hao/Jiumi/releases)에 있습니다.
+
+> 이 페이지는 영어판을 번역한 것입니다. 기능 목록의 최신 내용은 [중국어판](../../README.md)을 참고하세요.
 
 ## 앱 둘러보기
 

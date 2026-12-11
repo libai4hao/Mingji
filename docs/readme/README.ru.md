@@ -9,13 +9,15 @@
 
 **[Скачать APK](https://github.com/ybblab/Jiumi/releases/latest)** · [Руководство](https://jiumi.ybblab.com/en/download/) · [Официальный сайт](https://jiumi.ybblab.com/en/)
 
-<sub>Android 11 и новее · ARM64 · APK около 4 МБ · <a href="../../LICENSE">Apache 2.0</a></sub>
+<sub>Android 11 и новее · ARM64 · APK около 6 МБ · <a href="../../LICENSE">Apache 2.0</a></sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · **Русский**
 
 </div>
 
 > **Этот репозиторий — персональная сборка.** Это личный форк [ybblab/Jiumi](https://github.com/ybblab/Jiumi). APK подписаны отдельным, самостоятельно созданным сертификатом: имя пакета совпадает с официальной версией, но ключ подписи другой, поэтому они не могут устанавливаться друг поверх друга или обновлять друг друга. Ссылка «Скачать APK» выше ведёт на официальные релизы; сборки этого форка находятся в [релизах этого репозитория](https://github.com/libai4hao/Jiumi/releases).
+
+> Эта страница — перевод английской версии. Актуальный список возможностей — в [китайской версии](../../README.md).
 
 ## Обзор приложения
 

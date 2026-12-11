@@ -9,13 +9,15 @@ Lihat apa yang dilakukan aplikasi di latar depan dan latar belakang, lalu putusk
 
 **[Unduh APK](https://github.com/ybblab/Jiumi/releases/latest)** · [Panduan](https://jiumi.ybblab.com/en/download/) · [Situs resmi](https://jiumi.ybblab.com/en/)
 
-<sub>Android 11 atau lebih baru · ARM64 · APK sekitar 4 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
+<sub>Android 11 atau lebih baru · ARM64 · APK sekitar 6 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · **Bahasa Indonesia** · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
 </div>
 
 > **Repositori ini adalah build pribadi.** Ini adalah fork pribadi dari [ybblab/Jiumi](https://github.com/ybblab/Jiumi). APK-nya ditandatangani dengan sertifikat sendiri yang dibuat terpisah: nama paketnya sama dengan versi resmi tetapi kunci tanda tangannya berbeda, sehingga keduanya tidak dapat dipasang menimpa atau diperbarui satu sama lain. Tautan “Unduh APK” di atas mengarah ke rilis resmi; build fork ini ada di [rilis repositori ini](https://github.com/libai4hao/Jiumi/releases).
+
+> Halaman ini terjemahan dari versi Inggris. Daftar fitur terbaru ada di [versi Tionghoa](../../README.md).
 
 ## Sekilas tentang aplikasi
 

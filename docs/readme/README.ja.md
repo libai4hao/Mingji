@@ -9,13 +9,15 @@
 
 **[APK をダウンロード](https://github.com/ybblab/Jiumi/releases/latest)** · [ガイド](https://jiumi.ybblab.com/en/download/) · [ウェブサイト](https://jiumi.ybblab.com/en/)
 
-<sub>Android 11 以降 · ARM64 · APK 約 4 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
+<sub>Android 11 以降 · ARM64 · APK 約 6 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
 </div>
 
 > **このリポジトリは個人ビルドです。** [ybblab/Jiumi](https://github.com/ybblab/Jiumi) の個人的なフォークで、APK は独自に生成した証明書で署名しています。パッケージ名は公式版と同じですが署名鍵が異なるため、互いに上書きインストールやアップデートはできません。上の「APK をダウンロード」は公式のリリースへのリンクです。このフォークのビルドは[このリポジトリのリリース](https://github.com/libai4hao/Jiumi/releases)にあります。
+
+> 本ページは英語版の翻訳です。機能一覧の最新の内容は[中国語版](../../README.md)を参照してください。
 
 ## アプリの概要
 

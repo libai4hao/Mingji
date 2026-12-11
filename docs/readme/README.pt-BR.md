@@ -9,13 +9,15 @@ Veja o que os apps fazem em primeiro e segundo plano e decida se quer mantê-los
 
 **[Baixar o APK](https://github.com/ybblab/Jiumi/releases/latest)** · [Guia](https://jiumi.ybblab.com/en/download/) · [Site oficial](https://jiumi.ybblab.com/en/)
 
-<sub>Android 11 ou posterior · ARM64 · APK de cerca de 4 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
+<sub>Android 11 ou posterior · ARM64 · APK de cerca de 6 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · **Português (Brasil)** · [Русский](README.ru.md)
 
 </div>
 
 > **Este repositório é uma compilação pessoal.** É um fork pessoal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Os APK são assinados com um certificado próprio, gerado localmente: têm o mesmo nome de pacote da versão oficial, mas não a mesma chave de assinatura, então um não pode ser instalado por cima do outro nem atualizado a partir dele. O link “Baixar o APK” acima leva às versões oficiais; as compilações deste fork ficam nas [versões deste repositório](https://github.com/libai4hao/Jiumi/releases).
+
+> Esta página é uma tradução do inglês. A lista de recursos mais recente está na [versão em chinês](../../README.md).
 
 ## Visão geral do app
 

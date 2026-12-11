@@ -9,13 +9,15 @@ Voyez ce que font les applications au premier plan et en arrière-plan, puis cho
 
 **[Télécharger l’APK](https://github.com/ybblab/Jiumi/releases/latest)** · [Guide](https://jiumi.ybblab.com/en/download/) · [Site web](https://jiumi.ybblab.com/en/)
 
-<sub>Android 11 ou version ultérieure · ARM64 · APK d’environ 4 Mo · <a href="../../LICENSE">Apache 2.0</a></sub>
+<sub>Android 11 ou version ultérieure · ARM64 · APK d’environ 6 Mo · <a href="../../LICENSE">Apache 2.0</a></sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · **Français** · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
 </div>
 
 > **Ce dépôt est une compilation personnelle.** C’est une bifurcation personnelle de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Ses APK sont signés avec un certificat propre, généré localement : ils partagent le nom de paquet de la version officielle mais pas sa clé de signature, si bien qu’aucune des deux ne peut s’installer par-dessus l’autre ni la mettre à jour. Le lien « Télécharger l’APK » ci-dessus mène aux versions officielles ; les compilations de cette bifurcation se trouvent dans les [versions de ce dépôt](https://github.com/libai4hao/Jiumi/releases).
+
+> Cette page est une traduction de l’anglais. La liste des fonctions à jour se trouve dans la [version chinoise](../../README.md).
 
 ## Aperçu de l’application
 

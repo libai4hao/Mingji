@@ -9,13 +9,15 @@
 
 **[APK डाउनलोड करें](https://github.com/ybblab/Jiumi/releases/latest)** · [उपयोग मार्गदर्शिका](https://jiumi.ybblab.com/en/download/) · [आधिकारिक वेबसाइट](https://jiumi.ybblab.com/en/)
 
-<sub>Android 11 या बाद का संस्करण · ARM64 · APK लगभग 4 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
+<sub>Android 11 या बाद का संस्करण · ARM64 · APK लगभग 6 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · **हिन्दी** · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
 </div>
 
 > **यह रिपॉज़िटरी एक व्यक्तिगत बिल्ड है।** यह [ybblab/Jiumi](https://github.com/ybblab/Jiumi) का व्यक्तिगत फ़ोर्क है। इसके APK अलग, स्वयं बनाए गए प्रमाणपत्र से हस्ताक्षरित हैं: पैकेज का नाम आधिकारिक संस्करण जैसा ही है, लेकिन हस्ताक्षर कुंजी अलग है, इसलिए दोनों एक-दूसरे पर इंस्टॉल या अपडेट नहीं हो सकते। ऊपर दिया “APK डाउनलोड करें” लिंक आधिकारिक रिलीज़ की ओर जाता है; इस फ़ोर्क के बिल्ड [इस रिपॉज़िटरी की रिलीज़](https://github.com/libai4hao/Jiumi/releases) में हैं।
+
+> यह पृष्ठ अंग्रेज़ी संस्करण का अनुवाद है। सुविधाओं की नवीनतम सूची [चीनी संस्करण](../../README.md) में देखें।
 
 ## ऐप की एक झलक
 
