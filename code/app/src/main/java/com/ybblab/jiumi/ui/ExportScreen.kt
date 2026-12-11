@@ -53,7 +53,8 @@ fun ExportScreen(controller: MonitorController, labels: AppLabels, onBack: () ->
     val chosenRange = Range.entries.firstOrNull { it.name == choice } ?: state.range
     val rangeText = if (choice == ALL) stringResource(R.string.export_range_all) else rangeLabel(chosenRange, state.session)
     val readme = stringResource(R.string.export_readme, rangeText,
-        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()))
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())) +
+        if (only != null) "\n" + stringResource(R.string.export_readme_app) else ""
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult

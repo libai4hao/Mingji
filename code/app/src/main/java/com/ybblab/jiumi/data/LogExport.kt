@@ -13,6 +13,8 @@ import java.util.zip.ZipOutputStream
  * - timeline.csv: one readable row per record, as the timeline shows it, for reading and analysis;
  * - the files under raw/: the stored tables as recorded, for auditing what the report was built from;
  * - sessions.csv: the monitoring sessions with their covered time;
+ * - summary.md: each app's totals in one table, for a reader to start from;
+ * - app/profile.json, when given: what the phone reports about the app, not a record of it;
  * - README.txt and, when given, diagnostics files.
  *
  * With [only], the record is that one app's: the timeline holds its entries and the raw tables the
@@ -39,7 +41,8 @@ class LogExport(
         sessions: List<SessionRow>,
         readme: String,
         diagnostics: Map<String, ByteArray> = emptyMap(),
-        only: AppKey? = null
+        only: AppKey? = null,
+        profile: AppProfile? = null
     ) {
         val shown = if (only == null) report else Report(report.from, report.groups, report.apps.filter { it.key == only },
             report.attention, report.timeline.filter { it.key == only }, report.groupOf, report.groupIcons, report.routineKinds,
@@ -62,6 +65,8 @@ class LogExport(
             }
 
             text("README.txt", if (only == null) readme else readme + "\n" + only.pkg + " " + label(only) + "\n")
+            text("summary.md", summary(shown, from, to, label, only, about(profile)))
+            profile?.let { text("app/profile.json", it.toJson().toString(2)) }
             csv("timeline.csv", TIMELINE_HEADER, timelineRows(shown, label, name))
             csv("sessions.csv", listOf("id", "start", "end", "covered_minutes", "interruptions", "lost_records", "last_seen"),
                 sessions.asSequence().map { s ->
@@ -116,9 +121,60 @@ class LogExport(
             "same_action_calls"
         )
 
+        /** What the phone reports about the app, as the lines a summary lists it by. */
+        fun about(profile: AppProfile?): List<Pair<String, String>> = buildList {
+            val p = profile ?: return@buildList
+            add("package" to p.pkg)
+            add("version" to listOfNotNull(p.versionName, "${p.versionCode}").joinToString(" (", postfix = ")"))
+            add("target_sdk" to "${p.targetSdk}")
+            add("min_sdk" to "${p.minSdk}")
+            Csv.time(p.updatedAt)?.let { add("updated_at" to it) }
+            p.apkBytes?.let { add("apk_bytes" to "$it") }
+            if (p.splits > 0) add("splits" to "${p.splits}")
+            p.sharedUserId?.let { add("shared_user_id" to it) }
+            if (p.signers.isNotEmpty()) add("signing_sha256" to p.signers.joinToString(", "))
+            p.nativeLibraries?.let { add("native_libraries" to "${it.size}") }
+            add("components" to "${p.components.size}")
+        }
+
+        /**
+         * The window's totals as one Markdown table, busiest first, with the profile lines when there
+         * are any. Only what the record holds; it names no app good or bad.
+         */
+        fun summary(report: Report, from: Long, to: Long, label: (AppKey) -> String, only: AppKey? = null,
+                    about: List<Pair<String, String>> = emptyList()): String = buildString {
+            appendLine("# Jiumi record summary")
+            appendLine()
+            appendLine("- Window: ${Csv.time(from)} – ${Csv.time(to)}")
+            if (only != null) {
+                appendLine("- App: ${label(only)} (${only.pkg ?: "uid ${only.uid}"}, uid ${only.uid}); raw/ holds every row of this UID")
+            }
+            appendLine("- Records: ${report.timeline.size} entries, ${report.apps.size} apps")
+            appendLine()
+            appendLine("Counts are what Jiumi recorded on this phone. `accesses` went through; `refused` were denied by the")
+            appendLine("system; `background` happened while the app was not in use; bytes are as the system counted them.")
+            appendLine("Every row behind these numbers is in timeline.csv and raw/.")
+            appendLine()
+            appendLine("| app | package | uid | kind | accesses | calls | refused | background | destinations | sent_bytes | received_bytes | kinds_of_data |")
+            appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|")
+            report.apps.sortedByDescending { it.accesses + it.calls }.forEach { a ->
+                val cells = listOf(label(a.key), a.key.pkg.orEmpty(), a.key.uid, a.kind.id, a.accesses, a.calls, a.denied,
+                    a.background, a.destinations, a.traffic?.tx ?: "", a.traffic?.rx ?: "",
+                    a.categories.joinToString(", ") { kind -> report.groupOf[kind]?.let { "$it/$kind" } ?: kind })
+                appendLine(cells.joinToString(" | ", "| ", " |") { it.toString().replace("|", "\\|").replace("\n", " ") })
+            }
+            if (about.isNotEmpty()) {
+                appendLine()
+                appendLine("## App profile")
+                appendLine()
+                appendLine("As the phone reports it, not a record of what the app did.")
+                appendLine()
+                about.forEach { (k, v) -> appendLine("- $k: $v") }
+            }
+        }
+
         /** Every record of the timeline, segments opened into their records, newest first. */
-        fun timelineRows(report: Report, label: (AppKey) -> String, name: (String, String) -> String?): Sequence<List<Any?>> {
-            val kinds = report.apps.associate { it.key to it.kind }
+        fun timelineRows(report: Report, label: (AppKey) -> String, name: (String, String) -> String?): Sequence<List<Any?>> {            val kinds = report.apps.associate { it.key to it.kind }
             return report.timeline.asSequence().flatMap { entry ->
                 val members = (entry.item as? TimelineItem.Segment)?.members ?: listOf(entry.item)
                 members.asSequence().map { item -> timelineRow(entry.key, kinds[entry.key], item, report, label, name) }
