@@ -17,7 +17,7 @@ Sieh, was Apps im Vorder- und Hintergrund tun, und entscheide, ob du sie behält
 
 > **Dieses Repository ist ein persönlicher Build.** Es ist eine persönliche Abspaltung von [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Die APKs werden mit einem eigenen, selbst erzeugten Zertifikat signiert; sie tragen denselben Paketnamen wie die offizielle Version, aber nicht denselben Signaturschlüssel, sodass sich beide nicht gegenseitig installieren oder aktualisieren lassen. Der Link „APK herunterladen“ oben führt zu den offiziellen Releases; die Builds dieses Forks liegen in den [Releases dieses Repositorys](https://github.com/libai4hao/Jiumi/releases).
 
-> Diese Seite ist eine Übersetzung der englischen Fassung. Die aktuelle Funktionsliste steht in der [chinesischen Fassung](../../README.md).
+> Diese Seite ist eine Übersetzung der englischen Fassung.
 
 ## Die App im Überblick
 
@@ -46,10 +46,14 @@ Sieh, was Apps im Vorder- und Hintergrund tun, und entscheide, ob du sie behält
 | Aktivitätsübersicht | Sieh Gesamtzahl, Verlauf, Durchschnitt, Spitze und Hintergrundzugriffe für **Sitzung, heute, 7 Tage oder 30 Tage**. Tippe auf die Kurve oder wische darüber, um einen Zeitabschnitt abzulesen. Abschnitte ohne Überwachung und Einträge sind mit **No records** markiert. |
 | Auffällige Aktivitäten | Erkenne mit der **Heatmap** auffällige Tage und Stunden und prüfe Datenübertragungen und sensible Aktivitäten im Hintergrund, wiederholte Lesezugriffe und wiederholte Versuche nach einer Ablehnung. |
 | Rangliste nach App | Finde die aktivsten Apps nach allen Zugriffen oder nach Hintergrundzugriffen und vergleiche die abgerufenen Daten. Routinearbeit des Systems ist separat eingeklappt. |
-| App-Details | Verfolge eine einzelne App mit derselben Kurve. Tippe auf eine Datenart, um in Kurve und Zeitachse nur diese anzuzeigen. |
+| App-Details | Verfolge eine einzelne App mit derselben Kurve. Tippe auf eine Datenart, um in Kurve und Zeitachse nur diese anzuzeigen. Im App-Profil siehst du, was das Telefon über die App meldet. |
 | Aktivitätsprotokoll | Sieh dir **56 Zugriffsarten in 12 Gruppen** an, darunter Standort, Zwischenablage und Gerätekennungen. Zeige die Einträge nach Zeit, App oder Typ an und filtere sie nach Hintergrundaktivitäten. |
 | Netzwerkaktivität | Sieh dir pro App die Verbindungsadressen und verfügbaren Messwerte zum Datenverkehr an. Bei aktiver Domainerfassung können Verbindungen mit eindeutiger Zuordnung eine Domain anzeigen. |
 | Systemverlauf | Öffne die App-Details, um die von Android gespeicherten Einträge und Gesamtzahlen zu Berechtigungszugriffen einzusehen. Dazu gehören auch einige Aktivitäten vor Beginn der Überwachung. |
+| App-Profil | Öffne die App-Details, um zu sehen, was das Telefon über die App meldet: Version und SDK-Stufen, APK-Größe und Splits, Klartext-HTTP und Debug-fähig, gemeinsame Benutzer-ID, Fingerabdrücke der Signaturzertifikate (zum Kopieren antippen), Apps mit derselben UID oder demselben Signaturgeber, native Bibliotheken nach Architektur und die deklarierten Komponenten aller vier Arten. Nur was das Telefon meldet; lange Listen zeigen zuerst die ersten 20 Einträge. |
+| Hintergrundbeschränkungen | In den App-Details siehst du, ob die App gerade läuft, und kannst sie bei Bedarf hart beenden; ordne sie dem Standby-Bucket „Restricted“ des Systems zu oder hebe das auf; hebe die Akku-Ausnahme auf oder stelle sie wieder her. Jede Änderung fragt zuerst nach, liest den Zustand danach aus dem System zurück, und nur Einschränkungen, die Jiumi selbst gesetzt hat, lassen sich hier aufheben. |
+| App-Sortierung | Unter Settings › App management › App order sortierst du nach Name oder innerhalb jeder Gruppe nach Installations-, Deaktivierungs- oder Deinstallationszeit, neueste oder älteste zuerst. Apps mit unbekannter Zeit stehen am Ende. |
+| Eine App exportieren | Exportiere aus den App-Details die Aufzeichnungen dieser einen App: dasselbe Archiv wie unter Settings › Logs › Export logs, zusätzlich `summary.md` (die Summen des Zeitfensters in einer Tabelle, mit je einer Tabelle pro Datenart und für die Startgründe von Prozessen) und `app/profile.json` (was das Telefon über die App meldet). |
 
 ### Überwachung und Aufzeichnungen
 
@@ -71,7 +75,8 @@ Die Apps sind nach Installationsquelle gruppiert. Öffne die Details einer App, 
 
 | Aktion | Was dabei passiert |
 | --- | --- |
-| Berechtigungen | Unter **Permissions** in den App-Details kannst du Berechtigungen einzeln aus- und einschalten. Mit **Manageable permissions** schaltest du alle verwaltbaren Berechtigungen auf einmal aus. Beim Wiedereinschalten stellt Jiumi nur die Berechtigungen wieder her, die es selbst ausgeschaltet hat. Vom System gesperrte Berechtigungen werden als schreibgeschützt angezeigt. |
+| Berechtigungen | Unter **Permissions** in den App-Details kannst du Berechtigungen einzeln aus- und einschalten. Mit **Manageable permissions** schaltest du alle verwaltbaren Berechtigungen auf einmal aus. Beim Wiedereinschalten stellt Jiumi nur die Berechtigungen wieder her, die es selbst ausgeschaltet hat. Vom System gesperrte Berechtigungen werden als schreibgeschützt angezeigt. Eine Berechtigung, die das System zusammen mit einer anderen erteilt (wer den genauen Standort erhält, erhält auch den ungefähren), ist als „Granted through its group“ markiert; der Schalter in dieser Zeile ändert nur die ausdrückliche Erteilung. |
+| Berechtigungsübersicht | Unter Settings › App management › Permission overview siehst du nach Berechtigungsgruppe, welche Berechtigungen die Apps auf diesem Telefon deklarieren und wie viele davon erteilt sind. Die Ansicht ist schreibgeschützt; öffne eine App, um Berechtigungen auf ihrer eigenen Seite zu ändern. |
 | Netzwerkzugriff | Auf unterstützten Geräten kannst du den Netzwerkzugriff einer einzelnen App mit der Android-eigenen Firewall sperren oder wiederherstellen. Der VPN-Platz bleibt dabei frei. Der Schalter wird mit Angabe des Grundes gesperrt, wenn die App eine UID mit anderen Apps teilt, ein anderes Tool die Regel gesetzt hat oder Jiumi nicht bestätigen kann, dass nur diese App betroffen ist. |
 | App deaktivieren oder aktivieren | Android deaktiviert die App für den aktuellen Benutzer. Die App und ihre Daten bleiben erhalten. Unter **Apps › Disabled** kannst du die App wieder aktivieren. Deaktivierte Apps tragen ein Schneeflockensymbol. |
 | Erneut aktiviert | Stellt Jiumi fest, dass eine von ihm deaktivierte App wieder aktiv ist, erscheint **Re-enabled** in der Liste und in den App-Details. Der Zeitverlauf hält den Zeitpunkt der Erkennung fest. Wenn du **Settings › App management › Disable again when re-enabled** einschaltest, deaktiviert Jiumi die App erneut. |

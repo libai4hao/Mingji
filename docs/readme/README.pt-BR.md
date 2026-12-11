@@ -17,7 +17,7 @@ Veja o que os apps fazem em primeiro e segundo plano e decida se quer mantê-los
 
 > **Este repositório é uma compilação pessoal.** É um fork pessoal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Os APK são assinados com um certificado próprio, gerado localmente: têm o mesmo nome de pacote da versão oficial, mas não a mesma chave de assinatura, então um não pode ser instalado por cima do outro nem atualizado a partir dele. O link “Baixar o APK” acima leva às versões oficiais; as compilações deste fork ficam nas [versões deste repositório](https://github.com/libai4hao/Jiumi/releases).
 
-> Esta página é uma tradução do inglês. A lista de recursos mais recente está na [versão em chinês](../../README.md).
+> Esta página é uma tradução do inglês.
 
 ## Visão geral do app
 
@@ -46,10 +46,14 @@ Veja o que os apps fazem em primeiro e segundo plano e decida se quer mantê-los
 | Visão geral da atividade | Veja total, tendência, média, pico e acessos em segundo plano da **sessão, de hoje, de 7 dias ou de 30 dias**. Toque na curva ou deslize sobre ela para ver um intervalo. Intervalos sem monitoramento nem registros são marcados como **No records**. |
 | Atividades que precisam de atenção | Use o **mapa de calor** para ver os dias e horários que se destacam e confira envios de dados e atividades sensíveis em segundo plano, leituras repetidas e tentativas repetidas após recusa. |
 | Classificação por app | Encontre os apps mais ativos no total ou em segundo plano e compare os dados acessados. O trabalho rotineiro do sistema fica recolhido à parte. |
-| Detalhes do app | Acompanhe um único app na mesma curva. Toque em um tipo de dado para mostrar apenas esse tipo na curva e na linha do tempo. |
+| Detalhes do app | Acompanhe um único app na mesma curva. Toque em um tipo de dado para mostrar apenas esse tipo na curva e na linha do tempo. O perfil do app mostra o que o telefone informa sobre ele. |
 | Registros de atividade | Consulte **56 tipos de acesso em 12 grupos**, incluindo localização, área de transferência e identificadores do dispositivo. Veja os registros por horário, app ou tipo e filtre as atividades em segundo plano. |
 | Atividade de rede | Veja os endereços das conexões e as medições de tráfego disponíveis para cada app. Se o registro de domínios estiver ativado, as conexões associadas a um domínio podem exibi-lo. |
 | Histórico do sistema | Abra os detalhes de um app para consultar os registros e totais de acesso a permissões que o Android mantém, incluindo algumas atividades anteriores ao início do monitoramento. |
+| Perfil do app | Abra os detalhes de um app para ver o que o telefone informa sobre ele: versão e níveis de SDK, tamanho do APK e divisões, HTTP em texto claro e depurável, ID de usuário compartilhado, impressões do certificado de assinatura (toque para copiar), apps que compartilham o UID ou o signatário, bibliotecas nativas por arquitetura e os componentes declarados dos quatro tipos. Apenas o que o telefone informa; listas longas mostram as primeiras 20 entradas. |
+| Limites em segundo plano | Nos detalhes de um app, veja se ele está em execução e force a parada quando precisar; coloque-o no grupo de espera Restrito do sistema ou desfaça isso; cancele ou restaure a isenção de bateria. Cada alteração pede confirmação, lê o estado de volta do sistema e só limites definidos pelo próprio Jiumi podem ser desfeitos aqui. |
+| Ordem dos apps | Em Settings › App management › App order, ordene por nome ou, dentro de cada grupo, por data de instalação, desativação ou desinstalação, do mais recente ao mais antigo ou o contrário. Apps com data desconhecida aparecem por último. |
+| Exportar um app | Nos detalhes de um app, exporte os registros desse app: o mesmo arquivo de Settings › Logs › Export logs, com `summary.md` (os totais do período em uma tabela, com uma tabela por tipo de dado e uma dos motivos de início de processos) e `app/profile.json` (o que o telefone informa sobre o app). |
 
 ### Monitoramento e registros
 
@@ -71,7 +75,8 @@ Os apps são agrupados pela origem da instalação. Abra os detalhes de um app p
 
 | Ação | O que acontece |
 | --- | --- |
-| Permissões | Ative ou desative permissões individualmente em **Permissions**, nos detalhes do app. **Manageable permissions** desativa de uma vez todas as permissões que podem ser gerenciadas. Ao reativar a opção, apenas as permissões desativadas pelo Jiumi são restauradas. As permissões bloqueadas pelo sistema aparecem como somente leitura. |
+| Permissões | Ative ou desative permissões individualmente em **Permissions**, nos detalhes do app. **Manageable permissions** desativa de uma vez todas as permissões que podem ser gerenciadas. Ao reativar a opção, apenas as permissões desativadas pelo Jiumi são restauradas. As permissões bloqueadas pelo sistema aparecem como somente leitura. Uma permissão que o sistema concede junto com outra (conceder a localização precisa também concede a aproximada) aparece como “Granted through its group”; o interruptor dessa linha altera apenas a concessão explícita. |
+| Visão geral das permissões | Em Settings › App management › Permission overview, veja por grupo de permissões quais permissões os apps deste telefone declaram e quantas estão concedidas. É somente leitura; abra um app para alterar permissões na própria página dele. |
 | Acesso à rede | Em dispositivos compatíveis, bloqueie ou restaure o acesso à rede de um app com o firewall do Android, sem ocupar a vaga de VPN. O controle fica bloqueado e mostra o motivo quando o app compartilha um UID com outros apps, quando outra ferramenta definiu a regra ou quando o Jiumi não consegue confirmar que apenas aquele app será afetado. |
 | Desativar ou ativar | O Android desativa o app para o usuário atual e preserva o app e seus dados. Você pode reativá-lo em **Apps › Disabled**. Apps desativados têm um selo com um floco de neve. |
 | Reativado | Se o Jiumi detectar que um app que desativou está ativo de novo, **Re-enabled** aparece na lista e nos detalhes do app. A linha do tempo registra a hora da detecção. Ative **Settings › App management › Disable again when re-enabled** para que o Jiumi desative o app de novo. |

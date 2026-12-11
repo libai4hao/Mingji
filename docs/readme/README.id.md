@@ -17,7 +17,7 @@ Lihat apa yang dilakukan aplikasi di latar depan dan latar belakang, lalu putusk
 
 > **Repositori ini adalah build pribadi.** Ini adalah fork pribadi dari [ybblab/Jiumi](https://github.com/ybblab/Jiumi). APK-nya ditandatangani dengan sertifikat sendiri yang dibuat terpisah: nama paketnya sama dengan versi resmi tetapi kunci tanda tangannya berbeda, sehingga keduanya tidak dapat dipasang menimpa atau diperbarui satu sama lain. Tautan “Unduh APK” di atas mengarah ke rilis resmi; build fork ini ada di [rilis repositori ini](https://github.com/libai4hao/Jiumi/releases).
 
-> Halaman ini terjemahan dari versi Inggris. Daftar fitur terbaru ada di [versi Tionghoa](../../README.md).
+> Halaman ini terjemahan dari versi Inggris.
 
 ## Sekilas tentang aplikasi
 
@@ -46,10 +46,14 @@ Lihat apa yang dilakukan aplikasi di latar depan dan latar belakang, lalu putusk
 | Ringkasan aktivitas | Lihat total, tren, rata-rata, puncak, dan jumlah akses latar belakang untuk **sesi, hari ini, 7 hari, atau 30 hari**. Ketuk atau geser kurva untuk membaca rentang waktu. Rentang tanpa pemantauan maupun catatan ditandai **No records**. |
 | Perlu perhatian | Gunakan **peta panas** untuk menemukan hari dan jam yang menonjol, lalu tinjau pengiriman data dan aktivitas sensitif di latar belakang, pembacaan berulang, serta percobaan berulang setelah ditolak. |
 | Peringkat aplikasi | Temukan aplikasi paling aktif menurut semua akses atau akses latar belakang dan bandingkan data yang diakses. Pekerjaan rutin sistem dilipat terpisah. |
-| Detail aplikasi | Ikuti satu aplikasi dengan kurva yang sama. Ketuk jenis data untuk menampilkan hanya jenis itu pada kurva dan linimasa. |
+| Detail aplikasi | Ikuti satu aplikasi dengan kurva yang sama. Ketuk jenis data untuk menampilkan hanya jenis itu pada kurva dan linimasa. Profil aplikasi menampilkan apa yang dilaporkan ponsel tentang aplikasi itu. |
 | Catatan aktivitas | Lihat **56 jenis akses dalam 12 kelompok**, termasuk lokasi, papan klip, dan pengenal perangkat. Lihat catatan berdasarkan waktu, aplikasi, atau jenis, serta saring aktivitas latar belakang. |
 | Aktivitas jaringan | Lihat alamat koneksi dan pengukuran lalu lintas yang tersedia untuk tiap aplikasi. Jika pencatatan domain diaktifkan, koneksi yang berhasil dicocokkan dapat menampilkan nama domain. |
 | Riwayat sistem | Buka detail aplikasi untuk melihat catatan dan jumlah akses izin yang disimpan Android, termasuk sebagian aktivitas sebelum pemantauan dimulai. |
+| Profil aplikasi | Buka detail aplikasi untuk melihat apa yang dilaporkan ponsel tentang aplikasi itu: versi dan tingkat SDK, ukuran APK dan pemisahannya, HTTP tanpa enkripsi dan dapat di-debug, ID pengguna bersama, sidik sertifikat penanda tangan (ketuk untuk menyalin), aplikasi yang berbagi UID atau penanda tangannya, pustaka native menurut arsitektur, dan komponen yang dideklarasikan dari keempat jenis. Hanya yang dilaporkan ponsel; daftar panjang menampilkan 20 entri pertama. |
+| Batas latar belakang | Di detail aplikasi, lihat apakah aplikasi sedang berjalan dan hentikan paksa bila perlu; masukkan ke kelompok siaga “Restricted” milik sistem atau batalkan; batalkan atau pulihkan pengecualian baterainya. Setiap perubahan meminta konfirmasi, membaca status kembali dari sistem, dan hanya batas yang dipasang Jiumi sendiri yang dapat dibatalkan di sini. |
+| Urutan aplikasi | Di Settings › App management › App order, urutkan menurut nama, atau menurut waktu pemasangan, penonaktifan, atau pencopotan di dalam setiap kelompok, terbaru atau terlama lebih dulu. Aplikasi yang waktunya tidak diketahui ada di urutan terakhir. |
+| Ekspor satu aplikasi | Dari detail aplikasi, ekspor catatan aplikasi itu: arsip yang sama seperti di Settings › Logs › Export logs, ditambah `summary.md` (total dalam rentang waktu dalam satu tabel, dengan tabel per jenis data dan tabel alasan proses dijalankan) dan `app/profile.json` (apa yang dilaporkan ponsel tentang aplikasi). |
 
 ### Pemantauan dan catatan
 
@@ -71,7 +75,8 @@ Aplikasi dikelompokkan menurut sumber pemasangan. Buka detail aplikasi untuk men
 
 | Tindakan | Hasil |
 | --- | --- |
-| Izin | Aktifkan atau nonaktifkan izin satu per satu di **Permissions** pada detail aplikasi. **Manageable permissions** menonaktifkan semua izin yang dapat dikelola sekaligus. Saat sakelar dinyalakan kembali, hanya izin yang telah dinonaktifkan oleh Jiumi yang dipulihkan. Izin yang dikunci sistem ditampilkan sebagai hanya baca. |
+| Izin | Aktifkan atau nonaktifkan izin satu per satu di **Permissions** pada detail aplikasi. **Manageable permissions** menonaktifkan semua izin yang dapat dikelola sekaligus. Saat sakelar dinyalakan kembali, hanya izin yang telah dinonaktifkan oleh Jiumi yang dipulihkan. Izin yang dikunci sistem ditampilkan sebagai hanya baca. Izin yang diberikan sistem bersama izin lain (memberi lokasi presisi juga memberi lokasi perkiraan) ditandai “Granted through its group”; sakelar di baris itu hanya mengubah pemberian eksplisit. |
+| Ringkasan izin | Di Settings › App management › Permission overview, lihat per kelompok izin izin apa yang dideklarasikan aplikasi di ponsel ini dan berapa yang sudah diberikan. Halaman ini hanya baca; buka aplikasi untuk mengubah izin di halamannya sendiri. |
 | Akses jaringan | Pada perangkat yang didukung, blokir atau pulihkan akses jaringan satu aplikasi dengan firewall bawaan Android tanpa menggunakan slot VPN. Sakelar dikunci dan alasannya ditampilkan jika aplikasi berbagi UID dengan aplikasi lain, aturan dibuat oleh alat lain, atau Jiumi tidak dapat memastikan bahwa hanya aplikasi tersebut yang terdampak. |
 | Nonaktifkan atau aktifkan aplikasi | Android menonaktifkan aplikasi untuk pengguna saat ini. Aplikasi dan datanya tetap disimpan. Aktifkan kembali melalui **Apps › Disabled**. Aplikasi yang dinonaktifkan ditandai ikon kepingan salju. |
 | Aktif kembali | Jika Jiumi menemukan aplikasi yang dinonaktifkannya sudah aktif kembali, status **Re-enabled** muncul di daftar dan detail aplikasi. Linimasa mencatat waktu terdeteksinya perubahan. Aktifkan **Settings › App management › Disable again when re-enabled** agar Jiumi menonaktifkannya lagi. |

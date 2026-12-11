@@ -17,7 +17,7 @@ Descubre qué hacen las aplicaciones en primer y segundo plano y decide si conse
 
 > **Este repositorio es una compilación personal.** Es una bifurcación personal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Sus APK se firman con un certificado propio, generado localmente: comparten el nombre de paquete de la versión oficial pero no su clave de firma, así que ninguna de las dos puede instalarse encima de la otra ni actualizarla. El enlace «Descargar el APK» de arriba lleva a las versiones oficiales; las compilaciones de esta bifurcación están en las [versiones de este repositorio](https://github.com/libai4hao/Jiumi/releases).
 
-> Esta página es una traducción del inglés. La lista de funciones más reciente está en la [versión en chino](../../README.md).
+> Esta página es una traducción del inglés.
 
 ## Vistazo a la aplicación
 
@@ -46,10 +46,14 @@ Descubre qué hacen las aplicaciones en primer y segundo plano y decide si conse
 | Resumen de actividad | Consulta el total, la tendencia, la media, el máximo y los accesos en segundo plano de **la sesión, hoy, 7 días o 30 días**. Toca la curva o desliza el dedo sobre ella para ver un intervalo. Los intervalos sin monitorización ni registros se marcan como **No records**. |
 | Requiere atención | Usa el **mapa de calor** para ver qué días y horas destacan y revisa los envíos de datos y la actividad sensible en segundo plano, las lecturas repetidas y los intentos repetidos tras una denegación. |
 | Clasificación por aplicación | Encuentra las aplicaciones más activas por accesos totales o en segundo plano y compara los datos a los que accedieron. El trabajo rutinario del sistema aparece plegado aparte. |
-| Detalles de la aplicación | Sigue una sola aplicación con la misma curva. Toca un tipo de dato para mostrar solo ese tipo en la curva y la cronología. |
+| Detalles de la aplicación | Sigue una sola aplicación con la misma curva. Toca un tipo de dato para mostrar solo ese tipo en la curva y la cronología. En el perfil de la aplicación se ve lo que el teléfono informa sobre ella. |
 | Registros de actividad | Consulta **56 tipos de acceso en 12 grupos**, entre ellos la ubicación, el portapapeles y los identificadores del dispositivo. Puedes ver los registros por hora, aplicación o tipo, y filtrar la actividad en segundo plano. |
 | Actividad de red | Consulta las direcciones de conexión y las mediciones de tráfico disponibles para cada aplicación. Si activas el registro de dominios, las conexiones que se puedan asociar a un dominio lo mostrarán. |
 | Historial del sistema | Abre los detalles de una aplicación para consultar los registros y totales de acceso a permisos que conserva Android, incluida parte de la actividad anterior al inicio de la monitorización. |
+| Perfil de la aplicación | Abre los detalles de una aplicación para ver lo que el teléfono informa sobre ella: versión y niveles de SDK, tamaño del APK y divisiones, HTTP en claro y depurable, ID de usuario compartido, huellas del certificado de firma (toca para copiar), aplicaciones que comparten su UID o su firmante, bibliotecas nativas por arquitectura y los componentes declarados de los cuatro tipos. Solo lo que informa el teléfono; en las listas largas se muestran primero 20 entradas. |
+| Límites en segundo plano | En los detalles de una aplicación puedes ver si se está ejecutando y forzar su detención cuando haga falta; incluirla en el grupo de espera Restringido del sistema o deshacerlo; cancelar o restaurar su exención de batería. Cada cambio pide confirmación, vuelve a leer el estado del sistema y solo se pueden deshacer aquí los límites que puso el propio Jiumi. |
+| Orden de las aplicaciones | En Settings › App management › App order puedes ordenar por nombre o, dentro de cada grupo, por fecha de instalación, desactivación o desinstalación, de más reciente a más antigua o al contrario. Las aplicaciones con fecha desconocida aparecen al final. |
+| Exportar una aplicación | Desde los detalles de una aplicación, exporta los registros de esa aplicación: el mismo archivo que en Settings › Logs › Export logs, más `summary.md` (los totales del intervalo en una tabla, con una tabla por tipo de dato y otra por motivo de inicio de procesos) y `app/profile.json` (lo que el teléfono informa sobre la aplicación). |
 
 ### Monitorización y registros
 
@@ -71,7 +75,8 @@ Las aplicaciones se agrupan por origen de instalación. Abre los detalles de una
 
 | Acción | Qué ocurre |
 | --- | --- |
-| Permisos | Activa o desactiva los permisos uno por uno en **Permissions**, en los detalles de la aplicación. **Manageable permissions** desactiva de una vez todos los permisos que se pueden gestionar. Al volver a activar el interruptor, solo se restauran los que desactivó Jiumi. Los permisos que bloquea el sistema aparecen como de solo lectura. |
+| Permisos | Activa o desactiva los permisos uno por uno en **Permissions**, en los detalles de la aplicación. **Manageable permissions** desactiva de una vez todos los permisos que se pueden gestionar. Al volver a activar el interruptor, solo se restauran los que desactivó Jiumi. Los permisos que bloquea el sistema aparecen como de solo lectura. Un permiso que el sistema concede junto con otro (conceder la ubicación precisa también concede la aproximada) aparece como «Granted through its group»; el interruptor de esa fila solo cambia la concesión explícita. |
+| Resumen de permisos | En Settings › App management › Permission overview se ven, por grupo de permisos, qué permisos declaran las aplicaciones de este teléfono y cuántos están concedidos. Es de solo lectura; abre una aplicación para cambiar permisos en su propia página. |
 | Acceso a la red | En los dispositivos compatibles, puedes bloquear o restaurar el acceso a la red de una aplicación con el firewall de Android sin ocupar la ranura de VPN. El interruptor se bloquea y muestra el motivo si la aplicación comparte un UID con otras, si otra herramienta estableció la regla o si Jiumi no puede confirmar que solo se verá afectada esa aplicación. |
 | Deshabilitar o habilitar | Android deshabilita la aplicación para el usuario actual y conserva la aplicación y sus datos. Puedes volver a habilitarla en **Apps › Disabled**. Las aplicaciones deshabilitadas llevan un distintivo con un copo de nieve. |
 | Habilitada de nuevo | Si Jiumi detecta que una aplicación que deshabilitó vuelve a estar habilitada, la marca como **Re-enabled** en la lista y en sus detalles, y registra la hora de detección en la cronología. Si activas **Settings › App management › Disable again when re-enabled**, Jiumi volverá a deshabilitarla. |

@@ -17,7 +17,7 @@ Voyez ce que font les applications au premier plan et en arrière-plan, puis cho
 
 > **Ce dépôt est une compilation personnelle.** C’est une bifurcation personnelle de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Ses APK sont signés avec un certificat propre, généré localement : ils partagent le nom de paquet de la version officielle mais pas sa clé de signature, si bien qu’aucune des deux ne peut s’installer par-dessus l’autre ni la mettre à jour. Le lien « Télécharger l’APK » ci-dessus mène aux versions officielles ; les compilations de cette bifurcation se trouvent dans les [versions de ce dépôt](https://github.com/libai4hao/Jiumi/releases).
 
-> Cette page est une traduction de l’anglais. La liste des fonctions à jour se trouve dans la [version chinoise](../../README.md).
+> Cette page est une traduction de l’anglais.
 
 ## Aperçu de l’application
 
@@ -46,10 +46,14 @@ Voyez ce que font les applications au premier plan et en arrière-plan, puis cho
 | Vue d’ensemble | Consultez le total, la tendance, la moyenne, le pic et les accès en arrière-plan pour **la session, aujourd’hui, 7 jours ou 30 jours**. Touchez ou parcourez la courbe pour lire une période. Les périodes sans surveillance ni données portent la mention **No records**. |
 | Activités à examiner | Repérez avec la **carte de chaleur** les jours et les heures à examiner, et consultez les envois de données et les activités sensibles en arrière-plan, les lectures répétées et les tentatives répétées après un refus. |
 | Classement par application | Trouvez les applications les plus actives, au total ou en arrière-plan, et comparez les données consultées. Les tâches système courantes sont repliées à part. |
-| Fiche d’application | Suivez une seule application sur la même courbe. Touchez un type de données pour n’afficher que lui dans la courbe et la chronologie. |
+| Fiche d’application | Suivez une seule application sur la même courbe. Touchez un type de données pour n’afficher que lui dans la courbe et la chronologie. Le profil de l’application indique ce que le téléphone rapporte à son sujet. |
 | Journal d’activité | Consultez **56 types d’accès répartis en 12 groupes**, dont les accès à la localisation, au presse-papiers et aux identifiants de l’appareil. Affichez les événements par heure, application ou type, et filtrez les activités en arrière-plan. |
 | Activité réseau | Consultez les adresses de connexion et les mesures de trafic disponibles pour chaque application. Lorsque la journalisation des domaines est activée, un domaine peut s’afficher pour les connexions auxquelles il a pu être associé. |
 | Historique système | Ouvrez la fiche d’une application pour consulter les accès aux autorisations et les totaux conservés par Android. Ils incluent certaines activités qui précèdent le début de la surveillance. |
+| Profil de l’application | Ouvrez la fiche d’une application pour voir ce que le téléphone indique à son sujet : version et niveaux de SDK, taille de l’APK et découpes, HTTP en clair et débogable, identifiant utilisateur partagé, empreintes du certificat de signature (touchez pour copier), applications partageant son UID ou son signataire, bibliothèques natives par architecture, et les composants déclarés des quatre types. Uniquement ce que le téléphone rapporte ; les longues listes affichent d’abord 20 entrées. |
+| Limites en arrière-plan | Dans la fiche d’une application, voyez si elle s’exécute et forcez son arrêt au besoin ; placez-la dans le groupe de veille Restreint du système ou annulez ce choix ; annulez ou rétablissez son exemption de batterie. Chaque modification demande confirmation, relit l’état depuis le système, et seules les limites posées par Jiumi peuvent être annulées ici. |
+| Ordre des applications | Dans Settings › App management › App order, triez par nom ou, dans chaque groupe, par date d’installation, de désactivation ou de désinstallation, du plus récent au plus ancien ou l’inverse. Les applications dont la date est inconnue figurent en dernier. |
+| Exporter une application | Depuis la fiche d’une application, exportez les enregistrements de cette application : la même archive que dans Settings › Logs › Export logs, avec en plus `summary.md` (les totaux de la période dans un tableau, avec un tableau par type de donnée et un pour les raisons de démarrage des processus) et `app/profile.json` (ce que le téléphone indique sur l’application). |
 
 ### Surveillance et journaux
 
@@ -71,7 +75,8 @@ Les applications sont regroupées selon leur source d’installation. Ouvrez la 
 
 | Action | Résultat |
 | --- | --- |
-| Autorisations | Activez ou désactivez les autorisations une par une depuis **Permissions**, sur la fiche de l’application. **Manageable permissions** permet de désactiver toutes les autorisations modifiables à la fois. Lorsque vous réactivez cet interrupteur, seules les autorisations que Jiumi a désactivées sont rétablies. Les autorisations verrouillées par le système sont affichées en lecture seule. |
+| Autorisations | Activez ou désactivez les autorisations une par une depuis **Permissions**, sur la fiche de l’application. **Manageable permissions** permet de désactiver toutes les autorisations modifiables à la fois. Lorsque vous réactivez cet interrupteur, seules les autorisations que Jiumi a désactivées sont rétablies. Les autorisations verrouillées par le système sont affichées en lecture seule. Une autorisation que le système accorde avec une autre (accorder la localisation précise accorde aussi l’approximative) est marquée « Granted through its group » ; l’interrupteur de cette ligne ne change que l’autorisation explicite. |
+| Vue d’ensemble des autorisations | Dans Settings › App management › Permission overview, voyez par groupe d’autorisations celles que les applications de ce téléphone déclarent et combien sont accordées. La page est en lecture seule ; ouvrez une application pour modifier ses autorisations sur sa propre page. |
 | Accès au réseau | Sur les appareils compatibles, bloquez ou rétablissez l’accès au réseau d’une application avec le pare-feu d’Android, sans occuper l’emplacement VPN. L’interrupteur est verrouillé et affiche la raison si l’application partage un UID avec d’autres applications, si un autre outil a défini la règle ou si Jiumi ne peut pas confirmer que seule cette application sera affectée. |
 | Désactiver ou activer | Android désactive l’application pour l’utilisateur actuel et conserve l’application et ses données. Vous pouvez la réactiver dans **Apps › Disabled**. Les applications désactivées portent un symbole en forme de flocon. |
 | Application réactivée | Si Jiumi détecte qu’une application qu’il a désactivée a été réactivée, **Re-enabled** apparaît dans la liste et sur sa fiche. La chronologie indique l’heure de détection. Si vous activez **Settings › App management › Disable again when re-enabled**, Jiumi désactive de nouveau l’application. |
