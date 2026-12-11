@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -106,21 +107,27 @@ class ShizukuShell(private val context: Context) {
         val current = refresh()
         if (current.ready) return true
         if (!current.canRequestPermission) return false
-        return suspendCancellableCoroutine { continuation ->
-            lateinit var listener: Shizuku.OnRequestPermissionResultListener
-            listener = Shizuku.OnRequestPermissionResultListener { code, result ->
-                if (code == REQUEST_CODE) {
-                    Shizuku.removeRequestPermissionResultListener(listener)
-                    refresh()
-                    if (continuation.isActive) continuation.resume(result == PackageManager.PERMISSION_GRANTED)
-                }
-            }
-            Shizuku.addRequestPermissionResultListener(listener)
-            continuation.invokeOnCancellation { Shizuku.removeRequestPermissionResultListener(listener) }
-            try { Shizuku.requestPermission(REQUEST_CODE) } catch (_: Exception) {
+        // A dialog dismissed without an answer would otherwise leave the request pending for the rest
+        // of the run, and the way back in blocked with it; a late grant shows up on the next refresh.
+        val granted = withTimeoutOrNull(AUTHORIZATION_WAIT_MS) { awaitPermission() }
+        if (granted == null) Log.w(TAG, "No answer to the permission dialog in ${AUTHORIZATION_WAIT_MS}ms")
+        return granted ?: refresh().authorized
+    }
+
+    private suspend fun awaitPermission(): Boolean = suspendCancellableCoroutine { continuation ->
+        lateinit var listener: Shizuku.OnRequestPermissionResultListener
+        listener = Shizuku.OnRequestPermissionResultListener { code, result ->
+            if (code == REQUEST_CODE) {
                 Shizuku.removeRequestPermissionResultListener(listener)
-                if (continuation.isActive) continuation.resume(false)
+                refresh()
+                if (continuation.isActive) continuation.resume(result == PackageManager.PERMISSION_GRANTED)
             }
+        }
+        Shizuku.addRequestPermissionResultListener(listener)
+        continuation.invokeOnCancellation { Shizuku.removeRequestPermissionResultListener(listener) }
+        try { Shizuku.requestPermission(REQUEST_CODE) } catch (_: Exception) {
+            Shizuku.removeRequestPermissionResultListener(listener)
+            if (continuation.isActive) continuation.resume(false)
         }
     }
 
@@ -230,6 +237,8 @@ class ShizukuShell(private val context: Context) {
         private const val ROOT_UID = 0
         private const val MIN_VERSION = 12
         private const val REQUEST_CODE = 4096
+        /** Long enough for Shizuku's dialog to be read and answered, short enough not to strand the flow. */
+        private const val AUTHORIZATION_WAIT_MS = 120_000L
         private const val BIND_TIMEOUT_S = 10L
     }
 }

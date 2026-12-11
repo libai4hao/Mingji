@@ -46,8 +46,6 @@ internal class ConnectionWatcher(
         var sentUnattended = 0L
     }
 
-    /** Whether each uid with open connections was in use, sampled at every poll for the last minutes. */
-
     /** Where a local port last led, so bytes reported after the socket closed still find it. */
     private class PortOwner(val key: String, val template: JSONObject, var seen: Long)
 
