@@ -373,7 +373,7 @@ private enum class TimelineFilter(val label: Int) {
 
 /** A row of small choices, one picked: filled when picked, quiet otherwise. */
 @Composable
-private fun FilterChips(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+internal fun FilterChips(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEachIndexed { i, label ->
             val on = i == selected

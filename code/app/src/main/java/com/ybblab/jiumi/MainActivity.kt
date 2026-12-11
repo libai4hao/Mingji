@@ -28,6 +28,7 @@ import com.ybblab.jiumi.ui.LogDetailScreen
 import com.ybblab.jiumi.ui.OpenedLogs
 import com.ybblab.jiumi.ui.AppDetailScreen
 import com.ybblab.jiumi.ui.AppLabels
+import com.ybblab.jiumi.ui.AppProfileScreen
 import com.ybblab.jiumi.ui.AccessKind
 import com.ybblab.jiumi.ui.AttentionScreen
 import com.ybblab.jiumi.ui.ExportScreen
@@ -204,6 +205,7 @@ class MainActivity : AppCompatActivity() {
                         AppDetailScreen(controller, labels, key, onBack = pop, onOpenLog = openLog,
                             onOpenAppManagement = { push("settings:${SettingsSection.MANAGEMENT.name}") },
                             onOpenAccess = { kind -> openAccess(key, kind) },
+                            onOpenProfile = { push("profile:${key.uid}|${key.pkg.orEmpty()}") },
                             onOpenExport = { push("export-app:${key.uid}|${key.pkg.orEmpty()}") })
                     }
                     top.startsWith("apex:") ->
@@ -264,6 +266,14 @@ class MainActivity : AppCompatActivity() {
                     top == "licenses" -> LicensesScreen(onBack = pop, onOpenNotice = { push("notice:$it") })
                     top.startsWith("notice:") -> NoticeScreen(top.removePrefix("notice:").toInt(), onBack = pop)
                     top == "export" -> ExportScreen(controller, labels, onBack = pop)
+                    top.startsWith("profile:") -> {
+                        val (uid, pkg) = top.removePrefix("profile:").split('|', limit = 2).let {
+                            it[0] to it.getOrNull(1).orEmpty()
+                        }
+                        AppProfileScreen(controller, labels,
+                            com.ybblab.jiumi.data.AppKey(uid.toInt(), pkg.ifEmpty { null }),
+                            onBack = pop, onOpenApp = openApp)
+                    }
                     top.startsWith("export-app:") -> {
                         val (uid, pkg) = top.removePrefix("export-app:").split('|', limit = 2).let {
                             it[0] to it.getOrNull(1).orEmpty()

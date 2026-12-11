@@ -89,6 +89,7 @@ fun AppDetailScreen(
     onOpenLog: (LogEntry) -> Unit,
     onOpenAppManagement: () -> Unit,
     onOpenAccess: (AccessKind) -> Unit,
+    onOpenProfile: () -> Unit = {},
     onOpenExport: () -> Unit = {}
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
@@ -197,6 +198,9 @@ fun AppDetailScreen(
             item(key = "access") {
                 Spacer(Modifier.height(16.dp))
                 Card {
+                    ListRow(stringResource(R.string.profile_title), leading = { IconTile(JiumiIcons.Info) },
+                        onClick = onOpenProfile) { Chevron() }
+                    InsetDivider()
                     ListRow(stringResource(R.string.access_permissions), leading = { IconTile(JiumiIcons.Lock) },
                         onClick = { onOpenAccess(AccessKind.PERMISSIONS) }) { Chevron() }
                     InsetDivider()

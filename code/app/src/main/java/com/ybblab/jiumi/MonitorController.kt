@@ -22,6 +22,7 @@ import com.ybblab.jiumi.access.ShizukuFailure
 import com.ybblab.jiumi.access.ShizukuShell
 import com.ybblab.jiumi.access.unavailable
 import com.ybblab.jiumi.data.AppBackups
+import com.ybblab.jiumi.data.AppProfile
 import com.ybblab.jiumi.data.AppSource
 import com.ybblab.jiumi.data.ManageAction
 import com.ybblab.jiumi.data.ManageRules
@@ -302,6 +303,11 @@ class MonitorController(
                          val stateChangedAt: Long? = null)
 
     suspend fun managed(pkg: String): Managed? = withContext(Dispatchers.IO) { managedNow(pkg) }
+
+    /** What the phone itself says about an installed app: versions, signing, libraries, components. */
+    suspend fun profile(pkg: String): AppProfile? = withContext(Dispatchers.IO) {
+        AppProfile.read(context.packageManager, pkg)
+    }
 
     private fun managedNow(pkg: String): Managed? {
         val backup = backups.get(pkg)
