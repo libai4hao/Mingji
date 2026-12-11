@@ -15,6 +15,9 @@ import java.util.zip.ZipOutputStream
  * - sessions.csv: the monitoring sessions with their covered time;
  * - README.txt and, when given, diagnostics files.
  *
+ * With [only], the record is that one app's: the timeline holds its entries and the raw tables the
+ * rows of its UID (which apps sharing the UID share too).
+ *
  * Names (apps, kinds of data, actions) are passed in, in the language of the app; codes such as
  * app states stay as recorded and README.txt explains them. CSV files start with a byte order mark
  * so spreadsheets read them as UTF-8.
@@ -35,8 +38,13 @@ class LogExport(
         report: Report,
         sessions: List<SessionRow>,
         readme: String,
-        diagnostics: Map<String, ByteArray> = emptyMap()
+        diagnostics: Map<String, ByteArray> = emptyMap(),
+        only: AppKey? = null
     ) {
+        val shown = if (only == null) report else Report(report.from, report.groups, report.apps.filter { it.key == only },
+            report.attention, report.timeline.filter { it.key == only }, report.groupOf, report.groupIcons, report.routineKinds,
+            report.systemSlots.filter { it.key == only })
+        val uid = only?.uid
         ZipOutputStream(out).use { zip ->
             fun text(path: String, content: String) {
                 zip.putNextEntry(ZipEntry(path))
@@ -53,8 +61,8 @@ class LogExport(
                 zip.closeEntry()
             }
 
-            text("README.txt", readme)
-            csv("timeline.csv", TIMELINE_HEADER, timelineRows(report, label, name))
+            text("README.txt", if (only == null) readme else readme + "\n" + only.pkg + " " + label(only) + "\n")
+            csv("timeline.csv", TIMELINE_HEADER, timelineRows(shown, label, name))
             csv("sessions.csv", listOf("id", "start", "end", "covered_minutes", "interruptions", "lost_records", "last_seen"),
                 sessions.asSequence().map { s ->
                     listOf(s.session.id, Csv.time(s.session.start), Csv.time(s.session.end), s.coverage.coveredMs / 60_000,
@@ -62,29 +70,29 @@ class LogExport(
                 })
             csv("raw/accesses.csv", listOf("time", "time_ms", "end_time", "op", "uid", "package", "attribution", "count", "state",
                 "screen_on", "result", "proxied", "source"),
-                store.accesses(from, to).asSequence().map { a ->
+                store.accesses(from, to, uid).asSequence().map { a ->
                     listOf(Csv.time(a.t), a.t, Csv.time(a.end), a.op, a.uid, a.pkg, a.attr, a.count, a.state, a.screen, a.result,
                         a.proxied, a.source)
                 })
             csv("raw/calls.csv", listOf("time", "time_ms", "end_time", "uid", "pid", "process", "thread", "interface", "method",
                 "count", "state", "screen_on"),
-                store.calls(from, to).asSequence().map { c ->
+                store.calls(from, to, uid).asSequence().map { c ->
                     listOf(Csv.time(c.t), c.t, Csv.time(c.end), c.uid, c.pid, c.process, c.thread, c.iface, c.method, c.count,
                         c.state, c.screen)
                 })
             csv("raw/connections.csv", listOf("time", "time_ms", "end_time", "uid", "protocol", "address", "port", "sockets",
                 "state", "screen_on", "sent_bytes", "received_bytes", "sent_in_background_bytes"),
-                store.connections(from, to).asSequence().map { c ->
+                store.connections(from, to, uid).asSequence().map { c ->
                     listOf(Csv.time(c.t), c.t, Csv.time(c.end), c.uid, c.proto, c.addr, c.port, c.count, c.state, c.screen,
                         c.sent, c.received, c.sentUnattended)
                 })
             csv("raw/dns.csv", listOf("time", "time_ms", "end_time", "uid", "domain", "query_type", "answers", "result", "lookups"),
-                store.lookups(from, to).asSequence().map { l ->
+                store.lookups(from, to, uid).asSequence().map { l ->
                     listOf(Csv.time(l.t), l.t, Csv.time(l.end), l.uid, l.domain, l.type, l.answers.joinToString(";").ifEmpty { null },
                         l.rcode, l.count)
                 })
             csv("raw/process_starts.csv", listOf("time", "time_ms", "pid", "uid", "process", "reason", "component"),
-                store.processStarts(from, to).asSequence().map { p ->
+                store.processStarts(from, to, uid).asSequence().map { p ->
                     listOf(Csv.time(p.t), p.t, p.pid, p.uid, p.process, p.reason, p.component)
                 })
             csv("raw/monitor_events.csv", listOf("time", "time_ms", "state", "reason"),

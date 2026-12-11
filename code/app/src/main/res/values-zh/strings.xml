@@ -420,6 +420,7 @@
     <string name="key_action">动作</string>
     <string name="log_section_same_action">同一动作的系统调用</string>
     <string name="settings_export">导出日志</string>
+    <string name="export_app">导出这个应用的记录</string>
     <string name="export_range_all">全部记录</string>
     <string name="action_export">导出</string>
     <string name="export_done">已导出</string>

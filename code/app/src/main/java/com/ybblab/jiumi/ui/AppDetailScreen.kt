@@ -88,7 +88,8 @@ fun AppDetailScreen(
     onBack: () -> Unit,
     onOpenLog: (LogEntry) -> Unit,
     onOpenAppManagement: () -> Unit,
-    onOpenAccess: (AccessKind) -> Unit
+    onOpenAccess: (AccessKind) -> Unit,
+    onOpenExport: () -> Unit = {}
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     // Reload when the range changes or a sync rebuilt the report.
@@ -201,6 +202,9 @@ fun AppDetailScreen(
                     InsetDivider()
                     ListRow(stringResource(R.string.access_network), leading = { IconTile(JiumiIcons.Network) },
                         onClick = { onOpenAccess(AccessKind.NETWORK) }) { Chevron() }
+                    InsetDivider()
+                    ListRow(stringResource(R.string.export_app), leading = { IconTile(JiumiIcons.FileText) },
+                        onClick = onOpenExport) { Chevron() }
                 }
             }
         }

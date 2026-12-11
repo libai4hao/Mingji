@@ -203,7 +203,8 @@ class MainActivity : AppCompatActivity() {
                         val key = AppKey(uid.toInt(), pkg.ifEmpty { null })
                         AppDetailScreen(controller, labels, key, onBack = pop, onOpenLog = openLog,
                             onOpenAppManagement = { push("settings:${SettingsSection.MANAGEMENT.name}") },
-                            onOpenAccess = { kind -> openAccess(key, kind) })
+                            onOpenAccess = { kind -> openAccess(key, kind) },
+                            onOpenExport = { push("export-app:${key.uid}|${key.pkg.orEmpty()}") })
                     }
                     top.startsWith("apex:") ->
                         SystemModuleScreen(controller, labels, top.removePrefix("apex:"), onBack = pop, onOpenApp = openApp)
@@ -263,6 +264,13 @@ class MainActivity : AppCompatActivity() {
                     top == "licenses" -> LicensesScreen(onBack = pop, onOpenNotice = { push("notice:$it") })
                     top.startsWith("notice:") -> NoticeScreen(top.removePrefix("notice:").toInt(), onBack = pop)
                     top == "export" -> ExportScreen(controller, labels, onBack = pop)
+                    top.startsWith("export-app:") -> {
+                        val (uid, pkg) = top.removePrefix("export-app:").split('|', limit = 2).let {
+                            it[0] to it.getOrNull(1).orEmpty()
+                        }
+                        ExportScreen(controller, labels, onBack = pop,
+                            only = com.ybblab.jiumi.data.AppKey(uid.toInt(), pkg.ifEmpty { null }))
+                    }
                     top == "sessions" -> SessionsScreen(controller, onBack = pop, onChosen = {
                         (1..stack.size).forEach(::removePage); stack = listOf()
                     })

@@ -1701,7 +1701,8 @@ class MonitorController(
         range: Range?,
         readme: String,
         label: (AppKey) -> String,
-        name: (prefix: String, id: String) -> String?
+        name: (prefix: String, id: String) -> String?,
+        only: AppKey? = null
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val now = System.currentTimeMillis()
@@ -1711,7 +1712,8 @@ class MonitorController(
             val pairingLog = java.io.File(context.filesDir, "logs/adb.log").takeIf { it.isFile }?.readBytes()
             context.contentResolver.openOutputStream(uri)!!.use { out ->
                 LogExport(store, label, name).write(out, from, to, builder.report(from, to), sessions, readme,
-                    listOfNotNull(pairingLog?.let { "pairing.log" to it }, "monitor.txt" to monitorDiagnostics().toByteArray()).toMap())
+                    listOfNotNull(pairingLog?.let { "pairing.log" to it }, "monitor.txt" to monitorDiagnostics().toByteArray()).toMap(),
+                    only)
             }
         }.onFailure { android.util.Log.w(TAG, "export failed", it) }.isSuccess
     }

@@ -425,6 +425,7 @@
     <string name="key_action">Action</string>
     <string name="log_section_same_action">Calls of the same action</string>
     <string name="settings_export">Export logs</string>
+    <string name="export_app">Export this app\'s records</string>
     <string name="export_range_all">All records</string>
     <string name="action_export">Export</string>
     <string name="export_done">Exported</string>
