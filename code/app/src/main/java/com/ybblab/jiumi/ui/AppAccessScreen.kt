@@ -261,6 +261,8 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
             }
             OpsGroup(ops, opRules, opsPending, ::changeOp)
             if (rows.isEmpty()) GroupFooter(stringResource(R.string.access_no_permissions))
+            else if (!pending) GroupFooter(
+                stringResource(R.string.access_declared_summary, rows.size, rows.count { it.allowed == true }))
             rows.sortedWith(compareBy({ !it.editable }, { it.group }, { it.label })).groupBy { it.editable to it.group }
                 .forEach { (group, items) ->
                     GroupTitle(group.second, Modifier.padding(top = 16.dp))
@@ -282,8 +284,13 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
                             ) {
                                 if (row.editable && allowed != null) {
                                     JiumiSwitch(allowed, enabled = !pending) { refresh(if (it) "allow" else "deny", row.name) }
-                                } else TrailingValue(stringResource(if (allowed == null) R.string.access_read_only else
-                                    if (allowed) R.string.access_fixed_allowed else R.string.access_fixed_denied))
+                                } else TrailingValue(stringResource(when (allowed) {
+                                    // A permission the app asked for and the system never granted is listed,
+                                    // not read: saying "read only" alone would hide which state it is in.
+                                    null -> R.string.access_not_granted
+                                    true -> R.string.access_fixed_allowed
+                                    false -> R.string.access_fixed_denied
+                                }))
                             }
                         }
                     }

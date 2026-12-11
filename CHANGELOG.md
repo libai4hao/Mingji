@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- An app's permission list says outright when a permission it declared was never granted, instead of only "read only", and a line above the list counts how many permissions the app declares and how many the system has granted.
+
 ## [0.10.0] - 2026-12-12
 
 - `summary.md` in an export carries two more tables: an app's own export says how often it read each kind of data and how often the system refused it, with the first and last time, and every export says why the system started the app's processes and which component it started them for. The totals table gains a `process_starts` column, counted per app.

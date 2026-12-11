@@ -856,6 +856,8 @@
     <string name="access_allow_failed">开启失败，仍不允许访问</string>
     <string name="access_fixed_allowed">已允许 · 只读</string>
     <string name="access_fixed_denied">未允许 · 只读</string>
+    <string name="access_not_granted">未授予 · 只读</string>
+    <string name="access_declared_summary">声明 %1$d 项，已授予 %2$d 项</string>
     <string name="access_reading">正在读取系统状态…</string>
     <string name="access_applying">正在应用…</string>
     <string name="access_unknown">无法确认系统状态。</string>
