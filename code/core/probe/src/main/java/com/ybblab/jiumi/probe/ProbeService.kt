@@ -6,6 +6,7 @@ package com.ybblab.jiumi.probe
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Binder
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -107,12 +108,20 @@ internal class ProbeService(
 
     override fun readDiscreteHistory(fromTime: Long, offset: Int, max: Int): String {
         enforceOwner()
+        val latestOnly = Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !appOpsDumpOptions.hasIncludeDiscrete
+        if (!latestOnly && !appOpsDumpOptions.hasIncludeDiscrete) {
+            return DiscreteHistory.page(emptyList(), 0, 1).toString()
+        }
         synchronized(discreteLock) {
             val rows = if (offset == 0) {
                 discreteSnapshot = null
-                val dump = readAppOpsDump(discrete = true)
-                DiscreteHistory.parse(dump, watchedOps, fromTime, spool.exclusions)
-                    .also { discreteSnapshot = DiscreteSnapshot(fromTime, it) }
+                val snapshot = if (latestOnly) {
+                    val dump = runAppOpsDump(emptyList()) { it == DiscreteHistory.APP_OPS_STATE }
+                    DiscreteHistory.parseLatest(dump, watchedOps, fromTime, System.currentTimeMillis(), spool.exclusions)
+                } else {
+                    DiscreteHistory.parse(readAppOpsDump(discrete = true), watchedOps, fromTime, spool.exclusions)
+                }
+                snapshot.also { discreteSnapshot = DiscreteSnapshot(fromTime, it) }
             } else {
                 checkNotNull(discreteSnapshot?.takeIf { it.from == fromTime }?.rows) { "Missing discrete AppOps snapshot" }
             }
@@ -127,6 +136,8 @@ internal class ProbeService(
 
     override fun readHistoricalOps(sinceTime: Long, skip: Int, max: Int): String {
         enforceOwner()
+        // Android 11's regular dump exposes access timestamps, but no historical counts.
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !appOpsDumpOptions.hasHistory) return "[]"
         synchronized(historyLock) {
             val slots = if (skip == 0) {
                 historySnapshot = null
@@ -149,29 +160,41 @@ internal class ProbeService(
 
     private val historyLock = Any()
 
-    private val hasHistoryLimit by lazy {
+    private data class AppOpsDumpOptions(val hasHistory: Boolean, val hasHistoryLimit: Boolean, val hasIncludeDiscrete: Boolean)
+
+    private val appOpsDumpOptions by lazy {
         val help = Shell.run(listOf("dumpsys", "appops", "-h"))
         check(help.exitCode == 0 && !help.truncated) {
             "AppOps dump options could not be read"
         }
-        help.output.lineSequence().any { it.trimStart().startsWith("--history-limit ") }
+        val options = help.output.lineSequence().map { it.trim().substringBefore(' ') }.toSet()
+        AppOpsDumpOptions(
+            hasHistory = "--history" in options || "--history-limit" in options,
+            hasHistoryLimit = "--history-limit" in options,
+            hasIncludeDiscrete = "--include-discrete" in options
+        )
     }
 
     private fun readAppOpsDump(discrete: Boolean): String {
+        val hasHistoryLimit = appOpsDumpOptions.hasHistoryLimit
         val args = when {
             discrete && hasHistoryLimit -> listOf("--history", "--include-discrete", "0")
             discrete -> listOf("--include-discrete", "0")
             hasHistoryLimit -> listOf("--history", "--history-limit", "0")
             else -> listOf("--history")
         }
-        val result = Shell.run(listOf("dumpsys", "appops") + args, timeoutMs = 30_000)
-        val found = result.output.lineSequence().any { raw ->
-            val line = raw.trim()
+        return runAppOpsDump(args) { line ->
             if (discrete) line == DiscreteHistory.SECTION || line == AppOpsHistoryTable.DISCRETE
-            else line.startsWith(AppOpsHistory.SECTION) &&
-                line.substringAfter(':').trimStart().startsWith("mode=HISTORICAL_MODE_ENABLED")
+            else line == AppOpsHistoryTable.AGGREGATED ||
+                (line.startsWith(AppOpsHistory.SECTION) &&
+                    line.substringAfter(':').trimStart().startsWith("mode=HISTORICAL_MODE_ENABLED"))
         }
-        check(result.exitCode == 0 && !result.truncated && found && !result.output.contains("DUMP TIMEOUT")) {
+    }
+
+    private fun runAppOpsDump(args: List<String>, header: (String) -> Boolean): String {
+        val result = Shell.run(listOf("dumpsys", "-t", "25", "appops") + args, timeoutMs = 30_000)
+        check(result.exitCode == 0 && !result.truncated && !result.output.contains("DUMP TIMEOUT") &&
+            result.output.lineSequence().any { header(it.trim()) }) {
             "AppOps history could not be read"
         }
         return result.output

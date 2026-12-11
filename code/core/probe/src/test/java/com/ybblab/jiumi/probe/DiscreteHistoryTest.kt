@@ -95,6 +95,51 @@ class DiscreteHistoryTest {
         assertEquals(single.getLong("t") + 5_000, single.getLong("end"))
     }
 
+    /** Android 11 prints the latest access per attribution in its regular dump, not a history. */
+    private val latestDump = """
+        Current AppOps Service state:
+          Uid 10123:
+            Package com.example.app:
+              CAMERA (android.permission-group.CAMERA):
+                null=[
+                  Access: [top-s] 2026-12-11 10:20:00.123 (fg) duration=+1s2ms
+                ]
+              RECORD_AUDIO (android.permission-group.MICROPHONE):
+                client-attribution=[
+                  Access: [bg-s] 2026-12-11 10:21:00.000 (bg)
+                ]
+        """.trimIndent() + "\n"
+
+    private fun latest(dump: String = latestDump, from: Long = 0,
+                       ops: Set<String> = setOf("android:camera", "android:record_audio")) =
+        DiscreteHistory.parseLatest(dump, ops, from, stamp("2026-12-11 11:00:00.000"))
+
+    @Test fun theLatestAccessOfEachAttributionIsReadWithItsTag() {
+        val events = latest()
+        assertEquals(2, events.size)
+        val camera = events.single { it.getString("op") == "android:camera" }
+        val t = stamp("2026-12-11 10:20:00.123")
+        assertEquals(t, camera.getLong("t"))
+        assertEquals(t + 1_002, camera.getLong("end"))
+        assertEquals(10_123, camera.getInt("uid"))
+        assertEquals("com.example.app", camera.getString("pkg"))
+        assertEquals("top", camera.getString("state"))
+        assertEquals("s", camera.getString("via"))
+        assertTrue(camera.isNull("attr"))
+        // One access is read as one: a permission's use is a single moment, not a count.
+        val audio = events.single { it.getString("op") == "android:record_audio" }
+        assertEquals("client-attribution", audio.getString("attr"))
+        assertEquals(audio.getLong("t"), audio.getLong("end"))
+    }
+
+    @Test fun aLatestDumpOnlyYieldsTheOperationsAskedFor() {
+        assertTrue(latest(ops = setOf("android:read_contacts")).isEmpty())
+    }
+
+    @Test fun anAccessBeforeTheCursorIsNotReturnedFromALatestDump() {
+        assertTrue(latest(from = stamp("2026-12-11 10:30:00.000")).isEmpty())
+    }
+
     @Test fun aPageEndsWhereItIsAskedTo() {
         val rows = (0 until 3).map { JSONObject().put("t", it.toLong()) }
         val first = DiscreteHistory.page(rows, offset = 0, max = 2)

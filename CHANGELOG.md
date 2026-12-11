@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- On Android 11, whose regular AppOps dump carries the latest access of each attribution but no history table, the monitor reads those accesses instead of failing to read history at all, and an import of the system's historical counts there is empty rather than an error. Which dump options a phone offers is read once from its own help text, and every dump is bounded in time.
 - Wireless discovery stops asking the system's service resolver from the thread that draws the screen and from inside the pairing lock, and a restarted discovery no longer leaves the old one running: turning wireless debugging off and on again ends in an endpoint instead of "no endpoint found". Replies that compress repeated names are read again, and a record named by the bare service type rather than an instance is accepted.
 - On Android 17 and later a debugging flag the system reports as 0 without letting the app read it is treated as unknown instead of off, and a connect attempt no longer gives up as "wireless debugging is off" before it has looked for the port.
 - The launcher accepts the extra supplementary groups Android 17 gives a shell profile, and only drops capabilities that are actually held, so a start on such a build is no longer refused.

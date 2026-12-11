@@ -19,7 +19,60 @@ import java.util.Locale
  */
 internal object DiscreteHistory {
     const val SECTION = "Discrete accesses:"
+    const val APP_OPS_STATE = "Current AppOps Service state:"
     private val access = Regex("^Access \\[([a-z]+)-([a-z]+)\\] at (\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,3})?)(?: for (\\d+) milliseconds)?")
+    private val latestAccess = Regex("^Access: \\[([a-z]+)-([a-z]+)\\] (\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d\\.\\d{3}) \\([^)]*\\)(?: duration=(\\+\\S+))?")
+
+    /** Android 11 exposes the latest access per attribution, state and flag in its regular dump. */
+    fun parseLatest(dump: String, ops: Set<String>, fromTime: Long, now: Long,
+                    exclusions: MonitoringExclusions = MonitoringExclusions()): List<JSONObject> {
+        val rows = ArrayList<JSONObject>()
+        val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).apply { isLenient = false }
+        var uid = -1
+        var pkg: String? = null
+        var op: String? = null
+        var attribution: String? = null
+        var inAttribution = false
+        for (raw in dump.lineSequence()) {
+            val line = DumpText.normalize(raw)
+            when {
+                line.startsWith("Uid ") -> {
+                    uid = DumpText.uid(line.removePrefix("Uid "))
+                    pkg = null
+                    op = null
+                    inAttribution = false
+                }
+                line.startsWith("Package ") -> {
+                    pkg = line.removePrefix("Package ").removeSuffix(":")
+                    op = null
+                    inAttribution = false
+                }
+                line.endsWith("):") -> {
+                    op = DumpText.operation(line)?.takeIf { it in ops }
+                    inAttribution = false
+                }
+                line.endsWith("=[") -> {
+                    attribution = line.removeSuffix("=[").takeUnless { it == "null" }
+                    inAttribution = true
+                }
+                line == "]" -> inAttribution = false
+                inAttribution && line.startsWith("Access: ") -> {
+                    val owner = pkg ?: continue
+                    val operation = op ?: continue
+                    if (uid < 0 || exclusions.hides(uid, owner)) continue
+                    val match = latestAccess.find(line) ?: continue
+                    val t = runCatching { format.parse(match.groupValues[3])?.time }.getOrNull() ?: continue
+                    if (t !in fromTime..now || t <= 0L) continue
+                    val end = t + AppOpsHistory.millis(match.groupValues[4]).coerceIn(0L, now - t)
+                    if (exclusions.blocks(uid, owner, t, end)) continue
+                    rows += JSONObject().put("kind", "history").put("t", t).put("end", end)
+                        .put("op", operation).put("uid", uid).put("pkg", owner).put("attr", attribution)
+                        .put("state", DumpText.state(match.groupValues[1])).put("via", match.groupValues[2])
+                }
+            }
+        }
+        return uniqueByAccess(rows)
+    }
 
     fun parse(dump: String, ops: Set<String>, fromTime: Long, exclusions: MonitoringExclusions = MonitoringExclusions()): List<JSONObject> {
         if (AppOpsHistoryTable.contains(dump, AppOpsHistoryTable.DISCRETE)) return readTable(dump, ops, fromTime, exclusions)
@@ -64,14 +117,16 @@ internal object DiscreteHistory {
                 else -> { op = DumpText.operation(line); attribution = null }
             }
         }
-        // An access can be listed twice, with and without its duration; keep the longer one.
-        val unique = found.groupBy { listOf(it.getInt("uid"), it.optString("pkg"), it.getString("op"), it.optString("attr"), it.getLong("t")) }
-            .values.map { same -> same.maxBy { it.getLong("end") } }
-        // The dump is grouped by app, not time; callers page forward by time.
-        return unique.sortedBy { it.getLong("t") }
+        return uniqueByAccess(found)
     }
 
     private data class AccessKey(val uid: Int, val pkg: String, val op: String, val attr: String?, val time: Long)
+
+    /** Keep the longer copy of an access listed twice, and page forward by time. */
+    private fun uniqueByAccess(rows: List<JSONObject>): List<JSONObject> = rows.groupBy {
+        AccessKey(it.getInt("uid"), it.optString("pkg"), it.getString("op"),
+            it.optString("attr").takeIf(String::isNotEmpty), it.getLong("t"))
+    }.values.map { same -> same.maxBy { it.getLong("end") } }.sortedBy { it.getLong("t") }
 
     private fun readTable(dump: String, ops: Set<String>, fromTime: Long, exclusions: MonitoringExclusions): List<JSONObject> =
         AppOpsHistoryTable.read(dump, AppOpsHistoryTable.DISCRETE)
