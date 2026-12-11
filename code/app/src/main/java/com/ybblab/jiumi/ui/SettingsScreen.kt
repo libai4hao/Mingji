@@ -151,6 +151,7 @@ internal fun SettingsSectionScreen(
     onOpenNetwork: () -> Unit,
     onOpenMonitoringExclusions: () -> Unit,
     onOpenNetworkManagement: () -> Unit,
+    onOpenPermissionOverview: () -> Unit,
     onOpenAppSort: () -> Unit,
     onHideFromRecentsChange: (Boolean) -> Unit,
     onOpenMonitor: () -> Unit
@@ -371,6 +372,11 @@ internal fun SettingsSectionScreen(
                             InsetDivider()
                             ListRow(stringResource(R.string.network_management_title), leading = { IconTile(JiumiIcons.Network) },
                                 onClick = onOpenNetworkManagement) { Chevron() }
+                            InsetDivider()
+                            // Every app's permissions in one read, before opening one app to change them.
+                            ListRow(stringResource(R.string.permission_overview_title),
+                                subtitle = stringResource(R.string.permission_overview_summary),
+                                leading = { IconTile(JiumiIcons.Lock) }, onClick = onOpenPermissionOverview) { Chevron() }
                             InsetDivider()
                             ListRow(
                                 stringResource(R.string.settings_auto_refreeze),

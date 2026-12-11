@@ -66,6 +66,12 @@ interface IProbeService {
      * [expert] lets through changes that reach past the one app; the result names each in "warn".
      */
     String appAccess(String packageName, int uid, String action, String permission, boolean expert);
+    /**
+     * Which of the permissions in [permissions] each of [packages] declares, and whether each is
+     * granted, read for the calling user. Both arguments are comma-separated. JSON {"apps":[{"pkg",
+     * "uid","declared":[…],"granted":[…]}],"truncated":bool}; apps declaring none of them are left out.
+     */
+    String packagePermissions(String packages, String permissions);
     /** JSON array of the app's recorded network restrictions for the calling user. */
     String ownedNetworkRules();
     /**

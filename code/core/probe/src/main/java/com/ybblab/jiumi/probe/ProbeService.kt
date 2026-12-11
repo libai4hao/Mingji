@@ -298,6 +298,17 @@ internal class ProbeService(
         }
     }
 
+    override fun packagePermissions(packages: String, permissions: String): String {
+        enforceOwner()
+        val token = Binder.clearCallingIdentity()
+        return try {
+            PackagePermissions.read(context.packageManager, packages.split(',').filter(String::isNotEmpty),
+                permissions.split(',').filter(String::isNotEmpty)).toString()
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
     override fun ownedNetworkRules(): String {
         enforceOwner()
         val user = Binder.getCallingUid() / PER_USER_RANGE

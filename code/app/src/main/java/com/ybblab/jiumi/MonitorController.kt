@@ -682,6 +682,22 @@ class MonitorController(
     }
 
     /**
+     * The permissions among [wanted] that the installed apps declare, and whether each is granted, read
+     * by the monitor in one call over every package. A read needs a running monitor; the answer says
+     * "lock" instead: "monitor" when none runs, "timeout" when it did not answer in time.
+     */
+    suspend fun permissionOverview(wanted: List<String>): org.json.JSONObject = withContext(Dispatchers.IO) {
+        val service = probe.service.value ?: return@withContext JSONObject().put("lock", "monitor")
+        val packages = shellPackages().filter { it.installed }.map { it.pkg }
+        if (packages.isEmpty() || wanted.isEmpty()) return@withContext JSONObject().put("apps", org.json.JSONArray())
+        withTimeoutOrNull(PERMISSION_OVERVIEW_TIMEOUT_MS) {
+            runCatching {
+                org.json.JSONObject(service.packagePermissions(packages.joinToString(","), wanted.joinToString(",")))
+            }.getOrElse { JSONObject().put("lock", "unknown") }
+        } ?: JSONObject().put("lock", "timeout")
+    }
+
+    /**
      * How the app may run in the background, as the monitor reads it, or the [action] applied first:
      * "forceStop", "bucketRestrict", "bucketRestore", "batteryRemove", "batteryRestore". A read needs a
      * running monitor; a change starts one. See [com.ybblab.jiumi.data.AppProfile] and IProbeService.
@@ -1788,6 +1804,8 @@ class MonitorController(
         const val PROBE_SHELL_MS = 30_000L
         /** A background read runs three platform commands, each bounded on the monitor's side; this bounds the page. */
         const val BACKGROUND_READ_TIMEOUT_MS = 60_000L
+        /** One package-manager pass over every installed app, on a phone with several hundred of them. */
+        const val PERMISSION_OVERVIEW_TIMEOUT_MS = 30_000L
         const val SHELL_PACKAGES_FILE = "shell_packages.json"
         const val LOCATION_PROVIDERS_FILE = "location_providers.json"
         const val PROVIDERS_MAX_AGE_MS = 10 * 60_000L

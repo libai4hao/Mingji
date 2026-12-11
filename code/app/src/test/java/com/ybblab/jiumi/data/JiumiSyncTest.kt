@@ -110,6 +110,7 @@ class JiumiSyncTest {
         override fun listPackages(): String = "[]"
         override fun locationProviders(): String = "[]"
         override fun appAccess(packageName: String, uid: Int, action: String, permission: String, expert: Boolean): String = "{}"
+        override fun packagePermissions(packages: String, permissions: String): String = "{}"
         override fun ownedNetworkRules(): String = "[]"
         override fun packageState(packageName: String, checkRunning: Boolean): String = "{}"
     }

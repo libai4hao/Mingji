@@ -52,6 +52,7 @@ import com.ybblab.jiumi.ui.LicensesScreen
 import com.ybblab.jiumi.ui.PairingScreen
 import com.ybblab.jiumi.ui.PairingCodeScreen
 import com.ybblab.jiumi.ui.PairingOptionsScreen
+import com.ybblab.jiumi.ui.PermissionOverviewScreen
 import com.ybblab.jiumi.ui.NetworkAdbScreen
 import com.ybblab.jiumi.ui.SetupScreen
 import androidx.lifecycle.Lifecycle
@@ -240,6 +241,7 @@ class MainActivity : AppCompatActivity() {
                             onOpenNetwork = { push("network-adb") },
                             onOpenMonitoringExclusions = { push("monitoring-exclusions") },
                             onOpenNetworkManagement = { push("network-management") },
+                            onOpenPermissionOverview = { push("permission-overview") },
                             onOpenAppSort = { push("app-sort") },
                             onHideFromRecentsChange = { hide ->
                                 preferences.setHideFromRecents(hide)
@@ -263,6 +265,8 @@ class MainActivity : AppCompatActivity() {
                     top == "monitoring-exclusions" -> MonitoringExclusionsScreen(controller, labels, onBack = pop)
                     top == "network-management" -> NetworkManagementScreen(controller, labels,
                         onOpenApp = { openAccess(it, AccessKind.NETWORK) }, onBack = pop)
+                    top == "permission-overview" -> PermissionOverviewScreen(controller, labels,
+                        onOpenAccess = { openAccess(it, AccessKind.PERMISSIONS) }, onBack = pop)
                     top == "about" -> AboutScreen(labels, onBack = pop, onOpenLicenses = { push("licenses") })
                     top == "licenses" -> LicensesScreen(onBack = pop, onOpenNotice = { push("notice:$it") })
                     top.startsWith("notice:") -> NoticeScreen(top.removePrefix("notice:").toInt(), onBack = pop)

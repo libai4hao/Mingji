@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import com.ybblab.jiumi.MonitorController
@@ -16,6 +17,7 @@ import com.ybblab.jiumi.R
 import com.ybblab.jiumi.access.AccessMethod
 import com.ybblab.jiumi.access.RootShell
 import com.ybblab.jiumi.access.ShizukuState
+import com.ybblab.jiumi.ui.icons.JiumiIcons
 
 @Composable
 fun accessName(method: AccessMethod): String = stringResource(when (method) {
@@ -79,6 +81,28 @@ fun runShizukuNextAction(controller: MonitorController, state: ShizukuState) {
         R.string.action_open_shizuku -> shizuku.openManager()
         else -> controller.authorizeShizuku()
     }
+}
+
+/** The icon a permission group is shown with, by the group's key in the rules; a lock where none fits. */
+internal fun permissionGroupIcon(group: String?): ImageVector = when (group) {
+    "location" -> JiumiIcons.MapPin
+    "camera" -> JiumiIcons.Camera
+    "contacts" -> JiumiIcons.Person
+    "media" -> JiumiIcons.Image
+    "notifications" -> JiumiIcons.Notifications
+    "phone" -> JiumiIcons.Phone
+    "messages" -> JiumiIcons.MessageCheck
+    "calendar" -> JiumiIcons.Calendar
+    "nearby" -> JiumiIcons.Link
+    "health", "microphone" -> JiumiIcons.Activity
+    else -> JiumiIcons.Lock
+}
+
+/** A permission group's own name, or its key where the strings do not name it. */
+internal fun permissionGroupLabel(context: Context, key: String): String {
+    @Suppress("DiscouragedApi")
+    val id = context.resources.getIdentifier("access_group_$key", "string", context.packageName)
+    return if (id != 0) context.getString(id) else key
 }
 
 const val KEY_WIRELESS_DEBUGGING = "toggle_adb_wireless"

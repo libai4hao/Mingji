@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ybblab.jiumi.MonitorController
 import com.ybblab.jiumi.R
 import com.ybblab.jiumi.data.AppKey
+import com.ybblab.jiumi.data.PermissionGroups
 import com.ybblab.jiumi.ui.icons.JiumiIcons
 import com.ybblab.jiumi.ui.theme.Ink
 import com.ybblab.jiumi.ui.theme.StatusWarning
@@ -139,15 +140,7 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
             else -> R.string.network_management_not_restored
         }
     } else null
-    val groups = remember(context) {
-        val rules = JSONObject(context.assets.open("rules/permission_groups.json").bufferedReader().use { it.readText() })
-        buildMap {
-            for (group in rules.keys()) {
-                val names = rules.getJSONArray(group)
-                repeat(names.length()) { put(names.getString(it), group) }
-            }
-        }
-    }
+    val groups = remember(context) { PermissionGroups.byPermission(PermissionGroups.read(context)) }
     val rows = remember(state, context, groups) {
         val pm = context.packageManager
         val array = state?.optJSONArray("rows") ?: JSONArray()
@@ -164,19 +157,7 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
                 context.resources.getIdentifier("access_group_$it", "string", context.packageName)
             } ?: 0
             val group = if (editable && labelId != 0) context.getString(labelId) else fallback
-            val icon = when (category) {
-                "location" -> JiumiIcons.MapPin
-                "camera" -> JiumiIcons.Camera
-                "contacts" -> JiumiIcons.Person
-                "media" -> JiumiIcons.Image
-                "notifications" -> JiumiIcons.Notifications
-                "phone" -> JiumiIcons.Phone
-                "messages" -> JiumiIcons.MessageCheck
-                "calendar" -> JiumiIcons.Calendar
-                "nearby" -> JiumiIcons.Link
-                "health", "microphone" -> JiumiIcons.Activity
-                else -> JiumiIcons.Lock
-            }
+            val icon = permissionGroupIcon(category)
             PermissionRow(name, label, group, icon, item.takeUnless { it.isNull("allowed") }?.optBoolean("allowed"), editable,
                 item.optBoolean("role"))
         }

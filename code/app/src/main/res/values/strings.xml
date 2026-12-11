@@ -867,6 +867,17 @@
     <string name="access_fixed_denied">Denied · read only</string>
     <string name="access_not_granted">Not granted · read only</string>
     <string name="access_declared_summary">Declared permissions: %1$d · Granted: %2$d</string>
+    <string name="permission_overview_title">Permissions</string>
+    <string name="permission_overview_summary">What each app asks for</string>
+    <string name="permission_overview_intro">A read-only view of what the installed apps declare, by group. Open an app to change its permissions there.</string>
+    <string name="permission_overview_reading">Reading permissions…</string>
+    <string name="permission_overview_needs_monitor">Reading every app needs the monitor running.</string>
+    <string name="permission_overview_timeout">The monitor did not answer in time.</string>
+    <string name="permission_overview_empty">No app declares these permissions.</string>
+    <string name="permission_overview_truncated">Too many apps: some were not read.</string>
+    <string name="permission_overview_group_count">Apps: %1$d</string>
+    <string name="permission_overview_granted">Granted %1$d · Declared %2$d</string>
+    <string name="permission_overview_groups_note">Only permissions that belong to a group are listed here; an app\'s own page shows the rest.</string>
     <string name="access_reading">Reading system state…</string>
     <string name="access_applying">Applying…</string>
     <string name="access_unknown">System state could not be confirmed.</string>
