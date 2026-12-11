@@ -691,7 +691,10 @@ class MonitorController(
         withContext(Dispatchers.IO) {
         val service = (if (start) ensureMonitor() else probe.service.value)
             ?: return@withContext JSONObject().put("lock", "monitor")
-        val packages = shellPackages().filter { it.installed }.map { it.pkg }
+        val packages = shellPackages().filter { it.installed }
+            // Apps a person installed come first, so a group opens on them rather than on the phone's
+            // own services; the monitor answers in this order and the page keeps it within equal counts.
+            .sortedWith(compareBy({ it.system }, { it.pkg })).map { it.pkg }
         if (packages.isEmpty() || wanted.isEmpty()) return@withContext JSONObject().put("apps", org.json.JSONArray())
         withTimeoutOrNull(PERMISSION_OVERVIEW_TIMEOUT_MS) {
             runCatching {

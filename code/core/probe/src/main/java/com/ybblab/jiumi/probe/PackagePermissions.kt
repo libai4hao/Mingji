@@ -3,6 +3,7 @@
 
 package com.ybblab.jiumi.probe
 
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import org.json.JSONArray
@@ -21,7 +22,7 @@ internal object PackagePermissions {
 
     private val name = Regex("""[A-Za-z0-9_.]+""")
 
-    /** JSON {"apps":[{"pkg","uid","declared":[…],"granted":[…]}],"truncated":bool}. */
+    /** JSON {"apps":[{"pkg","uid","system","declared":[…],"granted":[…]}],"truncated":bool}. */
     fun read(pm: PackageManager, packages: List<String>, wanted: List<String>): JSONObject {
         val asked = wanted.map(String::trim).filter(name::matches).distinct().toSet()
         val named = packages.map(String::trim).filter(name::matches).distinct()
@@ -30,7 +31,11 @@ internal object PackagePermissions {
             val info = runCatching { pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS) }.getOrNull() ?: continue
             val (declared, granted) = split(info.requestedPermissions, info.requestedPermissionsFlags, asked)
             if (declared.isEmpty()) continue
-            apps.put(JSONObject().put("pkg", pkg).put("uid", info.applicationInfo?.uid ?: -1)
+            val app = info.applicationInfo
+            apps.put(JSONObject().put("pkg", pkg).put("uid", app?.uid ?: -1)
+                // Shipping with the phone's system image, which separates its own services from the apps
+                // a person installed; the app lets the second kind be shown alone.
+                .put("system", app != null && app.flags and ApplicationInfo.FLAG_SYSTEM != 0)
                 .put("declared", JSONArray(declared)).put("granted", JSONArray(granted)))
         }
         return JSONObject().put("apps", apps).put("truncated", named.size > MAX_PACKAGES)

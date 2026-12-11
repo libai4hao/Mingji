@@ -865,6 +865,8 @@
     <string name="permission_overview_needs_monitor">读取全机权限需要监测在运行。</string>
     <string name="permission_overview_timeout">监测没有在限定时间内返回。</string>
     <string name="permission_overview_empty">没有应用声明这些权限。</string>
+    <string name="permission_overview_all">全部</string>
+    <string name="permission_overview_installed">自己安装的</string>
     <string name="permission_overview_truncated">应用太多，只读取了一部分。</string>
     <string name="permission_overview_group_count">%1$d 个应用</string>
     <string name="permission_overview_granted">已授予 %1$d / %2$d 项</string>

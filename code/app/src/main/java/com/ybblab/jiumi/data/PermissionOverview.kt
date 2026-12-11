@@ -7,7 +7,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** What one app answered: the asked permissions it declares, and which of those the system holds as granted. */
-data class AppPermissions(val key: AppKey, val declared: Set<String>, val granted: Set<String>)
+data class AppPermissions(
+    val key: AppKey, val declared: Set<String>, val granted: Set<String>,
+    /** Shipped with the phone's system image, so its own services can be left out of a view. */
+    val system: Boolean = false
+)
 
 /**
  * The permissions the apps on the phone declare, read in one call, shown by group. Only the permissions
@@ -21,16 +25,19 @@ object PermissionOverview {
             val app = apps.optJSONObject(index) ?: return@mapNotNull null
             val pkg = app.optString("pkg").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val uid = app.optInt("uid", -1).takeIf { it >= 0 } ?: return@mapNotNull null
-            AppPermissions(AppKey(uid, pkg), names(app.optJSONArray("declared")), names(app.optJSONArray("granted")))
+            AppPermissions(AppKey(uid, pkg), names(app.optJSONArray("declared")), names(app.optJSONArray("granted")),
+                app.optBoolean("system"))
         }
     }
 
-    /** [apps] that declare at least one permission of [group], most grants first, then by package name. */
+    /**
+     * [apps] that declare at least one permission of [group], most grants first. Equal counts keep the
+     * order they came in, which is the monitor's: apps the person installed before the phone's own.
+     */
     fun section(apps: List<AppPermissions>, group: PermissionGroups.Group): List<AppPermissions> {
         val permissions = group.permissions.toSet()
         return apps.filter { app -> app.declared.any(permissions::contains) }
-            .sortedWith(compareByDescending<AppPermissions> { app -> app.granted.count(permissions::contains) }
-                .thenBy { it.key.pkg.orEmpty() })
+            .sortedByDescending { app -> app.granted.count(permissions::contains) }
     }
 
     /** How many of [group]'s permissions [app] declares, and how many of those are granted. */

@@ -4,7 +4,10 @@
 package com.ybblab.jiumi.ui
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -15,6 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +56,10 @@ internal fun PermissionOverviewScreen(
         pending = false
     }
     val apps = remember(answer) { PermissionOverview.parse(answer) }
+    var onlyInstalled by rememberSaveable { mutableStateOf(false) }
+    // The phone's own services declare most of these permissions; leaving them out shows the apps a
+    // person chose to install.
+    val shown = remember(apps, onlyInstalled) { if (onlyInstalled) apps.filter { !it.system } else apps }
     val names by produceState(emptyMap<AppKey, String>(), apps, labels) {
         value = withContext(Dispatchers.IO) { apps.associate { it.key to labels.label(it.key) } }
     }
@@ -75,11 +83,21 @@ internal fun PermissionOverviewScreen(
                     EmptyCard(stringResource(R.string.permission_overview_empty))
                 }
                 else -> {
+                    item(key = "filter") {
+                        Segmented(
+                            listOf(stringResource(R.string.permission_overview_all),
+                                stringResource(R.string.permission_overview_installed)),
+                            selected = if (onlyInstalled) 1 else 0,
+                            onSelect = { onlyInstalled = it == 1 },
+                            modifier = Modifier.fillMaxWidth(1f)
+                        )
+                        Spacer(Modifier.height(12.dp))
+                    }
                     if (answer?.optBoolean("truncated") == true) item(key = "truncated") {
                         GroupFooter(stringResource(R.string.permission_overview_truncated), warning = true)
                     }
                     groups.forEach { group ->
-                        val rows = PermissionOverview.section(apps, group)
+                        val rows = PermissionOverview.section(shown, group)
                         if (rows.isEmpty()) return@forEach
                         item(key = "group:${group.key}") {
                             GroupTitle(permissionGroupLabel(context, group.key), Modifier.padding(top = 16.dp),

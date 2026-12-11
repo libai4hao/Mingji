@@ -874,6 +874,8 @@
     <string name="permission_overview_needs_monitor">Reading every app needs the monitor running.</string>
     <string name="permission_overview_timeout">The monitor did not answer in time.</string>
     <string name="permission_overview_empty">No app declares these permissions.</string>
+    <string name="permission_overview_all">All apps</string>
+    <string name="permission_overview_installed">Installed by you</string>
     <string name="permission_overview_truncated">Too many apps: some were not read.</string>
     <string name="permission_overview_group_count">Apps: %1$d</string>
     <string name="permission_overview_granted">Granted %1$d · Declared %2$d</string>
