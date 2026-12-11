@@ -6,6 +6,8 @@ package com.ybblab.jiumi
 import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import com.ybblab.jiumi.data.AppList
+import com.ybblab.jiumi.data.AppSort
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,6 +61,17 @@ class AppPreferences(context: Context) {
     fun setHideFromRecents(hide: Boolean) {
         prefs.edit().putBoolean(KEY_HIDE_FROM_RECENTS, hide).apply()
         _hideFromRecents.value = hide
+    }
+
+    private val _appSorts = MutableStateFlow(AppList.entries.associateWith { list ->
+        val stored = prefs.getString("app_sort_${list.name}", null)
+        AppSort.entries.firstOrNull { it.name == stored } ?: AppSort.NAME
+    })
+    internal val appSorts = _appSorts.asStateFlow()
+
+    internal fun setAppSort(list: AppList, sort: AppSort) {
+        prefs.edit().putString("app_sort_${list.name}", sort.name).apply()
+        _appSorts.value = _appSorts.value + (list to sort)
     }
 
     private val _setupDone = MutableStateFlow(prefs.getBoolean(KEY_SETUP_DONE, false))

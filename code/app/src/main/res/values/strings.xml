@@ -59,7 +59,7 @@
     <string name="settings_adb_options">Backup connection</string>
     <string name="settings_records">Logs</string>
     <string name="settings_records_summary">Monitoring history, export and buffer limit</string>
-    <string name="settings_management_summary">Network access, disabling and uninstalling apps</string>
+    <string name="settings_management_summary">Sorting, network access, disabling and uninstalling apps</string>
     <string name="settings_about_summary">Version, updates and open-source licenses</string>
     <string name="section_appearance">Appearance</string>
     <string name="settings_language">Language</string>
@@ -471,7 +471,7 @@
     <string name="settings_advanced_summary">Task visibility and expert mode</string>
     <string name="settings_hide_from_recents">Hide task card</string>
     <string name="settings_hide_from_recents_desc">When enabled, Jiumi is hidden from recent apps.</string>
-    <string name="settings_manage_identity">Runs as</string>
+    <string name="settings_manage_identity">App execution identity</string>
     <string name="manage_identity_root">Root</string>
     <string name="manage_identity_shell">Shell</string>
     <string name="settings_manage_root_desc">Disabling and enabling apps, and uninstalling and restoring preinstalled apps, run as root. This can change apps that Android restricts for the shell. The shell uninstalls and restores apps you installed.</string>
@@ -524,6 +524,15 @@
     <string name="manage_process_unknown">Could not confirm the process state when the action finished.</string>
     <string name="settings_allow_remove">Allow uninstalling preinstalled apps</string>
     <string name="apps_filter_disabled">Disabled</string>
+    <string name="apps_sort_title">App sorting</string>
+    <string name="apps_sort_name">By name</string>
+    <string name="apps_sort_newest">newest first</string>
+    <string name="apps_sort_oldest">oldest first</string>
+    <string name="apps_installed_at">Install time</string>
+    <string name="apps_disabled_at">Disable time</string>
+    <string name="apps_deleted_at">Uninstall time</string>
+    <string name="apps_sort_time_option">%1$s (%2$s)</string>
+    <string name="apps_sort_desc">Sorting applies within each group. Disable and uninstall times come from actions Jiumi verified. Apps with unknown times appear last in their group.</string>
     <plurals name="apps_package_total">
         <item quantity="one">%1$s package</item>
         <item quantity="other">%1$s packages</item>

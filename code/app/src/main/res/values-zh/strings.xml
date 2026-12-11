@@ -59,7 +59,7 @@
     <string name="settings_adb_options">备用连接</string>
     <string name="settings_records">日志</string>
     <string name="settings_records_summary">监测记录、导出与缓冲上限</string>
-    <string name="settings_management_summary">管理应用联网、停用与卸载</string>
+    <string name="settings_management_summary">应用排序、联网、停用与卸载</string>
     <string name="settings_about_summary">版本、更新与开源许可</string>
     <string name="section_appearance">外观</string>
     <string name="settings_language">语言</string>
@@ -464,7 +464,7 @@
     <string name="settings_advanced_summary">隐藏任务卡片与专家模式</string>
     <string name="settings_hide_from_recents">隐藏任务卡片</string>
     <string name="settings_hide_from_recents_desc">开启后，揪咪会从系统最近任务中隐藏。</string>
-    <string name="settings_manage_identity">执行身份</string>
+    <string name="settings_manage_identity">应用的执行身份</string>
     <string name="manage_identity_root">Root</string>
     <string name="manage_identity_shell">shell</string>
     <string name="settings_manage_root_desc">停用、启用、卸载预装应用及恢复预装应用以 Root 身份执行，可更改系统限制 shell 操作的应用。自行安装的应用由 shell 卸载和恢复。</string>
@@ -517,6 +517,15 @@
     <string name="manage_process_unknown">无法确认操作完成时的进程状态。</string>
     <string name="settings_allow_remove">允许卸载预装应用</string>
     <string name="apps_filter_disabled">已停用</string>
+    <string name="apps_sort_title">应用排序</string>
+    <string name="apps_sort_name">按名称</string>
+    <string name="apps_sort_newest">从近到远</string>
+    <string name="apps_sort_oldest">从远到近</string>
+    <string name="apps_installed_at">安装时间</string>
+    <string name="apps_disabled_at">停用时间</string>
+    <string name="apps_deleted_at">卸载时间</string>
+    <string name="apps_sort_time_option">按%1$s（%2$s）</string>
+    <string name="apps_sort_desc">排序在各分类内生效。停用和卸载时间来自揪咪确认成功的操作记录，时间未知的应用排在各组末尾。</string>
     <plurals name="apps_package_total">
         <item quantity="other">%1$s 个包</item>
     </plurals>

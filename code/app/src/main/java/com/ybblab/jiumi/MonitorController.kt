@@ -51,6 +51,7 @@ import com.ybblab.jiumi.data.AttentionRules
 import com.ybblab.jiumi.data.AttentionAlerts
 import com.ybblab.jiumi.data.NoticeSummary
 import com.ybblab.jiumi.data.Freezes
+import com.ybblab.jiumi.data.recordedAppChangeTime
 import com.ybblab.jiumi.probe.PackageChangeFailure
 import com.ybblab.jiumi.probe.ProbeClient
 import com.ybblab.jiumi.dns.DomainVpnService
@@ -296,7 +297,9 @@ class MonitorController(
                          val component: Boolean = false,
                          /** Frozen from here, then found turned on again (see [Managed.lapsedAt]). */
                          val lapsed: Boolean = false,
-                         val module: Boolean = false)
+                         val module: Boolean = false,
+                         val installedAt: Long? = null,
+                         val stateChangedAt: Long? = null)
 
     suspend fun managed(pkg: String): Managed? = withContext(Dispatchers.IO) { managedNow(pkg) }
 
@@ -325,17 +328,20 @@ class MonitorController(
         val saved = backups.list().associateBy { it.pkg }
         val catalog = if (fresh) shellCatalog() else keptShellCatalog()
         if (fresh) scope.launch(Dispatchers.IO) { checkFreezes() }
-        val lapsed = Freezes.lapsedSince(store.userActions(0, Long.MAX_VALUE)).keys
-        val present = packageFacts.all(catalog.packages).mapNotNull { listedApp(it, lapsed) }
+        val changes = Freezes.standings(store.userActions(0, Long.MAX_VALUE))
+        val present = packageFacts.all(catalog.packages).mapNotNull { listedApp(it, changes[it.pkg]) }
         val known = present.map { it.pkg }.toSet()
-        val list = present +
-            saved.values.filter { it.pkg !in known }.map { ListedApp(it.pkg, it.uid, AppState.DELETED, it) } +
+        val deleted = saved.values.filter { it.pkg !in known }.map {
+            ListedApp(it.pkg, it.uid, AppState.DELETED, it,
+                stateChangedAt = recordedAppChangeTime(AppState.DELETED, it.uid, it.t, changes[it.pkg]?.second))
+        }
+        val list = present + deleted +
             catalog.modules.orEmpty().map { ListedApp(it.pkg, -1, null, module = true) }
         listedCache = revision to list
         list
     }
 
-    private fun listedApp(f: PackageFacts, lapsed: Set<String> = emptySet()): ListedApp? {
+    private fun listedApp(f: PackageFacts, change: Pair<Freezes.Standing, JiumiStore.UserAction>? = null): ListedApp? {
         val state = when {
             !f.installed -> if (f.preinstalled) AppState.DELETED else return null
             f.suspendedByShell -> AppState.SUSPENDED
@@ -344,7 +350,9 @@ class MonitorController(
         }
         val component = f.hasCode != true || Management.isCore(f, manageRules) || (f.preinstalled && !f.launchable)
         return ListedApp(f.pkg, f.uid, state, source = Management.source(f), component = component,
-            lapsed = state == AppState.ACTIVE && f.pkg in lapsed)
+            lapsed = state == AppState.ACTIVE && change?.first == Freezes.Standing.LAPSED,
+            installedAt = f.installedAt.takeIf { f.installed },
+            stateChangedAt = recordedAppChangeTime(state, f.uid, f.installedAt, change?.second))
     }
 
     suspend fun appsForMonitoring(fresh: Boolean = false): List<ListedApp> = withContext(Dispatchers.IO) {

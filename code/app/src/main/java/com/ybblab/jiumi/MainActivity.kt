@@ -44,6 +44,7 @@ import com.ybblab.jiumi.ui.SettingsSectionScreen
 import com.ybblab.jiumi.ui.SpoolScreen
 import com.ybblab.jiumi.ui.ThemeScreen
 import com.ybblab.jiumi.ui.AppsScreen
+import com.ybblab.jiumi.ui.AppSortScreen
 import com.ybblab.jiumi.ui.SystemModuleScreen
 import com.ybblab.jiumi.ui.AboutScreen
 import com.ybblab.jiumi.ui.LicensesScreen
@@ -186,7 +187,7 @@ class MainActivity : AppCompatActivity() {
                                 onOpenPairing = { push("pairing") },
                                 onOpenNetwork = { push("network-adb") }
                             )
-                            Tab.APPS -> AppsScreen(controller, labels, onOpenApp = openApp,
+                            Tab.APPS -> AppsScreen(controller, preferences, labels, onOpenApp = openApp,
                                 onOpenModule = { push("apex:$it") })
                             Tab.SETTINGS -> SettingsScreen(
                                 preferences,
@@ -235,6 +236,7 @@ class MainActivity : AppCompatActivity() {
                             onOpenNetwork = { push("network-adb") },
                             onOpenMonitoringExclusions = { push("monitoring-exclusions") },
                             onOpenNetworkManagement = { push("network-management") },
+                            onOpenAppSort = { push("app-sort") },
                             onHideFromRecentsChange = { hide ->
                                 preferences.setHideFromRecents(hide)
                                 applyRecentsVisibility()
@@ -253,6 +255,7 @@ class MainActivity : AppCompatActivity() {
                     top == "pairing-code" -> PairingCodeScreen(controller, onBack = pop,
                         onOpenWirelessDebugging = ::openPairingSettingsForInAppCode)
                     top == "spool" -> SpoolScreen(controller, onBack = pop)
+                    top == "app-sort" -> AppSortScreen(preferences, onBack = pop)
                     top == "monitoring-exclusions" -> MonitoringExclusionsScreen(controller, labels, onBack = pop)
                     top == "network-management" -> NetworkManagementScreen(controller, labels,
                         onOpenApp = { openAccess(it, AccessKind.NETWORK) }, onBack = pop)
@@ -265,6 +268,7 @@ class MainActivity : AppCompatActivity() {
                     })
                     top == "theme" -> ThemeScreen(preferences, onBack = pop)
                     top == "language" -> LanguageScreen(preferences, onBack = pop)
+                    top == "app-sort" -> AppSortScreen(preferences, onBack = pop)
                 } }
             }
         }

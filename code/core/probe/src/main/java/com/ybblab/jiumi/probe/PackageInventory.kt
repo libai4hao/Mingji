@@ -37,6 +37,7 @@ internal object PackageInventory {
             if (!present && pkg !in listed && preinstalled != true) continue
             val uid = listOf(all[pkg], installed?.get(pkg), system?.get(pkg)).firstOrNull { it != null && it >= 0 }
                 ?: entry?.appId?.let { user * PER_USER_RANGE + it }
+            val installedAt = dump?.firstInstall?.get(pkg)
             json.put(JSONObject()
                 .put("pkg", pkg)
                 .put("uid", uid)
@@ -50,10 +51,9 @@ internal object PackageInventory {
                 .put("codePath", entry?.codePath)
                 .put("installer", installers[pkg])
                 .put("launcher", launcher?.contains(pkg))
+                .put("installedAt", installedAt?.takeIf { it > 0 })
                 .apply {
-                    if (firstBoot != null) dump?.firstInstall?.get(pkg)?.let {
-                        put("factory", it - firstBoot in 0..FACTORY_WINDOW_MS)
-                    }
+                    if (firstBoot != null && installedAt != null) put("factory", installedAt - firstBoot in 0..FACTORY_WINDOW_MS)
                 })
         }
         return json

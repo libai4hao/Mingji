@@ -57,7 +57,8 @@ data class PackageFacts(
      */
     val factoryPreload: Boolean = false,
     /** A shell suspension can still be lifted after upgrading from an older monitor. */
-    val suspendedByShell: Boolean = false
+    val suspendedByShell: Boolean = false,
+    val installedAt: Long? = null
 )
 
 /**
@@ -212,7 +213,8 @@ data class ShellPackage(val pkg: String, val uid: Int, val system: Boolean, val 
                         val hasCode: Boolean? = null,
                         val persistent: Boolean = false,
                         val sharedUser: String? = null,
-                        val codePath: String? = null) {
+                        val codePath: String? = null,
+                        val installedAt: Long? = null) {
     companion object {
         fun parse(array: org.json.JSONArray): List<ShellPackage> =
             (0 until array.length()).mapNotNull { i ->
@@ -223,7 +225,7 @@ data class ShellPackage(val pkg: String, val uid: Int, val system: Boolean, val 
                     o.getBoolean("installed"), o.stringOrNull("installer"),
                     if (o.has("launcher")) o.optBoolean("launcher") else null, o.optBoolean("factory"), o.optBoolean("suspended"),
                     if (o.has("hasCode")) o.optBoolean("hasCode") else null, o.optBoolean("persistent"),
-                    o.stringOrNull("sharedUser"), o.stringOrNull("codePath"))
+                    o.stringOrNull("sharedUser"), o.stringOrNull("codePath"), o.optLong("installedAt").takeIf { it > 0 })
             }
     }
 }
@@ -306,7 +308,7 @@ class PackageFactsSource(private val context: Context) {
         installed = s.installed, disabled = Management.isDisabled(s.enabledSetting),
         hasCode = s.hasCode, launchable = s.launcher ?: !s.system,
         roles = roles[s.pkg].orEmpty(), installer = s.installer, factoryPreload = s.factory && !s.system,
-        suspendedByShell = s.suspended
+        suspendedByShell = s.suspended, installedAt = s.installedAt
     )
 
     private fun facts(pkg: String, roles: Map<String, Set<String>>): PackageFacts? {
@@ -334,7 +336,8 @@ class PackageFactsSource(private val context: Context) {
             launchable = launchable,
             roles = roles[pkg].orEmpty(),
             installer = runCatching { pm.getInstallSourceInfo(pkg).installingPackageName }.getOrNull(),
-            factoryPreload = !system && firstBoot != null && Management.isFactoryTime(info.firstInstallTime, firstBoot)
+            factoryPreload = !system && firstBoot != null && Management.isFactoryTime(info.firstInstallTime, firstBoot),
+            installedAt = info.firstInstallTime.takeIf { it > 0 }
         )
     }
 

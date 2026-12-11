@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ybblab.jiumi.AppLanguage
 import com.ybblab.jiumi.AppPreferences
+import com.ybblab.jiumi.data.AppList
+import com.ybblab.jiumi.data.AppSort
 import com.ybblab.jiumi.MonitorController
 import com.ybblab.jiumi.MonitorController.Busy
 import com.ybblab.jiumi.R
@@ -149,6 +151,7 @@ internal fun SettingsSectionScreen(
     onOpenNetwork: () -> Unit,
     onOpenMonitoringExclusions: () -> Unit,
     onOpenNetworkManagement: () -> Unit,
+    onOpenAppSort: () -> Unit,
     onHideFromRecentsChange: (Boolean) -> Unit,
     onOpenMonitor: () -> Unit
 ) {
@@ -163,6 +166,15 @@ internal fun SettingsSectionScreen(
                 SettingsSection.CONNECTION -> {
                     val pairingFlow = state.pairingState in setOf(PairingState.DISCOVERING, PairingState.AWAITING_CODE, PairingState.PAIRING)
                     val paired = state.trust == PairingTrustState.PAIRED
+                    item {
+                        Card {
+                            ListRow(stringResource(R.string.settings_manage_identity), leading = { IconTile(JiumiIcons.Shield) }) {
+                                TrailingValue(stringResource(if (state.manageAsRoot) R.string.manage_identity_root else R.string.manage_identity_shell))
+                            }
+                        }
+                        GroupFooter(stringResource(if (state.manageAsRoot) R.string.settings_manage_root_desc else R.string.settings_manage_shell_desc))
+                        Spacer(Modifier.height(16.dp))
+                    }
                     item {
                         // The requirements of the selected way follow beneath.
                         Segmented(
@@ -350,6 +362,9 @@ internal fun SettingsSectionScreen(
                         // Turning it on is a deliberate step: it asks, with what it means, before it takes effect.
                         var askAllowRemove by remember { mutableStateOf(false) }
                         Card {
+                            ListRow(stringResource(R.string.apps_sort_title), leading = { IconTile(JiumiIcons.Checklist) },
+                                onClick = onOpenAppSort) { Chevron() }
+                            InsetDivider()
                             ListRow(stringResource(R.string.settings_manage_identity), leading = { IconTile(JiumiIcons.Shield) }) {
                                 TrailingValue(stringResource(if (state.manageAsRoot) R.string.manage_identity_root else R.string.manage_identity_shell))
                             }
@@ -380,7 +395,6 @@ internal fun SettingsSectionScreen(
                                 }
                             }
                         }
-                        GroupFooter(stringResource(if (state.manageAsRoot) R.string.settings_manage_root_desc else R.string.settings_manage_shell_desc))
                         if (askAllowRemove) {
                             androidx.compose.material3.AlertDialog(
                                 onDismissRequest = { askAllowRemove = false },
@@ -463,6 +477,36 @@ fun LanguageScreen(preferences: AppPreferences, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun AppSortScreen(preferences: AppPreferences, onBack: () -> Unit) {
+    val sorts by preferences.appSorts.collectAsStateWithLifecycle()
+    SubScreen(stringResource(R.string.apps_sort_title), onBack) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            AppList.entries.forEach { list ->
+                item(key = list.name) {
+                    GroupTitle(stringResource(list.label))
+                    Card {
+                        Column(Modifier.selectableGroup()) {
+                            AppSort.entries.forEachIndexed { index, sort ->
+                                if (index > 0) InsetDivider(start = 16.dp)
+                                val label = stringResource(sort.label)
+                                val title = if (sort == AppSort.NAME) label
+                                else stringResource(R.string.apps_sort_time_option, stringResource(list.timeLabel), label)
+                                SelectionRow(title, selected = sorts.getValue(list) == sort) { preferences.setAppSort(list, sort) }
+                            }
+                        }
+                    }
+                }
+            }
+            item { GroupFooter(stringResource(R.string.apps_sort_desc)) }
         }
     }
 }

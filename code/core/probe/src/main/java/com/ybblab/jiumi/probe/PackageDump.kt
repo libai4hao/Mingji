@@ -113,6 +113,7 @@ internal class PackageDump(
             var packages = false
             var pkg: String? = null
             var targetUser = false
+            var userIndent = Int.MAX_VALUE
             for (line in dump.lineSequence()) {
                 val t = line.trim()
                 if (t.isEmpty()) continue
@@ -126,6 +127,7 @@ internal class PackageDump(
                     pkg = t.substringAfter('[').substringBefore(']')
                     entries.getOrPut(pkg) { Entry() }
                     targetUser = false
+                    userIndent = Int.MAX_VALUE
                     continue
                 }
                 val name = pkg ?: continue
@@ -140,14 +142,19 @@ internal class PackageDump(
                         entry.sharedUser = t.substringAfter(' ', "").substringBefore('/').takeIf(String::isNotBlank)
                     t.startsWith("codePath=") -> entry.codePath = t.substringAfter('=').takeIf(String::isNotBlank)
                     userMatch != null -> {
+                        userIndent = line.indexOfFirst { !it.isWhitespace() }
                         targetUser = userMatch.groupValues[1].toIntOrNull() == user
                         if (!targetUser) continue
                         val setting = enabled.find(t)?.groupValues?.get(1)?.toIntOrNull()
                         val suspension = suspended.find(t)?.groupValues?.get(1)?.toBooleanStrictOrNull()
                         states[name] = UserState(userMatch.groupValues[2] == "true", setting, suspension)
                     }
-                    t.startsWith("firstInstallTime=") && name !in times ->
-                        runCatching { format.parse(t.substringAfter('='))?.time }.getOrNull()?.let { times[name] = it }
+                    t.startsWith("firstInstallTime=") -> {
+                        val belongsToUser = line.indexOfFirst { !it.isWhitespace() } > userIndent
+                        if (belongsToUser && !targetUser) continue
+                        val time = runCatching { format.parse(t.substringAfter('='))?.time }.getOrNull() ?: continue
+                        if (belongsToUser) times[name] = time else times.putIfAbsent(name, time)
+                    }
                     targetUser && t.startsWith("suspendingPackage=") -> {
                         // Android prints either the package name or a user-qualified name like <0>com.android.shell.
                         val suspender = t.substringAfter('=').substringBefore(' ').substringAfter('>')
