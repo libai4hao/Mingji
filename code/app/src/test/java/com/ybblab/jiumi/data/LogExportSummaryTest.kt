@@ -59,6 +59,14 @@ class LogExportSummaryTest {
     }
 
     @Test
+    fun anExportFromTheBeginningSaysHowFarItReachesInsteadOfANullStart() {
+        val text = md()
+
+        assertTrue(!text.contains("null"))
+        assertTrue(text.contains("- Window: every record kept, up to "))
+    }
+
+    @Test
     fun aNameWithAPipeIsEscapedSoTheTableKeepsItsColumns() {
         val text = LogExport.summary(report(summary()), 0, 60_000, { "微信|Beta" }, only = key)
 

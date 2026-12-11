@@ -145,7 +145,8 @@ class LogExport(
                     about: List<Pair<String, String>> = emptyList()): String = buildString {
             appendLine("# Jiumi record summary")
             appendLine()
-            appendLine("- Window: ${Csv.time(from)} – ${Csv.time(to)}")
+            appendLine("- Window: " + if (from <= 0) "every record kept, up to ${Csv.time(to)}"
+                else "${Csv.time(from)} – ${Csv.time(to)}")
             if (only != null) {
                 appendLine("- App: ${label(only)} (${only.pkg ?: "uid ${only.uid}"}, uid ${only.uid}); raw/ holds every row of this UID")
             }
