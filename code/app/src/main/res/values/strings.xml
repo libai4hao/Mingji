@@ -893,7 +893,7 @@
     <string name="owned_changes_battery">Battery exemption removed</string>
     <string name="owned_changes_restore">Restore</string>
     <string name="owned_changes_failed">That one could not be put back; it is still listed.</string>
-    <string name="owned_changes_note">Network rules are listed and restored under Network management.</string>
+    <string name="owned_changes_note">Network rules are listed and restored under App network list.</string>
     <string name="permission_overview_title">Permissions</string>
     <string name="permission_overview_summary">What each app asks for</string>
     <string name="permission_overview_intro">A read-only view of what the installed apps declare, by group. Open an app to change its permissions there.</string>

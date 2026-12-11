@@ -860,7 +860,7 @@
     <string name="access_declared_summary">声明 %1$d 项，已授予 %2$d 项</string>
     <string name="special_access_title">特殊权限</string>
     <string name="special_access_summary">谁拿到了这些特殊权限</string>
-    <string name="special_access_intro">只读：按项列出这台手机上被显式设置过的特殊权限，允许的在前，被拒绝或忽略的只计数。停在系统默认值的应用不在这里。</string>
+    <string name="special_access_intro">只读：按项列出这台手机上被显式设置过的特殊权限，允许的逐个列出，被拒绝或忽略的只计数。停在系统默认值的应用不在这里。</string>
     <string name="special_access_reading">正在向系统读取…</string>
     <string name="special_access_needs_monitor">读取这些项需要监测在运行。</string>
     <string name="special_access_timeout">监测没有在限定时间内返回。</string>
@@ -884,7 +884,7 @@
     <string name="owned_changes_battery">已取消省电豁免</string>
     <string name="owned_changes_restore">恢复</string>
     <string name="owned_changes_failed">这一项没能改回来，还留在列表里。</string>
-    <string name="owned_changes_note">联网规则的改动画在「联网管理」里查看和恢复。</string>
+    <string name="owned_changes_note">联网规则的变更在「应用联网管理清单」里查看和恢复。</string>
     <string name="permission_overview_title">权限概览</string>
     <string name="permission_overview_summary">每个应用要了什么</string>
     <string name="permission_overview_intro">只读：按权限组列出各应用声明的权限。点开某个应用，可以在它自己的页面里改动。</string>
