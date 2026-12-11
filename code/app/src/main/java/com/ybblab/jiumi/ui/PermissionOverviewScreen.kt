@@ -47,7 +47,8 @@ internal fun PermissionOverviewScreen(
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(monitor.running, attempt) {
         pending = true
-        answer = controller.permissionOverview(wanted)
+        // Asking again may start a monitor that is not running; the first read does not.
+        answer = controller.permissionOverview(wanted, start = attempt > 0)
         pending = false
     }
     val apps = remember(answer) { PermissionOverview.parse(answer) }

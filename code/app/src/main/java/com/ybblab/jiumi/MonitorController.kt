@@ -684,10 +684,13 @@ class MonitorController(
     /**
      * The permissions among [wanted] that the installed apps declare, and whether each is granted, read
      * by the monitor in one call over every package. A read needs a running monitor; the answer says
-     * "lock" instead: "monitor" when none runs, "timeout" when it did not answer in time.
+     * "lock" instead: "monitor" when none runs, "timeout" when it did not answer in time. Only when
+     * [start] is set — a person asking again — is a monitor that is not running started.
      */
-    suspend fun permissionOverview(wanted: List<String>): org.json.JSONObject = withContext(Dispatchers.IO) {
-        val service = probe.service.value ?: return@withContext JSONObject().put("lock", "monitor")
+    suspend fun permissionOverview(wanted: List<String>, start: Boolean = false): org.json.JSONObject =
+        withContext(Dispatchers.IO) {
+        val service = (if (start) ensureMonitor() else probe.service.value)
+            ?: return@withContext JSONObject().put("lock", "monitor")
         val packages = shellPackages().filter { it.installed }.map { it.pkg }
         if (packages.isEmpty() || wanted.isEmpty()) return@withContext JSONObject().put("apps", org.json.JSONArray())
         withTimeoutOrNull(PERMISSION_OVERVIEW_TIMEOUT_MS) {
