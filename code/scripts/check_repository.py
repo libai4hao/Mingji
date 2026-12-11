@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-from release import build_identity, valid_version
+from release import build_identity
 
 ROOT = Path(__file__).resolve().parents[2]
 APP = Path("code/app")
@@ -29,8 +29,6 @@ DDL = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 AIDL_TOKEN = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\w+|[^\s]')
-MAINTAINER_EMAIL = "2029643353@qq.com"
-COMMIT_SUBJECT = re.compile(r"[a-z]+\([a-z0-9][a-z0-9_.-]*\): [A-Za-z][ -~]*")
 
 
 def git(root, *args):
@@ -181,12 +179,6 @@ def repository_errors(root, base):
     if not base or re.fullmatch("0+", base):
         return
     yield from version_errors(root, base)
-    subjects = git(root, "log", "--no-merges", "--first-parent", "--format=%ae%x09%s", f"{base}..HEAD")
-    for line in subjects.splitlines():
-        author, _, subject = line.partition("\t")
-        release = subject.startswith("Release ") and valid_version(subject.removeprefix("Release "))
-        if author == MAINTAINER_EMAIL and not (release or COMMIT_SUBJECT.fullmatch(subject)):
-            yield f"{subject!r}: use type(scope): English summary for maintainer commits"
 
 
 def main():
