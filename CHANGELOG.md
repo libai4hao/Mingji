@@ -6,8 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
-- Settings › App management gains 「权限概览」, which lists every installed app's declared permissions by group, with how many of each group the system has granted; a switch leaves the phone's own services out and shows only the apps a person installed. It is read-only: the monitor answers for all apps in one call, and opening an app leads to the page that can change its permissions. An app's own page now says 「未授予」 when a declared permission was never granted, and counts what the app declares against what it is granted (probe protocol 31).
+## [0.11.0] - 2026-12-12
+
+- Settings › App management gains 「权限概览」, which lists every installed app's declared permissions by group, with how many of each group the system has granted; a switch leaves the phone's own services out and shows only the apps a person installed. It is read-only: the monitor answers for all apps in one call, and opening an app leads to the page that can change its permissions (probe protocol 31).
 - An app's permission list says outright when a permission it declared was never granted, instead of only "read only", and a line above the list counts how many permissions the app declares and how many the system has granted.
+- A permission the system holds through another one — coarse location once fine location is granted — is marked 「系统按权限组已授予」 on that page, since the switch there changes only what was granted outright.
 
 ## [0.10.0] - 2026-12-12
 

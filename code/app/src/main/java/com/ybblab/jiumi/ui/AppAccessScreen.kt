@@ -47,7 +47,7 @@ import org.json.JSONObject
 
 private data class PermissionRow(
     val name: String, val label: String, val group: String, val icon: ImageVector,
-    val allowed: Boolean?, val editable: Boolean, val role: Boolean
+    val allowed: Boolean?, val editable: Boolean, val role: Boolean, val implied: Boolean = false
 )
 
 /** An app op from rules/app_ops.json; [permission] is what the app must request for it to be listed. */
@@ -159,7 +159,7 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
             val group = if (editable && labelId != 0) context.getString(labelId) else fallback
             val icon = permissionGroupIcon(category)
             PermissionRow(name, label, group, icon, item.takeUnless { it.isNull("allowed") }?.optBoolean("allowed"), editable,
-                item.optBoolean("role"))
+                item.optBoolean("role"), item.optBoolean("implied"))
         }
     }
     val enabled = rows.filter { it.editable && it.allowed == true }
@@ -257,6 +257,9 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
                                 subtitle = when {
                                     failedRow -> stringResource(if (allowed == true) R.string.access_deny_failed else R.string.access_allow_failed)
                                     row.role -> stringResource(R.string.access_granted_by_role)
+                                    // The system holds it through another permission, so the switch below
+                                    // shows only what this page can grant or revoke outright.
+                                    row.implied -> stringResource(R.string.access_granted_by_group)
                                     else -> null
                                 },
                                 subtitleColor = if (failedRow) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,

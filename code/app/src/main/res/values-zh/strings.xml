@@ -889,6 +889,7 @@
     <string name="risk_protected">手机正常运行依赖它：权限、安装应用、存储、网页或联网可能失效。如果连系统设置都无法恢复它，只能用电脑通过 adb 撤销。</string>
     <string name="risk_role">这是手机当前的默认应用（例如桌面、短信或电话）。改动后系统会换用其他应用，或在你重新选择前相关功能无法使用。</string>
     <string name="access_granted_by_role">由系统角色授予</string>
+    <string name="access_granted_by_group">系统按权限组已授予</string>
     <string name="access_warn_shared">专家模式：此应用与其他应用共用 UID，改动会同时作用于 %1$s。</string>
     <string name="access_warn_users">专家模式：这条防火墙规则可能同时作用于本机的其他用户或工作资料。</string>
     <string name="access_warn_external">专家模式：这条联网规则由揪咪以外的工具设置，改动会覆盖它。</string>

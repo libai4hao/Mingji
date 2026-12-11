@@ -898,6 +898,7 @@
     <string name="risk_protected">The phone needs this app to work properly: permissions, installing apps, storage, web pages or the network may stop working. If the Settings app can no longer reach it, only a computer with adb can undo this.</string>
     <string name="risk_role">This is the phone’s default app for a role such as home screen, messages or calls. After the change Android picks another app for it or the feature stops working until you pick one.</string>
     <string name="access_granted_by_role">Granted by a system role</string>
+    <string name="access_granted_by_group">Granted through its group</string>
     <string name="access_warn_shared">Expert mode: this app shares its UID, so the change also applies to %1$s.</string>
     <string name="access_warn_users">Expert mode: this firewall rule may also apply in other users or work profiles on this phone.</string>
     <string name="access_warn_external">Expert mode: this network rule was set outside Jiumi; changing it overrides that tool.</string>

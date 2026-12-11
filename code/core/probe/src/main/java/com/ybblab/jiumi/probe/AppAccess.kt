@@ -5,6 +5,7 @@ package com.ybblab.jiumi.probe
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
 import android.util.AtomicFile
@@ -42,7 +43,11 @@ internal class AppAccess(context: Context, directory: File, private val self: St
             else -> null
         }
     }
-    private data class Grant(val name: String, val allowed: Boolean?, val editable: Boolean, val role: Boolean = false)
+    private data class Grant(
+        val name: String, val allowed: Boolean?, val editable: Boolean, val role: Boolean = false,
+        /** The runtime listing leaves it out, but the system grants it through another permission it holds. */
+        val implied: Boolean = false
+    )
     private data class Firewall(val enabled: Boolean, val denied: Boolean, val boot: String)
 
     @Synchronized
@@ -126,6 +131,10 @@ internal class AppAccess(context: Context, directory: File, private val self: St
     private fun grants(t: Target): List<Grant>? {
         val dump = command("dumpsys", "package", t.pkg) ?: return null
         val permissions = PackageDump.permissions(dump, t.pkg, t.uid % USER_RANGE, t.user) ?: return null
+        // Android grants some permissions through others — holding fine location holds coarse — and its
+        // runtime listing shows only what was granted outright. The package manager answers for the
+        // whole group, which is what the app can actually use; it is marked, not switched.
+        val held = if (t.user == 0) runCatching { pm.getPackageInfo(t.pkg, PackageManager.GET_PERMISSIONS) }.getOrNull() else null
         return permissions.requested.map { name ->
             val state = permissions.runtime[name] ?: permissions.installed[name]
             val flags = state?.flags.orEmpty()
@@ -134,7 +143,8 @@ internal class AppAccess(context: Context, directory: File, private val self: St
             val editable = t.lock == null && name in permissions.runtime &&
                 info?.protection == PermissionInfo.PROTECTION_DANGEROUS &&
                 flags.none { it == "SYSTEM_FIXED" || it == "POLICY_FIXED" || it == "GRANTED_BY_ROLE" && !t.expert }
-            Grant(name, state?.allowed, editable, "GRANTED_BY_ROLE" in flags)
+            Grant(name, state?.allowed, editable, "GRANTED_BY_ROLE" in flags,
+                grantedThroughGroup(held?.requestedPermissions, held?.requestedPermissionsFlags, name, state?.allowed))
         }
     }
 
@@ -181,7 +191,8 @@ internal class AppAccess(context: Context, directory: File, private val self: St
         if (action in setOf("deny", "allow") && changes.isEmpty()) failed.put(name)
         return JSONObject().put("lock", t.lock)
             .put("rows", JSONArray(rows.map {
-                JSONObject().put("name", it.name).put("allowed", it.allowed).put("editable", it.editable).put("role", it.role)
+                JSONObject().put("name", it.name).put("allowed", it.allowed).put("editable", it.editable)
+                    .put("role", it.role).put("implied", it.implied)
             }))
             .put("restore", rows.any { it.editable && it.allowed == false && owned.optBoolean(it.name) })
             .put("changed", changed).put("failed", failed)
@@ -440,6 +451,19 @@ internal class AppAccess(context: Context, directory: File, private val self: St
             }
             if (pkg == null && uid == null && "No operations." !in lines) return null
             return OpState(pkg, uid)
+        }
+
+        /**
+         * Whether [name] is held through the permission group: the runtime listing says it was not
+         * granted outright, while the package manager reports it granted, as it does for coarse
+         * location once fine location is held. False when the listing already says it is granted, or
+         * when the package manager does not report it at all.
+         */
+        fun grantedThroughGroup(declared: Array<String>?, flags: IntArray?, name: String, listedAllowed: Boolean?): Boolean {
+            if (listedAllowed != false || declared == null) return false
+            val index = declared.indexOf(name)
+            if (index < 0) return false
+            return (flags?.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0
         }
 
         /**
