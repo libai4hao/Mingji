@@ -24,6 +24,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - A report no longer counts each app's process starts, a figure no screen displays.
 - The app icon is a new render of the same cat on its lilac ground, drawn so the artwork stays inside the circle launchers mask and crisp at every density.
 - Started through a root manager, the monitor takes the ADB shell's SELinux context as it does over ADB, and the launcher no longer forbids privilege changes, so call tracing can move into perfetto's domain.
+- Starting or stopping a session is shown at once, instead of waiting for the report to be rebuilt behind a running sync.
 
 ## [0.7.2] - 2026-12-11
 

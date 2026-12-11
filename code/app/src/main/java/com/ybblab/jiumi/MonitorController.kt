@@ -1205,6 +1205,7 @@ class MonitorController(
             }
             val now = System.currentTimeMillis()
             store.sessions().filter { it.end == null }.forEach { store.endSession(it.id, now) }
+            showSessionChange(opened = false)
             showIndicator()
             local.update { it.copy(busy = null, problem = Problem.STOP_PARTIAL.takeIf { stopped.getOrThrow() }) }
             refresh()
@@ -1407,8 +1408,8 @@ class MonitorController(
     private fun openSessionIfNone() {
         if (store.sessions().any { it.end == null }) return
         store.startSession(System.currentTimeMillis())
-        local.update { it.copy(range = Range.SESSION, selected = null) }
         // Shown as running at once: the first sync imports the system's history and can take a while.
+        showSessionChange(opened = true)
         scope.launch(Dispatchers.IO) {
             syncLock.withLock { rebuild() }
             refresh()
@@ -1473,6 +1474,33 @@ class MonitorController(
 
     private class Built(val report: Report, val window: Pair<Long, Long>, val spans: List<LongRange>, val activity: Activity)
 
+    private val sessionChangeLock = Any()
+
+    /** Counts sessions opened and ended; a report begun before the latest change is not shown. */
+    @Volatile private var sessionChanges = 0
+
+    /**
+     * Shows a session just opened or ended at once, before its report: that is rebuilt under syncLock,
+     * which a sync or another range's rebuild may hold for seconds, and until then the start or stop
+     * seemed to have done nothing.
+     */
+    private fun showSessionChange(opened: Boolean) {
+        val now = System.currentTimeMillis()
+        val latest = chosenSession(now, selected = null)
+        synchronized(sessionChangeLock) { sessionChanges++ }
+        local.update {
+            when {
+                // The opened session's range, empty until its first report: it is shown as running.
+                opened -> it.copy(range = Range.SESSION, selected = null, session = latest, ledger = null,
+                    window = now to now, spans = emptyList(), live = null, liveApps = 0, activity = null,
+                    shownRange = Range.SESSION)
+                it.selected == null -> it.copy(session = latest)
+                // Another session is on show: only the report of the one just ended changes.
+                else -> it
+            }
+        }
+    }
+
     private fun build(range: Range, session: SessionView?, now: Long): Built {
         val window = window(session, now, range)
         val report = builder.report(window.first, window.second, reuseGroups = true)
@@ -1485,6 +1513,7 @@ class MonitorController(
 
     private fun rebuild() {
         val now = System.currentTimeMillis()
+        val changes = sessionChanges
         val requested = local.value
         val range = requested.range
         val selected = requested.selected
@@ -1499,7 +1528,8 @@ class MonitorController(
             else -> build(Range.SESSION, SessionView(open, coverage(open, now), now, latest = true), now)
         }
         local.update {
-            if (it.range != range || it.selected != selected) it else it.copy(ledger = current.report, session = session, window = window, spans = current.spans,
+            // A session opened or ended meanwhile: the rebuild that follows it shows the report.
+            if (it.range != range || it.selected != selected || changes != sessionChanges) it else it.copy(ledger = current.report, session = session, window = window, spans = current.spans,
                 live = live?.activity, liveApps = live?.report?.apps?.count { a -> a.accesses + a.calls > 0 } ?: 0,
                 activity = current.activity, shownRange = range)
         }
