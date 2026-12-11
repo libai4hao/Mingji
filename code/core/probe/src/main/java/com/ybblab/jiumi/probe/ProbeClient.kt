@@ -46,8 +46,8 @@ class ProbeClient(private val context: Context) {
         )
     }
 
-    fun startCommand(config: String): String =
-        ProbeLaunch.startCommand(context.applicationInfo.sourceDir, context.packageName, config)
+    fun startCommand(config: String, stopWhenDeveloperOff: Boolean = true): String =
+        ProbeLaunch.startCommand(context.applicationInfo.sourceDir, context.packageName, config, stopWhenDeveloperOff)
 
     private fun validate(intent: Intent): IBinder? = try {
         val extras = intent.extras

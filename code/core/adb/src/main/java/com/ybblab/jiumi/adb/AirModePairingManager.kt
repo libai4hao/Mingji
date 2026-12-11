@@ -6,6 +6,7 @@ package com.ybblab.jiumi.adb
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.os.Build
 import android.provider.Settings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +67,8 @@ class AirModePairingManager(
         const val EARLY_CONNECT_SOCKET_TIMEOUT_MS = 2_000
         const val CONNECT_TIMEOUT_MS = 25_000L
         const val CONNECT_GRACE_MS = 10_000L
+        const val CONNECT_GRACE_WHEN_REPORTED_OFF_MS = 3_000L
+        const val CONNECT_GRACE_BEFORE_RESTORE_MS = 5_000L
         const val CONNECT_GRACE_AFTER_ENABLE_MS = 12_000L
         const val KEY_PAIRED = "adb_paired"
         const val KEY_PAIRING_REQUIRED = "adb_pairing_required"
@@ -470,8 +473,16 @@ class AirModePairingManager(
         _wirelessTransportReady.value = wifiTransportAvailable == true && isWirelessDebuggingEnabled() != false
     }
 
-    fun isWirelessDebuggingEnabled(): Boolean? = runCatching {
-        Settings.Global.getInt(context.contentResolver, ADB_WIFI_ENABLED) == 1
+    fun isWirelessDebuggingEnabled(): Boolean? = readDebuggingFlag(ADB_WIFI_ENABLED)
+
+    private fun readDebuggingFlag(name: String): Boolean? = runCatching {
+        val value = Settings.Global.getInt(context.contentResolver, name)
+        when {
+            value == 1 -> true
+            // Android 17+ can redact debugging flags to 0 for third-party apps; treat 0 as unknown.
+            Build.VERSION.SDK_INT >= 37 && value == 0 -> null
+            else -> false
+        }
     }.getOrNull()
 
     private fun restoreWirelessDebugging(): Boolean {
@@ -940,11 +951,7 @@ class AirModePairingManager(
         }
         currentCoroutineContext().ensureActive()
         val wirelessEnabled = isWirelessDebuggingEnabled()
-        val turnedOn = restoreWirelessDebugging && wirelessEnabled == false && restoreWirelessDebugging()
-        if (wirelessEnabled == false && !turnedOn) {
-            failConnection(generation, AirPairingFailure.WIRELESS_DEBUGGING_OFF, "stage=wireless_transport reason=debugging_off")
-            return
-        }
+        var turnedOn = restoreWirelessDebugging && wirelessEnabled == false && restoreWirelessDebugging()
         val settingsPort = getAdbWifiPort()
         val ports = AirAdbPortPolicy.connectPorts(
             lastPort = prefs.getInt(KEY_LAST_CONNECT_PORT, -1).takeIf { it in 1..65535 },
@@ -982,8 +989,18 @@ class AirModePairingManager(
             }
         }
         progress.stage = "connection_discovery"
-        val grace = if (turnedOn) CONNECT_GRACE_AFTER_ENABLE_MS else CONNECT_GRACE_MS
-        val endpoints = withTimeoutOrNull(grace) { advertised.receive() }.orEmpty()
+        val canRestoreIfUnknown = wirelessEnabled == null && restoreWirelessDebugging && hasSecureSettingsPermission()
+        val grace = when {
+            turnedOn -> CONNECT_GRACE_AFTER_ENABLE_MS
+            wirelessEnabled == false -> CONNECT_GRACE_WHEN_REPORTED_OFF_MS
+            canRestoreIfUnknown -> CONNECT_GRACE_BEFORE_RESTORE_MS
+            else -> CONNECT_GRACE_MS
+        }
+        var endpoints = withTimeoutOrNull(grace) { advertised.receive() }.orEmpty()
+        if (endpoints.isEmpty() && !progress.endpointFound && canRestoreIfUnknown && restoreWirelessDebugging()) {
+            turnedOn = true
+            endpoints = withTimeoutOrNull(CONNECT_GRACE_AFTER_ENABLE_MS) { advertised.receive() }.orEmpty()
+        }
         // An advertised listener can become ready after a cached-port attempt.
         for (endpoint in endpoints) {
             // Use the numeric address already validated by discovery.
@@ -994,6 +1011,8 @@ class AirModePairingManager(
         val rejected = rejectionSource
         if (rejected != null) {
             markPairingRequired(generation, "stage=adb_authorization reason=current_endpoint_rejected source=$rejected")
+        } else if (wirelessEnabled == false && !turnedOn && !progress.endpointFound) {
+            failConnection(generation, AirPairingFailure.WIRELESS_DEBUGGING_OFF, "stage=wireless_transport reason=debugging_off")
         } else {
             val reason = if (progress.endpointFound) "endpoints_failed" else "no_endpoint"
             failConnection(generation, progress.endpointFailure(), "stage=${progress.stage} reason=$reason")
@@ -1006,9 +1025,7 @@ class AirModePairingManager(
     private fun savedLocalPort(): Int? = prefs.getInt(KEY_LOCAL_PORT, -1)
         .takeIf { it in 49152..65535 && bootCount() >= 0 && prefs.getInt(KEY_LOCAL_PORT_BOOT, -2) == bootCount() }
 
-    fun isUsbDebuggingEnabled(): Boolean? = runCatching {
-        Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED) == 1
-    }.getOrNull()
+    fun isUsbDebuggingEnabled(): Boolean? = readDebuggingFlag(Settings.Global.ADB_ENABLED)
 
     fun setPersistenceEnabled(on: Boolean) {
         prefs.edit().putBoolean(KEY_PERSISTENCE, on).apply()

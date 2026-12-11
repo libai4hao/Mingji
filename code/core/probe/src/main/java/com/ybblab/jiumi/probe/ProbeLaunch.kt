@@ -19,7 +19,12 @@ object ProbeLaunch {
      * a duplicate, or a changed APK, and ends the supervisor. It also ends when the APK is gone or
      * developer options are turned off, so the user's switch always wins.
      */
-    fun startCommand(apkPath: String, packageName: String, config: String): String {
+    fun startCommand(
+        apkPath: String,
+        packageName: String,
+        config: String,
+        stopWhenDeveloperOff: Boolean = true
+    ): String {
         require(packagePattern.matches(packageName)) { "invalid package" }
         val dir = ProbeProtocol.dataDirectory(packageName)
         val log = "$dir/probe.log"
@@ -31,6 +36,9 @@ object ProbeLaunch {
             "*) echo -n $SHELL_CONTEXT 2>/dev/null >/proc/self/attr/current || " +
             "echo \"\$(date +%s) supervisor: kept context \$(cat /proc/self/attr/current)\" ;; esac; " +
             "exec </dev/null >>$log 2>&1; "
+        val developerGuard = if (stopWhenDeveloperOff) {
+            "[ \"\$(settings get global development_settings_enabled 2>/dev/null)\" != 0 ] || break; "
+        } else ""
         val supervisor = shellContext + "while :; do " +
             "app_process /system/bin --nice-name=${ProbeProtocol.PROCESS_NAME} ${ProbeProtocol.MAIN_CLASS} " +
             "$packageName ${ProbeProtocol.VERSION} \"\$CLASSPATH\"; " +
@@ -38,7 +46,7 @@ object ProbeLaunch {
             "[ \$rc -eq 0 ] && break; " +
             "sleep $RESTART_DELAY_SECONDS; " +
             "[ -f \"\$CLASSPATH\" ] || break; " +
-            "[ \"\$(settings get global development_settings_enabled 2>/dev/null)\" != 0 ] || break; " +
+            developerGuard +
             "done"
         return buildString {
             append("export CLASSPATH=${quote(apkPath)}; ")
@@ -51,8 +59,8 @@ object ProbeLaunch {
             append("(setsid sh -c ${quote(supervisor)} </dev/null >>$log 2>&1 &); ")
             // Return only once the monitor exists. If the shell returned at once, the ADB session
             // would close and could take the background job down before it detached (Android 16).
-            append("i=0; until pidof ${ProbeProtocol.PROCESS_NAME} >/dev/null; do ")
-            append("[ \$i -lt 50 ] || exit 2; sleep 0.1; i=\$((i+1)); done; exit 0")
+            append("i=0; until pidof ${ProbeProtocol.PROCESS_NAME} >/dev/null 2>&1; do ")
+            append("[ \$i -lt 50 ] || { tail -n 20 $log 2>/dev/null; exit 2; }; sleep 0.1; i=\$((i+1)); done; exit 0")
         }
     }
 

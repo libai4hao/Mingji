@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Wireless discovery stops asking the system's service resolver from the thread that draws the screen and from inside the pairing lock, and a restarted discovery no longer leaves the old one running: turning wireless debugging off and on again ends in an endpoint instead of "no endpoint found". Replies that compress repeated names are read again, and a record named by the bare service type rather than an instance is accepted.
+- On Android 17 and later a debugging flag the system reports as 0 without letting the app read it is treated as unknown instead of off, and a connect attempt no longer gives up as "wireless debugging is off" before it has looked for the port.
+- The launcher accepts the extra supplementary groups Android 17 gives a shell profile, and only drops capabilities that are actually held, so a start on such a build is no longer refused.
+- A pairing notification's code submission is only built mutable where the platform requires it.
+
 - Refused attempts no longer add to what the app is shown to have used: the totals, the per-app ranking, the charts and the system's own slot counts count what went through, and a refusal stays listed on the app's page. A slot the system counted before monitoring began no longer includes them either, so the two halves of one curve read the same way.
 - An app's page no longer has a row of alarm wakeups: those were the alarm service's totals since the phone started, not what happened in the range the page was showing (probe protocol 29).
 - A monitor that stopped recording without being shut down exits after a minute and lets a new start take over, instead of staying on as one that looks running and records nothing.

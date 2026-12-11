@@ -201,9 +201,10 @@ class AirModeNotificationController(
             action = ACTION_SUBMIT_CODE
             data = Uri.parse("jiumi://adb-pairing/$session")
         }
+        val mutability = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
         val pendingIntent = PendingIntent.getBroadcast(
             context, 0, submitIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or mutability
         )
         return NotificationCompat.Action.Builder(
             0, localizedContext.getString(R.string.settings_air_notification_action), pendingIntent
