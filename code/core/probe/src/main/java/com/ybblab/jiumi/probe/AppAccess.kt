@@ -366,7 +366,9 @@ internal class AppAccess(context: Context, directory: File, private val self: St
                 }
                 "bucketRestrict" -> {
                     val before = bucket(t)
-                    if (before == null || before < BUCKET_ACTIVE) failed = true
+                    // Below active the app is already treated better than restricted; above restricted
+                    // (an app the system never used) restricting would raise its standing, not lower it.
+                    if (before == null || before < BUCKET_ACTIVE || before > BUCKET_RESTRICTED) failed = true
                     else if (before < BUCKET_RESTRICTED) {
                         owned.put("bucket", before)
                         saved.put(key, owned)

@@ -112,7 +112,10 @@ internal fun AppBackgroundScreen(controller: MonitorController, labels: AppLabel
                 Spacer(Modifier.height(16.dp))
                 val restricted = bucket == RESTRICTED_BUCKET
                 // A restriction set elsewhere is shown, not lifted: only what was set here is put back.
-                val bucketEditable = editable && bucket != null && bucket >= ACTIVE_BUCKET && (!restricted || bucketOwned)
+                // An app the system has never used sits below restricted already, so restricting it would
+                // raise its standing; the row stays read-only there.
+                val bucketEditable = editable && bucket != null && bucket >= ACTIVE_BUCKET && bucket <= RESTRICTED_BUCKET &&
+                    (!restricted || bucketOwned)
                 Card {
                     ListRow(stringResource(R.string.background_restrict),
                         subtitle = stringResource(R.string.background_bucket_now, bucketName(bucket)),
