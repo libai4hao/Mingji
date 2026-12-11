@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-12
+
 - `summary.md` in an export carries two more tables: an app's own export says how often it read each kind of data and how often the system refused it, with the first and last time, and every export says why the system started the app's processes and which component it started them for. The totals table gains a `process_starts` column, counted per app.
 - A process start records the component the system actually named instead of everything the build wrote after it, so a start such as `{com.tencent.weread/com.tencent.weread.LauncherActivity},NULL` is no longer listed with `},NULL` on the end.
 
