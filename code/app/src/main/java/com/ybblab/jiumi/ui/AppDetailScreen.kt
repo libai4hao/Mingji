@@ -90,6 +90,7 @@ fun AppDetailScreen(
     onOpenAppManagement: () -> Unit,
     onOpenAccess: (AccessKind) -> Unit,
     onOpenProfile: () -> Unit = {},
+    onOpenBackground: () -> Unit = {},
     onOpenExport: () -> Unit = {}
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
@@ -206,6 +207,9 @@ fun AppDetailScreen(
                     InsetDivider()
                     ListRow(stringResource(R.string.access_network), leading = { IconTile(JiumiIcons.Network) },
                         onClick = { onOpenAccess(AccessKind.NETWORK) }) { Chevron() }
+                    InsetDivider()
+                    ListRow(stringResource(R.string.background_title), leading = { IconTile(JiumiIcons.Snowflake) },
+                        onClick = onOpenBackground) { Chevron() }
                     InsetDivider()
                     ListRow(stringResource(R.string.export_app), leading = { IconTile(JiumiIcons.FileText) },
                         onClick = onOpenExport) { Chevron() }

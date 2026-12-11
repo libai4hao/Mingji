@@ -376,7 +376,7 @@ private fun OpsGroup(ops: JSONObject?, rules: List<OpRule>, pending: Boolean, on
 }
 
 @Composable
-private fun Feedback(message: String, retry: () -> Unit) {
+internal fun Feedback(message: String, retry: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = StatusWarning)
         ActionText(stringResource(R.string.update_retry), onClick = retry)

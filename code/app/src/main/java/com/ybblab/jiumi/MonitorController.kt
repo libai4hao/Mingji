@@ -681,6 +681,25 @@ class MonitorController(
         runCatching { org.json.JSONObject(service.appAccess(pkg, key.uid, action, permission, local.value.expertMode)) }.getOrNull()
     }
 
+    /**
+     * How the app may run in the background, as the monitor reads it, or the [action] applied first:
+     * "forceStop", "bucketRestrict", "bucketRestore", "batteryRemove", "batteryRestore". A read needs a
+     * running monitor; a change starts one. See [com.ybblab.jiumi.data.AppProfile] and IProbeService.
+     */
+    suspend fun background(key: com.ybblab.jiumi.data.AppKey, action: String = "background"):
+        org.json.JSONObject? = withContext(Dispatchers.IO) {
+        val pkg = key.pkg ?: return@withContext null
+        val service = if (action == "background") probe.service.value ?: return@withContext JSONObject().put("lock", "monitor")
+            else ensureMonitor() ?: return@withContext JSONObject().put("lock", "monitor")
+        if (action == "background") {
+            // A read that keeps a page waiting is reported as such rather than left pending.
+            return@withContext withTimeoutOrNull(BACKGROUND_READ_TIMEOUT_MS) {
+                runCatching { org.json.JSONObject(service.appAccess(pkg, key.uid, action, "", local.value.expertMode)) }.getOrNull()
+            } ?: JSONObject().put("lock", "timeout")
+        }
+        runCatching { org.json.JSONObject(service.appAccess(pkg, key.uid, action, "", local.value.expertMode)) }.getOrNull()
+    }
+
     /** The running monitor, started (or resumed) first when it is not; null when it would not start. */
     private suspend fun ensureMonitor(): com.ybblab.jiumi.probe.IProbeService? {
         probe.service.value?.let { return it }
@@ -1767,6 +1786,8 @@ class MonitorController(
         /** How long a stop waits for the monitor to save its last records and go. */
         const val STOP_TIMEOUT_MS = 30_000L
         const val PROBE_SHELL_MS = 30_000L
+        /** A background read runs three platform commands, each bounded on the monitor's side; this bounds the page. */
+        const val BACKGROUND_READ_TIMEOUT_MS = 60_000L
         const val SHELL_PACKAGES_FILE = "shell_packages.json"
         const val LOCATION_PROVIDERS_FILE = "location_providers.json"
         const val PROVIDERS_MAX_AGE_MS = 10 * 60_000L

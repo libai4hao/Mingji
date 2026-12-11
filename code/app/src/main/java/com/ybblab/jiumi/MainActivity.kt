@@ -206,6 +206,7 @@ class MainActivity : AppCompatActivity() {
                             onOpenAppManagement = { push("settings:${SettingsSection.MANAGEMENT.name}") },
                             onOpenAccess = { kind -> openAccess(key, kind) },
                             onOpenProfile = { push("profile:${key.uid}|${key.pkg.orEmpty()}") },
+                            onOpenBackground = { push("background:${key.uid}|${key.pkg.orEmpty()}") },
                             onOpenExport = { push("export-app:${key.uid}|${key.pkg.orEmpty()}") })
                     }
                     top.startsWith("apex:") ->
@@ -273,6 +274,13 @@ class MainActivity : AppCompatActivity() {
                         AppProfileScreen(controller, labels,
                             com.ybblab.jiumi.data.AppKey(uid.toInt(), pkg.ifEmpty { null }),
                             onBack = pop, onOpenApp = openApp)
+                    }
+                    top.startsWith("background:") -> {
+                        val (uid, pkg) = top.removePrefix("background:").split('|', limit = 2).let {
+                            it[0] to it.getOrNull(1).orEmpty()
+                        }
+                        com.ybblab.jiumi.ui.AppBackgroundScreen(controller, labels,
+                            com.ybblab.jiumi.data.AppKey(uid.toInt(), pkg.ifEmpty { null }), onBack = pop)
                     }
                     top.startsWith("export-app:") -> {
                         val (uid, pkg) = top.removePrefix("export-app:").split('|', limit = 2).let {
