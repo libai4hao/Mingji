@@ -12,6 +12,12 @@ Versions follow [Semantic Versioning](https://semver.org).
 - The long wait for the system's "Allow debugging?" prompt no longer stays on the shell: only that one read waits 25 seconds, and later reads fail in seconds again on a half-dead connection.
 - Keep the pairing log bounded even when rotating it fails.
 - A Perfetto trace that was cut short is reported as "truncated trace" in the diagnostics instead of failing on an array index, so a broken trace reads the same as any other parse failure.
+- A view, a delete result or an export range read back from saved state no longer crashes the page when the build that wrote it named or numbered things differently; a screen that cannot read what it saved falls back to its default.
+- Records opened from a list keep the 64 most recently opened instead of growing for as long as the process runs.
+- The glass behind the tab bar builds its effect once per shape and reuses it, instead of compiling a shader on every frame it redraws.
+- An update check that fails returns its row to the resting state instead of leaving it on "checking" until the page is reopened.
+- An app whose label is empty is shown as it is instead of freezing the screen it is listed on.
+- The wait for Shizuku's permission dialog is bounded at two minutes: a dialog dismissed without an answer no longer blocks authorizing for the rest of the run.
 
 ## [0.7.2] - 2026-12-11
 

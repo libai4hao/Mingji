@@ -56,6 +56,7 @@ cd code
 
 - 修改 AIDL 或探针启动参数时，把 `ProbeProtocol.VERSION` 加 1。
 - 修改表结构时，把数据库版本加 1，并在 `onUpgrade` 写迁移，保留已有记录。
+- 用旧版本覆盖安装新版本时，数据库会按 `onDowngrade` 清空重来：记录只代表这台手机观察到的内容，宁可重新开始，也不让旧代码读到它不认识的表。
 - 普通改动不修改 `versionName` / `versionCode`，发布时由维护者统一调整。
 
 ### 提交与 PR
@@ -128,6 +129,7 @@ Changes to monitoring behaviour should be tried on a real phone; say which model
 
 - Changing the AIDL or the monitor's launch arguments: increase `ProbeProtocol.VERSION` by one.
 - Changing the schema: increase the database version by one and add a migration in `onUpgrade` that keeps existing records.
+- Installing an older build over a newer one clears the database through `onDowngrade`: the record is what this phone observed, and starting over beats letting old code read tables it does not know.
 - Ordinary changes leave `versionName` / `versionCode` alone; maintainers set them when releasing.
 
 ### Commits and pull requests

@@ -6,7 +6,7 @@
 
 **请不要在公开的 Issue、讨论或 Pull Request 里报告安全漏洞。**
 
-请通过 GitHub 的私密漏洞报告提交：打开本仓库的 [Security → Report a vulnerability](https://github.com/ybblab/Jiumi/security/advisories/new)，只有维护者能看到报告内容。
+请通过 GitHub 的私密漏洞报告提交：打开本仓库的 [Security → Report a vulnerability](https://github.com/libai4hao/Jiumi/security/advisories/new)，只有维护者能看到报告内容。
 
 报告中请尽量写明：
 
@@ -19,7 +19,7 @@
 
 ## 支持的版本
 
-只有最新发布的版本会收到安全修复。请先更新到[最新版本](https://github.com/ybblab/Jiumi/releases/latest)再确认问题是否仍然存在。
+只有最新发布的版本会收到安全修复。请先更新到[最新版本](https://github.com/libai4hao/Jiumi/releases/latest)再确认问题是否仍然存在。
 
 ## 关注范围
 
@@ -48,7 +48,7 @@
 
 **Please do not report security vulnerabilities in public issues, discussions or pull requests.**
 
-Report them privately through GitHub: open [Security → Report a vulnerability](https://github.com/ybblab/Jiumi/security/advisories/new) on this repository. Only the maintainers can see the report.
+Report them privately through GitHub: open [Security → Report a vulnerability](https://github.com/libai4hao/Jiumi/security/advisories/new) on this repository. Only the maintainers can see the report.
 
 Please include, where you can:
 
@@ -61,7 +61,7 @@ We aim to acknowledge reports within 7 days and to keep you informed while we in
 
 ### Supported versions
 
-Only the latest release receives security fixes. Please update to the [latest release](https://github.com/ybblab/Jiumi/releases/latest) and check that the problem remains.
+Only the latest release receives security fixes. Please update to the [latest release](https://github.com/libai4hao/Jiumi/releases/latest) and check that the problem remains.
 
 ### Scope
 
