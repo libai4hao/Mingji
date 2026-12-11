@@ -152,6 +152,7 @@ internal fun SettingsSectionScreen(
     onOpenMonitoringExclusions: () -> Unit,
     onOpenNetworkManagement: () -> Unit,
     onOpenPermissionOverview: () -> Unit,
+    onOpenOwnedChanges: () -> Unit,
     onOpenAppSort: () -> Unit,
     onHideFromRecentsChange: (Boolean) -> Unit,
     onOpenMonitor: () -> Unit
@@ -377,6 +378,11 @@ internal fun SettingsSectionScreen(
                             ListRow(stringResource(R.string.permission_overview_title),
                                 subtitle = stringResource(R.string.permission_overview_summary),
                                 leading = { IconTile(JiumiIcons.Lock) }, onClick = onOpenPermissionOverview) { Chevron() }
+                            InsetDivider()
+                            // What this app changed and the system still reports: each row can be put back.
+                            ListRow(stringResource(R.string.owned_changes_title),
+                                subtitle = stringResource(R.string.owned_changes_summary),
+                                leading = { IconTile(JiumiIcons.Checklist) }, onClick = onOpenOwnedChanges) { Chevron() }
                             InsetDivider()
                             ListRow(
                                 stringResource(R.string.settings_auto_refreeze),

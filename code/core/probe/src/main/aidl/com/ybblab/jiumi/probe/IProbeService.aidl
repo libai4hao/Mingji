@@ -75,6 +75,12 @@ interface IProbeService {
     /** JSON array of the app's recorded network restrictions for the calling user. */
     String ownedNetworkRules();
     /**
+     * Changes made through appAccess that are still in effect, each read back for the calling user:
+     * JSON array of {"pkg","uid","installedAt","permissions"?:[names],"ops"?:[ops],"bucket"?:true,
+     * "battery"?:true}. An app installed again since, or one whose change was undone elsewhere, is left out.
+     */
+    String ownedChanges();
+    /**
      * A package's state for the calling user, read back after a change made outside the monitor (as
      * root). JSON {"installed":bool,"enabled":n,"suspended":bool}, plus "running" when asked for and
      * known; {} when the state could not be read.

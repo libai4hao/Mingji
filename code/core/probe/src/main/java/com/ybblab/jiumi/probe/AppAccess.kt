@@ -106,6 +106,40 @@ internal class AppAccess(context: Context, directory: File, private val self: St
         }
     }
 
+    /**
+     * Every change this app made through the monitor that is still in effect, each read back now:
+     * permissions and app ops it turned off, a restricted standby bucket, a removed battery exemption.
+     * Network rules are listed by [ownedNetworkRules]. An app installed again since is left out.
+     */
+    @Synchronized
+    fun ownedChanges(user: Int): JSONArray {
+        if (!ledger.baseFile.exists()) return JSONArray()
+        val saved = JSONObject(ledger.readFully().decodeToString())
+        val out = JSONArray()
+        for ((identity, kinds) in changedKinds(saved)) {
+            val parts = identity.split(':', limit = 3)
+            if (parts.size != 3) continue
+            val uid = parts[0].toIntOrNull() ?: continue
+            val pkg = parts[2]
+            val t = target(pkg, uid, user, false)?.takeIf { it.identity == identity } ?: continue
+            val row = JSONObject().put("pkg", pkg).put("uid", uid).put("installedAt", t.installedAt)
+            kinds.optJSONObject("permissions")?.let { owned ->
+                val off = grants(t)?.filter { it.allowed == false && owned.optBoolean(it.name) }?.map { it.name }.orEmpty()
+                if (off.isNotEmpty()) row.put("permissions", JSONArray(off))
+            }
+            kinds.optJSONObject("ops")?.let { owned ->
+                val off = owned.keys().asSequence().toList().filter { op -> opState(t, op)?.let { it.denied && it.pkg == "ignore" } == true }
+                if (off.isNotEmpty()) row.put("ops", JSONArray(off))
+            }
+            kinds.optJSONObject("background")?.let { owned ->
+                if (owned.has("bucket") && bucket(t) == BUCKET_RESTRICTED) row.put("bucket", true)
+                if (owned.optBoolean("battery") && battery(pkg) == BATTERY_NONE) row.put("battery", true)
+            }
+            if (row.length() > 3) out.put(row)
+        }
+        return out
+    }
+
     private fun command(vararg args: String): String? =
         runCatching { Shell.run(args.toList()) }.getOrNull()?.takeIf { it.exitCode == 0 }?.output?.trimEnd()
 
@@ -506,4 +540,20 @@ internal class AppAccess(context: Context, directory: File, private val self: St
         private val permissionName = Regex("""[A-Za-z0-9_.]+""")
         private val firewallRow = Regex("""(\d+) ((?:[A-Z0-9_]+_MATCH)(?: [A-Z0-9_]+_MATCH)*)""")
     }
+}
+
+/**
+ * What the ledger still records for each app identity, with the kinds that can still be in effect:
+ * "permissions" (turned off), "ops" (turned off) and "background" (bucket, battery). Network rules are
+ * kept apart and read by ownedNetworkRules, so they are left out here.
+ */
+internal fun changedKinds(saved: JSONObject): Map<String, JSONObject> {
+    val byIdentity = LinkedHashMap<String, JSONObject>()
+    for (key in saved.keys()) {
+        val kind = key.substringBefore(':')
+        if (kind !in setOf("permissions", "ops", "background")) continue
+        saved.optJSONObject(key)?.takeIf { it.length() > 0 }
+            ?.let { byIdentity.getOrPut(key.substringAfter(':')) { JSONObject() }.put(kind, it) }
+    }
+    return byIdentity
 }

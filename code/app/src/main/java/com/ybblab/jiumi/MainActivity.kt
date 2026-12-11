@@ -26,6 +26,7 @@ import com.ybblab.jiumi.data.AppKey
 import com.ybblab.jiumi.data.LogEntry
 import com.ybblab.jiumi.ui.LogDetailScreen
 import com.ybblab.jiumi.ui.OpenedLogs
+import com.ybblab.jiumi.ui.OwnedChangesScreen
 import com.ybblab.jiumi.ui.AppDetailScreen
 import com.ybblab.jiumi.ui.AppLabels
 import com.ybblab.jiumi.ui.AppProfileScreen
@@ -242,6 +243,7 @@ class MainActivity : AppCompatActivity() {
                             onOpenMonitoringExclusions = { push("monitoring-exclusions") },
                             onOpenNetworkManagement = { push("network-management") },
                             onOpenPermissionOverview = { push("permission-overview") },
+                            onOpenOwnedChanges = { push("owned-changes") },
                             onOpenAppSort = { push("app-sort") },
                             onHideFromRecentsChange = { hide ->
                                 preferences.setHideFromRecents(hide)
@@ -267,6 +269,7 @@ class MainActivity : AppCompatActivity() {
                         onOpenApp = { openAccess(it, AccessKind.NETWORK) }, onBack = pop)
                     top == "permission-overview" -> PermissionOverviewScreen(controller, labels,
                         onOpenAccess = { openAccess(it, AccessKind.PERMISSIONS) }, onBack = pop)
+                    top == "owned-changes" -> OwnedChangesScreen(controller, labels, onBack = pop)
                     top == "about" -> AboutScreen(labels, onBack = pop, onOpenLicenses = { push("licenses") })
                     top == "licenses" -> LicensesScreen(onBack = pop, onOpenNotice = { push("notice:$it") })
                     top.startsWith("notice:") -> NoticeScreen(top.removePrefix("notice:").toInt(), onBack = pop)
