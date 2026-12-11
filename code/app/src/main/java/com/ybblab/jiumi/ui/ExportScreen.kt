@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,10 +42,14 @@ fun ExportScreen(controller: MonitorController, labels: AppLabels, onBack: () ->
     val scope = rememberCoroutineScope()
     // A range by name; ALL stands for every record kept.
     var choice by rememberSaveable { mutableStateOf(state.range.name) }
-    var busy by rememberSaveable { mutableStateOf(false) }
+    // An export runs in this page's scope, so it dies with the page: the flag is not saved, or a
+    // killed process would come back with the button stuck on its progress state.
+    var busy by remember { mutableStateOf(false) }
     var outcome by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val choices = Range.entries.map { it.name } + ALL
-    val rangeText = if (choice == ALL) stringResource(R.string.export_range_all) else rangeLabel(Range.valueOf(choice), state.session)
+    // A choice saved by a build that named the ranges differently falls back to the current one.
+    val chosenRange = Range.entries.firstOrNull { it.name == choice } ?: state.range
+    val rangeText = if (choice == ALL) stringResource(R.string.export_range_all) else rangeLabel(chosenRange, state.session)
     val readme = stringResource(R.string.export_readme, rangeText,
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()))
 
@@ -53,7 +58,7 @@ fun ExportScreen(controller: MonitorController, labels: AppLabels, onBack: () ->
         busy = true
         outcome = null
         scope.launch {
-            outcome = controller.export(uri, if (choice == ALL) null else Range.valueOf(choice), readme, labels::label) { prefix, id ->
+            outcome = controller.export(uri, if (choice == ALL) null else chosenRange, readme, labels::label) { prefix, id ->
                 resourceText(context, prefix, id)
             }
             busy = false

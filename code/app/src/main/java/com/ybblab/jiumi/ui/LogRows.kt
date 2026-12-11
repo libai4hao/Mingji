@@ -58,15 +58,20 @@ import com.ybblab.jiumi.ui.theme.StatusWarning
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Records opened from a list, by the id their detail page's route carries. They live as long as
- * the process; a restored route whose record is gone returns to the list.
+ * Records opened from a list, by the id their detail page's route carries. The ones opened most
+ * recently are kept; a restored route whose record is no longer here returns to the list.
  */
 object OpenedLogs {
     private val next = AtomicInteger()
-    private val entries = HashMap<Int, LogEntry>()
+    // Least recently opened goes first, so browsing many records can't grow this without bound.
+    private val entries = object : LinkedHashMap<Int, LogEntry>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, LogEntry>) = size > KEPT
+    }
 
     @Synchronized fun put(entry: LogEntry): Int = next.incrementAndGet().also { entries[it] = entry }
     @Synchronized fun get(id: Int): LogEntry? = entries[id]
+
+    private const val KEPT = 64
 }
 
 fun headOf(item: TimelineItem): TimelineItem = (item as? TimelineItem.Segment)?.head ?: item

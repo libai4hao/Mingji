@@ -51,9 +51,37 @@ half4 main(float2 coord) {
 /**
  * The glass's effect on its backdrop: refraction at the rim, then a frosted blur. Null before
  * Android 13, which has no runtime shaders; the caller blurs only.
+ *
+ * Building one compiles a shader program, and the caller asks for it on every frame the glass is
+ * redrawn, so an effect is kept and handed out again for as long as the shape it was built for is
+ * asked for. A running app only ever holds a few: the tab bar at each window size.
  */
 fun liquidGlassEffect(widthPx: Float, heightPx: Float, marginPx: Float, bandPx: Float, strengthPx: Float, blurPx: Float): RenderEffect? =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) refraction(widthPx, heightPx, marginPx, bandPx, strengthPx, blurPx) else null
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) cached(widthPx, heightPx, marginPx, bandPx, strengthPx, blurPx) else null
+
+private class GlassShape(
+    val width: Float, val height: Float, val margin: Float, val band: Float, val strength: Float, val blur: Float
+) {
+    override fun equals(other: Any?) = other is GlassShape && other.width == width && other.height == height &&
+        other.margin == margin && other.band == band && other.strength == strength && other.blur == blur
+
+    override fun hashCode() = listOf(width, height, margin, band, strength, blur).hashCode()
+}
+
+private const val KEPT_SHAPES = 8
+
+private val effects = object : LinkedHashMap<GlassShape, RenderEffect>(KEPT_SHAPES, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<GlassShape, RenderEffect>) = size > KEPT_SHAPES
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun cached(w: Float, h: Float, margin: Float, band: Float, strength: Float, blur: Float): RenderEffect {
+    val shape = GlassShape(w, h, margin, band, strength, blur)
+    // The layer is drawn on the main thread; the lock only keeps two of them from racing on it.
+    return synchronized(effects) {
+        effects[shape] ?: refraction(w, h, margin, band, strength, blur).also { effects[shape] = it }
+    }
+}
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private fun refraction(w: Float, h: Float, margin: Float, band: Float, strength: Float, blur: Float): RenderEffect {

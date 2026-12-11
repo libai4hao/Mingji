@@ -570,7 +570,10 @@ private val manageResultSaver = listSaver<ManageResult?, String>(
         if (result == null) emptyList() else listOf(result.status.name, result.running?.toString().orEmpty())
     },
     restore = { parts ->
-        ManageResult(ManageStatus.valueOf(parts.first()), parts.last().toBooleanStrictOrNull())
+        // A state saved as no result at all, or one written by a build that named things differently,
+        // reads as no result rather than crashing the page.
+        ManageStatus.entries.firstOrNull { it.name == parts.firstOrNull() }
+            ?.let { status -> ManageResult(status, parts.getOrNull(1)?.toBooleanStrictOrNull()) }
     }
 )
 

@@ -584,6 +584,7 @@ fun emphasizeAppName(text: String): androidx.compose.ui.text.AnnotatedString {
     val name = androidx.compose.ui.res.stringResource(com.ybblab.jiumi.R.string.app_name)
     val ink = MaterialTheme.colorScheme.onSurface
     return androidx.compose.ui.text.buildAnnotatedString {
+        if (name.isEmpty()) { append(text); return@buildAnnotatedString }
         var from = 0
         while (true) {
             val at = text.indexOf(name, from)

@@ -185,8 +185,8 @@ private fun UpdateRows(updates: com.ybblab.jiumi.update.Updates) {
             if (available != null) showing = true
             else scope.launch {
                 checking = true
-                found = updates.check()
-                checking = false
+                // A check that throws still has to put the row back to its resting state.
+                try { found = updates.check() } finally { checking = false }
                 if (found is com.ybblab.jiumi.update.UpdateCheck.Available) showing = true
             }
             Unit

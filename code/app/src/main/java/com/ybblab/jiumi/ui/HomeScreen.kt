@@ -118,6 +118,8 @@ internal fun HomeScreen(
     val paired = state.ready
     val ledger = state.ledger
     var view by rememberSaveable { mutableStateOf(HomeView.TIMELINE.name) }
+    // A view saved by a build that named it differently shows the timeline rather than crashing.
+    val shownView = HomeView.entries.firstOrNull { it.name == view } ?: HomeView.TIMELINE
     val list = rememberLazyListState()
     val restoringScroll = remember { list.firstVisibleItemIndex > 0 }
     // Routine system work is listed like everything else; it is only never marked as needing a look.
@@ -131,7 +133,7 @@ internal fun HomeScreen(
     var routineOpen by rememberSaveable { mutableStateOf(false) }
     val selectedFilter = TimelineFilter.entries.firstOrNull { it.name == filter } ?: TimelineFilter.ALL
     val filterQuery = state.shownRange to selectedFilter
-    val timeline = if (view == HomeView.TIMELINE.name && ledger != null) {
+    val timeline = if (shownView == HomeView.TIMELINE && ledger != null) {
         rememberTimeline(controller, ledger.timelineSource, filterQuery, list,
             snapshot = timelineSnapshot, reuseKey = state.shownRange) {
             selectedFilter.matches(it.item)
@@ -163,7 +165,7 @@ internal fun HomeScreen(
 
     val scrolled by remember { androidx.compose.runtime.derivedStateOf { list.canScrollBackward } }
     HidingTopBar(stringResource(R.string.tab_monitor), scrolled) { top ->
-    if (view == HomeView.TIMELINE.name && timeline == null && timelineSnapshot.index == null && restoringScroll) {
+    if (shownView == HomeView.TIMELINE && timeline == null && timelineSnapshot.index == null && restoringScroll) {
         return@HidingTopBar
     }
     Box(Modifier.fillMaxSize()) {
@@ -223,13 +225,13 @@ internal fun HomeScreen(
         item {
             ViewTabs(
                 HomeView.entries.map { stringResource(it.label) },
-                selected = HomeView.valueOf(view).ordinal,
+                selected = shownView.ordinal,
                 onSelect = { view = HomeView.entries[it].name },
                 modifier = Modifier.padding(top = 32.dp, bottom = 8.dp)
             )
         }
 
-        when (HomeView.valueOf(view)) {
+        when (shownView) {
             HomeView.TIMELINE -> {
                 item(key = "timeline-filter") {
                     FilterChips(TimelineFilter.entries.map { stringResource(it.label) }, selectedFilter.ordinal,
@@ -338,7 +340,7 @@ internal fun HomeScreen(
             }
         }
     }
-    if (view == HomeView.TIMELINE.name) {
+    if (shownView == HomeView.TIMELINE) {
         TimelineScrubber(list, days, Modifier.align(Alignment.CenterEnd).windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(top = top + 8.dp, bottom = 16.dp + LocalTabBarInset.current),
             trailingItems = if (filterSpacing > 0) 1 else 0)
