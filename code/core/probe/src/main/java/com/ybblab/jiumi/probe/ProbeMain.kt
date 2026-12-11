@@ -81,14 +81,16 @@ object ProbeMain {
             }
             service.restoreConfiguration()
             val eventLog = EventLogWatcher(spool, packageName, register = { children += it }, unregister = { children -= it }) {
-                handler.post { if (!service.isAttached) offer.offerUntilAttached() }
+                handler.post { if (service.isRecording && !service.isAttached) offer.offerUntilAttached() }
             }.also { it.start() }
             service.finishEventLog = eventLog::finishRecording
             // The app coming into use is when it needs the monitor; offer then rather than wait for a round.
             states.onChange = { uid, state ->
-                if (uid == identity.uid && state in appInUse) handler.post { if (!service.isAttached) offer.offerUntilAttached() }
+                if (uid == identity.uid && state in appInUse) handler.post { if (service.isRecording && !service.isAttached) offer.offerUntilAttached() }
             }
             watchReoffer(dataDirectory, handler) {
+                // A start while this one has stopped recording is for a new monitor: leave it the lock.
+                if (!service.isRecording) exit(0, "stopped; a new start takes over")
                 if (!service.isAttached) {
                     log("asked to offer again")
                     offer.offerUntilAttached()

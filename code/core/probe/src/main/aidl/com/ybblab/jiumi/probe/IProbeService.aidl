@@ -62,12 +62,6 @@ interface IProbeService {
      */
     String locationProviders();
     /**
-     * How often the calling user's app's alarms woke the phone since boot, from the alarm service.
-     * JSON {"sinceBootMs":n,"wakeups":n,"receivers":[{"tag","wakes","lastAgoMs"}]}; "wakeups" and
-     * "receivers" are missing when the system lists no alarm of the app.
-     */
-    String alarmWakeups(String packageName);
-    /**
      * Reads or changes a single installed app’s access. Returns verified state and operation results.
      * [expert] lets through changes that reach past the one app; the result names each in "warn".
      */

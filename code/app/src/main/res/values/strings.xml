@@ -450,11 +450,6 @@
     <string name="system_counts_row">In front ×%1$s · in the background ×%2$s</string>
     <string name="system_counts_row_refused">In front ×%1$s · in the background ×%2$s · refused ×%3$s</string>
     <string name="system_counts_note">The permission usage record\'s count of this app\'s access, including time before monitoring began and parts of the system Jiumi can\'t watch live. It has only how often, not when; background means not in use, as elsewhere in Jiumi. Older counts are kept in longer stretches, so a range\'s edges are approximate.</string>
-    <string name="section_wakeups">Waking the phone</string>
-    <string name="wakeups_total">Woke the phone %1$s times</string>
-    <string name="wakeups_since_boot">Since the phone started, %1$s ago</string>
-    <string name="wakeup_receiver_row">%1$s times · %2$s</string>
-    <string name="wakeups_note">Android\'s alarm service counts these since the phone last started: each time one of this app\'s alarms woke the phone from sleep to run it. Alarms that went off while the phone was already awake aren\'t counted.</string>
     <string name="shared_uid_note">%1$s components share this identity (UID %2$s): %3$s. Connections and traffic are known only by identity, so it can\'t be told which of them made them.</string>
     <plurals name="dest_conversations">
         <item quantity="one">%1$s connection</item>

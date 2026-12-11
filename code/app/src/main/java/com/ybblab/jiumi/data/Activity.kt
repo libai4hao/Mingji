@@ -73,7 +73,9 @@ class Activity(val buckets: Buckets, val covered: BooleanArray, val hits: List<H
             val flat = entries.flatMap { e ->
                 ((e.item as? TimelineItem.Segment)?.members ?: listOf(e.item)).filter(::keep).map { LogEntry(e.key, it) }
             }
-            val buckets = Behavior.chart(flat.map { it.item }, from, to, offsetMs = offsetMs)
+            // A refused attempt gave the app nothing: the chart counts what went through.
+            val plotted = flat.map { it.item }.filter { (it as? TimelineItem.AccessItem)?.access?.denied != true }
+            val buckets = Behavior.chart(plotted, from, to, offsetMs = offsetMs)
             val covered = BooleanArray(buckets.size)
             spans.forEach { span ->
                 val a = maxOf(span.first, from)

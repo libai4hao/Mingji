@@ -445,11 +445,6 @@
     <string name="system_counts_row">前台 %1$s 次 · 后台 %2$s 次</string>
     <string name="system_counts_row_refused">前台 %1$s 次 · 后台 %2$s 次 · 被拒绝 %3$s 次</string>
     <string name="system_counts_note">这是手机权限使用记录里累计的次数，包括开始监测之前的时间，也包括揪咪无法实时监测的部分。它只有次数、没有具体时间；“后台”与揪咪其他地方一致，指不在使用中。越早的次数按越长的时段合并保存，所以时间范围的边界是大致的。</string>
-    <string name="section_wakeups">唤醒手机</string>
-    <string name="wakeups_total">唤醒手机 %1$s 次</string>
-    <string name="wakeups_since_boot">从这次开机算起，已开机 %1$s</string>
-    <string name="wakeup_receiver_row">%1$s 次 · %2$s</string>
-    <string name="wakeups_note">这是系统闹钟服务从这次开机起的统计：这个应用的闹钟每把休眠中的手机叫醒一次，就记一次。手机本来就醒着时响的闹钟不算在内。</string>
     <string name="shared_uid_note">这个身份（UID %2$s）由 %1$s 个组件共用：%3$s。网络连接和流量只能对应到身份，分不出是其中哪一个发起的。</string>
     <plurals name="dest_conversations">
         <item quantity="other">%1$s 次连接</item>

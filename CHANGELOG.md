@@ -6,6 +6,10 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Refused attempts no longer add to what the app is shown to have used: the totals, the per-app ranking, the charts and the system's own slot counts count what went through, and a refusal stays listed on the app's page. A slot the system counted before monitoring began no longer includes them either, so the two halves of one curve read the same way.
+- An app's page no longer has a row of alarm wakeups: those were the alarm service's totals since the phone started, not what happened in the range the page was showing (probe protocol 29).
+- A monitor that stopped recording without being shut down exits after a minute and lets a new start take over, instead of staying on as one that looks running and records nothing.
+
 - Check the monitor's spool for free space when a segment is finished and every few hundred events, not for each event: a check lists the segments and asks the file system, tens of system calls that a busy session would pay several times a second.
 - An older build installed over a newer one starts the record over instead of failing to open the database; the history is what this phone observed, and the app opens.
 - Remove five string resources no screen used.

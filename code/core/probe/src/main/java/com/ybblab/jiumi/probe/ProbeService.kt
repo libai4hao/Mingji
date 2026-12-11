@@ -250,6 +250,9 @@ internal class ProbeService(
         spool.append(JSONObject().put("kind", "monitor").put("state", "stop").put("reason", reason)
             .put("t", System.currentTimeMillis()))
         stopPartial = partial
+        // The app follows with shutdown once it has read the rest. A monitor left stopped would look
+        // running to the app while recording nothing, so it goes on its own when none follows.
+        mainHandler.postDelayed({ ProbeMain.exit(0, "stopped and no shutdown followed") }, STOPPED_EXIT_MS)
         return partial
     }
 
@@ -406,15 +409,6 @@ internal class ProbeService(
         val result = Shell.run(listOf("dumpsys", "activity", "processes", pkg), timeoutMs = 5_000)
         if (result.exitCode == 0) PackageDump.processRunning(result.output, user) else null
     }.getOrNull()
-
-    override fun alarmWakeups(packageName: String): String {
-        enforceOwner()
-        require(PACKAGE_NAME.matches(packageName)) { "not a package name" }
-        val user = Binder.getCallingUid() / PER_USER_RANGE
-        val dump = Shell.run(listOf("dumpsys", "alarm"), timeoutMs = 30_000).output
-        return (AlarmWakeups.parse(dump, packageName, user) ?: JSONObject())
-            .put("sinceBootMs", SystemClock.elapsedRealtime()).toString()
-    }
 
     override fun locationProviders(): String {
         enforceOwner()
@@ -593,6 +587,8 @@ internal class ProbeService(
         /** Failure kinds the app turns into its own statuses; stripped before the text reaches the UI. */
         const val BACKUP_UNVERIFIED_PREFIX = "BACKUP_UNVERIFIED: "
         const val NOT_APPLIED_PREFIX = "NOT_APPLIED: "
+        /** Well past the app's own wait for a stop (30 s) between finishRecording and shutdown. */
+        const val STOPPED_EXIT_MS = 60_000L
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }
 }

@@ -488,16 +488,6 @@ class MonitorController(
 
     fun backupIcon(pkg: String): android.graphics.Bitmap? = backups.icon(pkg)
 
-    /** How often [pkg]'s alarms woke the phone since it started; null while the monitor is not running. */
-    suspend fun wakeups(pkg: String): com.ybblab.jiumi.data.Wakeups? = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        val ownUser = Process.myUid() / PER_USER_RANGE * PER_USER_RANGE
-        if (monitoringExclusions.value.blocks(ownUser, pkg, now - SystemClock.elapsedRealtime(), now)) return@withContext null
-        val service = probe.service.value ?: return@withContext null
-        runCatching { service.alarmWakeups(pkg) }.getOrNull()
-            ?.let { com.ybblab.jiumi.data.Wakeups.parse(it, pkg, System.currentTimeMillis()) }
-    }
-
     /** How a management action ended. */
     enum class ManageStatus {
         DONE, DISABLED, REMOVED, NO_MONITOR, FAILED, PERMISSION_DENIED, NOT_APPLIED, UNVERIFIED,

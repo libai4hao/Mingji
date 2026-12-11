@@ -101,10 +101,6 @@ fun AppDetailScreen(
         state.allowRemovePreinstalled) {
         value = key.pkg?.let { controller.managed(it) }
     }
-    // Read from the system while the monitor runs; nothing to show without it.
-    val wakeups by produceState<com.ybblab.jiumi.data.Wakeups?>(null, key.pkg, state.running) {
-        value = key.pkg?.takeIf { state.running }?.let { controller.wakeups(it) }
-    }
     val name = managed?.backup?.takeIf { managed?.facts == null }?.label
         ?: key.pkg?.takeIf { key.uid < 0 } ?: labels.label(key)
     val routine = detail?.routine ?: false
@@ -264,8 +260,6 @@ fun AppDetailScreen(
             }
         }
 
-        wakeups?.takeIf { it.total > 0 }?.let { wakeupItems(it) }
-
         // Network activity, one list: where it connected, latest first, each with how often its domain was
         // looked up; then the domains it only looked up. Apart from what it read.
         val destinations = detail?.destinations.orEmpty()
@@ -337,26 +331,7 @@ fun AppDetailScreen(
     }
 }
 
-/** How often the app's alarms woke the phone since it started, in all and per alarm. */
-private fun androidx.compose.foundation.lazy.LazyListScope.wakeupItems(w: com.ybblab.jiumi.data.Wakeups) {
-    item { GroupTitle(stringResource(R.string.section_wakeups), Modifier.padding(top = 24.dp)) }
-    item {
-        Card {
-            ListRow(stringResource(R.string.wakeups_total, formatCount(w.total)),
-                subtitle = stringResource(R.string.wakeups_since_boot, formatDuration(w.sinceBootMs)),
-                leading = { IconTile(JiumiIcons.Alarm) })
-            w.receivers.forEach { r ->
-                InsetDivider(start = 16.dp)
-                ListRow(r.name, subtitle = stringResource(R.string.wakeup_receiver_row, formatCount(r.wakes),
-                    stringResource(R.string.recent_at, shortTime(r.lastAt))))
-            }
-        }
-    }
-    item {
-        Text(stringResource(R.string.wakeups_note), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
-    }
-}
+
 
 /** An address: time first, then where, how often and how much when the platform counts it. */
 @Composable

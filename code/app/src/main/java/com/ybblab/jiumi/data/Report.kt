@@ -6,6 +6,7 @@ package com.ybblab.jiumi.data
 data class AppKey(val uid: Int, val pkg: String?)
 
 /**
+ * Counts what went through: a refused attempt gave the app nothing and is counted on the app's own page.
  * [byApp]: event count per app, largest first. [background] counts events while the app was in the
  * background or the screen was off; [last] is the latest event end.
  */
@@ -27,6 +28,7 @@ data class Attention(val id: String, val apps: List<AppKey>)
 
 data class AppSummary(
     val key: AppKey,
+    /** Accesses that went through; refused ones are [denied]. */
     val accesses: Int,
     val calls: Int,
     val categories: List<String>,
@@ -73,7 +75,7 @@ data class Peak(val category: String, val count: Int, val from: Long, val to: Lo
 
 /**
  * One of the system's own time slots, [from] to [to]: how often [key] used [category] in it by the
- * system's long-term count ([count], refusals of what it asked for included), [background] of it
+ * system's long-term count ([count], refusals left out), [background] of it
  * while not in front. The system keeps these for weeks, also before monitoring began, but only per slot.
  */
 data class SystemSlot(val from: Long, val to: Long, val key: AppKey, val category: String, val count: Long, val background: Long)
@@ -279,7 +281,7 @@ class ReportBuilder(
                 isUnattended(c.first.state, c.first.screen))
         }
         val eventsByKey = events.groupBy { it.key }
-        val categories = events.groupBy { it.category }.map { (id, list) ->
+        val categories = events.filter { !it.denied }.groupBy { it.category }.map { (id, list) ->
             val byApp = list.groupBy({ it.key }, { it.count }).map { (k, v) -> k to v.sum() }.sortedByDescending { it.second }
             CategorySummary(id, list.sumOf { it.count }, byApp, list.filter { it.unattended }.sumOf { it.count }, list.maxOf { it.end })
         }.associateBy { it.id }
@@ -316,7 +318,7 @@ class ReportBuilder(
                 .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
             AppSummary(
                 key = key,
-                accesses = accesses.sumOf { it.first.count },
+                accesses = accesses.filter { !it.first.denied }.sumOf { it.first.count },
                 calls = calls.sumOf { it.first.count },
                 categories = categoryWeights.entries.sortedByDescending { it.value }.map { it.key },
                 last = maxOf(accesses.maxOfOrNull { maxOf(it.first.t, it.first.end) } ?: 0L,
@@ -355,7 +357,7 @@ class ReportBuilder(
             rows.mapNotNull { r ->
                 val category = rules.categoryOf(r.op) ?: return@mapNotNull null
                 if (r.op in rules.activeOnlyOps || r.op in rules.callConfirmedOps) return@mapNotNull null
-                SystemSlot(r.from, r.to, key, category, r.fg + r.bg + rejected(r), r.bg).takeIf { it.count > 0 }
+                SystemSlot(r.from, r.to, key, category, r.fg + r.bg, r.bg).takeIf { it.count > 0 }
             }
         }
         return Report(from, groups, apps, attention(apps), timeline, categoryGroups(), rules.groups.associate { it.id to it.icon },

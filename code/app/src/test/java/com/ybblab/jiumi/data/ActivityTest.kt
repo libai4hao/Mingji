@@ -65,12 +65,22 @@ class ActivityTest {
         assertEquals(2, activity.backgroundTotal)
     }
 
-    @Test fun aRefusedReadRaisesNothing() {
+    @Test fun aRefusedReadRaisesNothingAndStaysOutOfTheChart() {
         val activity = Activity.of(listOf(read(slot(0) + 1_000, state = "bg", denied = true)), raised, listOf(app()),
             from, to, spans = listOf(from..to))
         assertTrue(activity.hits[0].byItem.isEmpty())
         assertEquals(0, activity.background[0])
         assertEquals(0, activity.hits[0].total)
+        // A refused attempt gave the app nothing: the slot it tried in holds what went through, which is nothing.
+        assertEquals(0, activity.values[0])
+        assertEquals(0, activity.total)
+    }
+
+    @Test fun aRefusedReadLeavesTheAllowedOneInTheSameSlot() {
+        val activity = Activity.of(listOf(read(slot(0) + 1_000, count = 2), read(slot(0) + 2_000, denied = true)),
+            raised, listOf(app()), from, to, spans = listOf(from..to))
+        assertEquals(2, activity.values[0])
+        assertEquals(2, activity.total)
     }
 
     @Test fun aRecordNoAttentionItemNamesStillCountsAsBackground() {
