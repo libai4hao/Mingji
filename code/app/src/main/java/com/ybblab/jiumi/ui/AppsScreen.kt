@@ -113,7 +113,8 @@ fun AppsScreen(controller: MonitorController, labels: AppLabels, onOpenApp: (App
     // Read again after every report, which follows each change made here. The phone's own list comes
     // first and at once (the last one shown, before that); the monitor's, which fills in apps some
     // phones hide, follows only when it is due, since it costs a round of shell commands.
-    val apps by produceState(lastListed, state.ledger, state.running) {
+    val revision by controller.appListRevision.collectAsStateWithLifecycle()
+    val apps by produceState(lastListed, state.ledger, state.running, revision) {
         suspend fun named(list: List<ListedApp>) = withContext(Dispatchers.IO) {
             list.map { it to (it.backup?.label ?: if (it.uid >= 0) labels.label(AppKey(it.uid, it.pkg)) else it.pkg) }
                 .sortedWith(compareBy({ AppGroup.of(it.first).ordinal }, { it.second.lowercase() }))

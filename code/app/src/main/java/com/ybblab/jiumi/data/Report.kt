@@ -33,7 +33,6 @@ data class AppSummary(
     val last: Long,
     val background: Int,
     val denied: Int,
-    val processStarts: Int,
     val destinations: Int,
     val traffic: NetworkUsage.Traffic?,
     /** TCP bytes sent over the recorded connections (lower bound). */
@@ -269,7 +268,6 @@ class ReportBuilder(
         val previous = if (reuseGroups) synchronized(groupedByWindow) { groupedByWindow[from] }.orEmpty() else emptyMap()
         val next = if (reuseGroups) HashMap<AppKey, GroupedRecords>() else null
         val data = classify(store.accesses(from, to), store.calls(from, to))
-        val starts = store.processStartCounts(from, to)
         val keyedAccesses = data.accesses.map { AppKey(it.first.uid, it.first.pkg) to it }
         val keyedCalls = data.calls.map { callKey(it.first) to it }
 
@@ -331,7 +329,6 @@ class ReportBuilder(
                     calls.filter { isUnattended(it.first.state, it.first.screen) }
                         .sumOf { it.first.count },
                 denied = accesses.filter { it.first.denied }.sumOf { it.first.count },
-                processStarts = starts[key] ?: 0,
                 destinations = nets.map { it.label }.toSet().size,
                 traffic = trafficByKey[key],
                 uploaded = nets.sumOf { it.connection.sent ?: 0L },

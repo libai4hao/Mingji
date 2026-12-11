@@ -69,18 +69,6 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
     var state by remember(key, kind) { mutableStateOf<JSONObject?>(null) }
     var pending by remember(key, kind) { mutableStateOf(true) }
     var lastAction by remember(key, kind) { mutableStateOf(readAction to "") }
-    fun refresh(action: String, permission: String = "") {
-        if (pending) return
-        pending = true
-        policySaveFailed = false
-        lastAction = action to permission
-        scope.launch {
-            state = controller.appAccess(key, action, permission).also {
-                policySaveFailed = it?.optBoolean("policySaveFailed") == true
-            }
-            pending = false
-        }
-    }
     // App ops are not permissions, so they are read and changed on their own, once the permissions say
     // which of them this app can use.
     val opRules = remember(context) {
@@ -98,6 +86,21 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
         scope.launch {
             ops = if (requested == null || names.isEmpty()) null else controller.appAccess(key, "ops", names.joinToString(","))
             opsPending = false
+        }
+    }
+    fun refresh(action: String, permission: String = "") {
+        if (pending) return
+        pending = true
+        policySaveFailed = false
+        lastAction = action to permission
+        scope.launch {
+            state = controller.appAccess(key, action, permission).also {
+                policySaveFailed = it?.optBoolean("policySaveFailed") == true
+            }
+            pending = false
+            // A permission granted or taken away decides which operations the app can use, so the
+            // operation list is read again instead of showing what the old grant allowed.
+            if (kind == AccessKind.PERMISSIONS && action != readAction) readOps(state)
         }
     }
     fun changeOp(op: String, allow: Boolean) {

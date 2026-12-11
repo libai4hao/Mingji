@@ -306,14 +306,19 @@ class MonitorController(
 
     /** The current user's packages and backups, along with the device's system modules. */
     suspend fun listedApps(fresh: Boolean = false): List<ListedApp> = withContext(Dispatchers.IO) {
+        val revision = _appListRevision.value
+        if (!fresh) listedCache?.let { (at, list) -> if (at == revision) return@withContext list }
         val saved = backups.list().associateBy { it.pkg }
         val catalog = if (fresh) shellCatalog() else keptShellCatalog()
         if (fresh) scope.launch(Dispatchers.IO) { checkFreezes() }
         val lapsed = Freezes.lapsedSince(store.userActions(0, Long.MAX_VALUE)).keys
         val present = packageFacts.all(catalog.packages).mapNotNull { listedApp(it, lapsed) }
         val known = present.map { it.pkg }.toSet()
-        present + saved.values.filter { it.pkg !in known }.map { ListedApp(it.pkg, it.uid, AppState.DELETED, it) } +
+        val list = present +
+            saved.values.filter { it.pkg !in known }.map { ListedApp(it.pkg, it.uid, AppState.DELETED, it) } +
             catalog.modules.orEmpty().map { ListedApp(it.pkg, -1, null, module = true) }
+        listedCache = revision to list
+        list
     }
 
     private fun listedApp(f: PackageFacts, lapsed: Set<String> = emptySet()): ListedApp? {
@@ -443,6 +448,21 @@ class MonitorController(
     fun shellListStale(): Boolean = probe.service.value != null &&
         (shellReadAt == 0L || android.os.SystemClock.elapsedRealtime() - shellReadAt > SHELL_LIST_MAX_AGE_MS)
 
+    /**
+     * How often an action here changed the listed apps, so a screen that keeps its own copy can read
+     * it again only after a change instead of on every visit.
+     */
+    private val _appListRevision = MutableStateFlow(0)
+    val appListRevision: StateFlow<Int> = _appListRevision.asStateFlow()
+
+    /** The last list and the revision it belongs to, so a repeated read does not list the device again. */
+    @Volatile private var listedCache: Pair<Int, List<ListedApp>>? = null
+
+    private fun appsChanged() {
+        listedCache = null
+        _appListRevision.update { it + 1 }
+    }
+
     private fun shellCatalogJson(): JSONObject? = synchronized(shellCatalogFile) {
         runCatching { JSONObject(shellCatalogFile.readFully().decodeToString()) }.getOrNull()
     }
@@ -515,6 +535,7 @@ class MonitorController(
             }
             if (ok || status == ManageStatus.UNVERIFIED) runCatching { shellPackages() }
             if (ok) store.insertUserAction(JiumiStore.UserAction(System.currentTimeMillis(), m.facts?.uid ?: m.backup?.uid ?: -1, pkg, action.id))
+            appsChanged()
             refresh()
             if (!ok) return@withLock ManageResult(status, asRoot = response?.optBoolean("root") == true)
             val running = response?.opt("running") as? Boolean
@@ -615,6 +636,7 @@ class MonitorController(
         }
         if (found > 0) {
             android.util.Log.i(TAG, "freezes lapsed: $found")
+            appsChanged()
             refresh()
         }
     }
@@ -654,6 +676,7 @@ class MonitorController(
     /** Throws away the backup of a deleted app; it can no longer be installed again from here. */
     suspend fun discardBackup(pkg: String) = withContext(Dispatchers.IO) {
         backups.delete(pkg)
+        appsChanged()
         refresh()
     }
 

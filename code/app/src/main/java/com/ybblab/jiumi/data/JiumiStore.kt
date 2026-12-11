@@ -502,25 +502,6 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         }
     }
 
-    fun processStartCounts(from: Long, to: Long): Map<AppKey, Int> = readableDatabase.rawQuery(
-        "SELECT uid, process, component, COUNT(*) FROM process_start WHERE t >= ? AND t <= ? GROUP BY uid, process, component",
-        arrayOf(from.toString(), to.toString())
-    ).use { c ->
-        buildMap {
-            while (c.moveToNext()) {
-                val uid = c.getInt(0)
-                val component = c.getString(2)
-                val process = c.getString(1)
-                if (hidesProcessStart(uid, process, component)) continue
-                val app = processStartKey(uid, process, component)
-                val uidOnly = AppKey(uid, null)
-                val count = c.getInt(3)
-                put(app, (get(app) ?: 0) + count)
-                if (!exclusions.hides(uid)) put(uidOnly, (get(uidOnly) ?: 0) + count)
-            }
-        }
-    }
-
     private fun hidesProcessStart(uid: Int, process: String, component: String): Boolean =
         MonitoringExclusions.hostingPackage(component)?.let { exclusions.hides(uid, it) }
             ?: exclusions.hidesProcess(uid, process)

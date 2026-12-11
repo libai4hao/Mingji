@@ -18,6 +18,10 @@ Versions follow [Semantic Versioning](https://semver.org).
 - An update check that fails returns its row to the resting state instead of leaving it on "checking" until the page is reopened.
 - An app whose label is empty is shown as it is instead of freezing the screen it is listed on.
 - The wait for Shizuku's permission dialog is bounded at two minutes: a dialog dismissed without an answer no longer blocks authorizing for the rest of the run.
+- A build made from this repository asks this repository for updates, so its own releases are the ones it offers.
+- An app's screen reads its operations again as soon as a permission is granted or taken away, instead of showing what the old grant allowed until the page is opened again.
+- The Apps tab keeps its list until something here changes it, so coming back to the tab does not list every package on the device again.
+- A report no longer counts each app's process starts, a figure no screen displays.
 
 ## [0.7.2] - 2026-12-11
 

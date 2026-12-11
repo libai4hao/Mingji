@@ -18,7 +18,7 @@ class ActivityTest {
     private val from = noon() + 30 * STEP
     private val to = from + 12 * STEP
 
-    private fun app() = AppSummary(key, 0, 0, emptyList(), 0, 0, 0, 0, 0, null)
+    private fun app() = AppSummary(key, 0, 0, emptyList(), 0, 0, 0, 0, null)
 
     private fun read(t: Long, count: Int = 1, state: String = "top", screen: Boolean? = true, denied: Boolean = false,
                      category: String = CONTACTS) = LogEntry(key, TimelineItem.AccessItem(
