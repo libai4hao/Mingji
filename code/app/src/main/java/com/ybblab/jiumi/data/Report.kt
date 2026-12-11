@@ -100,8 +100,6 @@ class Report(
     internal val latestNetwork = timeline.firstOrNull { it.item is TimelineItem.NetItem ||
         (it.item as? TimelineItem.Segment)?.head is TimelineItem.NetItem }?.item?.t
 
-    fun isRoutine(key: AppKey): Boolean = apps.firstOrNull { it.key == key }?.kind?.id in routineKinds
-
     val networkApps: List<AppSummary> get() = apps.filter { it.traffic != null || it.destinations > 0 }
         .sortedWith(compareByDescending<AppSummary> { it.sentInBackground }.thenByDescending { it.uploaded }
             .thenByDescending { it.traffic?.total ?: 0L })

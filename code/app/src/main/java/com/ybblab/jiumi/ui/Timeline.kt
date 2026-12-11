@@ -73,7 +73,9 @@ internal fun <T> rememberTimeline(
     var index by remember(reuseKey) {
         mutableStateOf(snapshot?.index?.takeIf { snapshot.reuseKey == reuseKey })
     }
-    LaunchedEffect(source, query) {
+    // Keyed on the reuse key too: a new key replaces the state this effect writes to, and a select
+    // started under the old one would land nowhere.
+    LaunchedEffect(source, query, reuseKey) {
         if (index != null && snapshot?.source === source && snapshot.query == query) return@LaunchedEffect
         if (index != null) snapshotFlow { state.isScrollInProgress }.first { !it }
         val next = withContext(Dispatchers.Default) { source.select(matches) }
