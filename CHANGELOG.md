@@ -4,6 +4,13 @@ Notable changes to Jiumi, newest first. The English in-app update notes come fro
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- A permission overview no longer closes when one app declares permissions of several groups: each row is now identified by its group and user as well as its package, instead of the repeated key crashing the list.
+- Disabling an app under Shizuku while the monitor is not running now takes effect at once; before, starting the monitor waited on the change lock the change itself held, and the request sat out a minute-long timeout.
+- A truncated or failed AppOps dump no longer fails the whole refresh: the first page reports nothing and the next scheduled read tries again from the same point. A failure in the middle of paging is still reported, since a short page would be taken for the end of the record.
+- Stopping monitoring no longer fails when a perfetto trace will not drain: the stuck trace is killed, the stop completes, and what was recorded is kept and reported as incomplete.
+
 ## [0.14.1] - 2026-12-12
 
 - Stopping domain recording from its notification now turns the setting off as well; before, the switch stayed on with nothing recorded, and recording started again the next time Jiumi was opened.
