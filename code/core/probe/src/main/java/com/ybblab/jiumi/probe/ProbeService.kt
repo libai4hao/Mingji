@@ -108,26 +108,35 @@ internal class ProbeService(
 
     override fun readDiscreteHistory(fromTime: Long, offset: Int, max: Int): String {
         enforceOwner()
-        val latestOnly = Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !appOpsDumpOptions.hasIncludeDiscrete
-        if (!latestOnly && !appOpsDumpOptions.hasIncludeDiscrete) {
-            return DiscreteHistory.page(emptyList(), 0, 1).toString()
-        }
-        synchronized(discreteLock) {
-            val rows = if (offset == 0) {
-                discreteSnapshot = null
-                val snapshot = if (latestOnly) {
-                    val dump = runAppOpsDump(emptyList()) { it == DiscreteHistory.APP_OPS_STATE }
-                    DiscreteHistory.parseLatest(dump, watchedOps, fromTime, System.currentTimeMillis(), spool.exclusions)
+        return try {
+            val latestOnly = Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !appOpsDumpOptions.hasIncludeDiscrete
+            if (!latestOnly && !appOpsDumpOptions.hasIncludeDiscrete) {
+                DiscreteHistory.page(emptyList(), 0, 1).toString()
+            } else synchronized(discreteLock) {
+                val rows = if (offset == 0) {
+                    discreteSnapshot = null
+                    val snapshot = if (latestOnly) {
+                        val dump = runAppOpsDump(emptyList()) { it == DiscreteHistory.APP_OPS_STATE }
+                        DiscreteHistory.parseLatest(dump, watchedOps, fromTime, System.currentTimeMillis(), spool.exclusions)
+                    } else {
+                        DiscreteHistory.parse(readAppOpsDump(discrete = true), watchedOps, fromTime, spool.exclusions)
+                    }
+                    snapshot.also { discreteSnapshot = DiscreteSnapshot(fromTime, it) }
                 } else {
-                    DiscreteHistory.parse(readAppOpsDump(discrete = true), watchedOps, fromTime, spool.exclusions)
+                    checkNotNull(discreteSnapshot?.takeIf { it.from == fromTime }?.rows) { "Missing discrete AppOps snapshot" }
                 }
-                snapshot.also { discreteSnapshot = DiscreteSnapshot(fromTime, it) }
-            } else {
-                checkNotNull(discreteSnapshot?.takeIf { it.from == fromTime }?.rows) { "Missing discrete AppOps snapshot" }
+                val page = DiscreteHistory.page(rows, offset, max.coerceIn(1, MAX_HISTORY_PER_READ))
+                if (!page.getBoolean("more")) discreteSnapshot = null
+                page.toString()
             }
-            val page = DiscreteHistory.page(rows, offset, max.coerceIn(1, MAX_HISTORY_PER_READ))
-            if (!page.getBoolean("more")) discreteSnapshot = null
-            return page.toString()
+        } catch (error: RuntimeException) {
+            // A truncated or failed dump used to fail the whole sync. Report nothing on the first
+            // page instead: the app keeps its own time cursor, so the next scheduled read starts
+            // from the same point. A failure further in is rethrown, though: the reader takes a
+            // short page for the end of the record, so an empty one there would end it early.
+            if (offset != 0) throw error
+            ProbeMain.log("discrete appops history unavailable: ${error.message}")
+            DiscreteHistory.page(emptyList(), 0, 1).toString()
         }
     }
 
@@ -136,25 +145,33 @@ internal class ProbeService(
 
     override fun readHistoricalOps(sinceTime: Long, skip: Int, max: Int): String {
         enforceOwner()
-        // Android 11's regular dump exposes access timestamps, but no historical counts.
-        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !appOpsDumpOptions.hasHistory) return "[]"
-        synchronized(historyLock) {
-            val slots = if (skip == 0) {
-                historySnapshot = null
-                val dump = readAppOpsDump(discrete = false)
-                val discreteDump = if (AppOpsHistoryTable.contains(dump, AppOpsHistoryTable.AGGREGATED))
-                    readAppOpsDump(discrete = true) else null
-                AppOpsHistory.parse(dump, watchedOps, sinceTime, System.currentTimeMillis(),
-                    spool.exclusions, discreteDump, ::isMakerOp)
-                    .also { historySnapshot = HistorySnapshot(sinceTime, it) }
-            } else {
-                checkNotNull(historySnapshot?.takeIf { it.since == sinceTime }?.slots) { "Missing AppOps snapshot" }
+        return try {
+            // Android 11's regular dump exposes access timestamps, but no historical counts.
+            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !appOpsDumpOptions.hasHistory) "[]"
+            else synchronized(historyLock) {
+                val slots = if (skip == 0) {
+                    historySnapshot = null
+                    val dump = readAppOpsDump(discrete = false)
+                    val discreteDump = if (AppOpsHistoryTable.contains(dump, AppOpsHistoryTable.AGGREGATED))
+                        readAppOpsDump(discrete = true) else null
+                    AppOpsHistory.parse(dump, watchedOps, sinceTime, System.currentTimeMillis(),
+                        spool.exclusions, discreteDump, ::isMakerOp)
+                        .also { historySnapshot = HistorySnapshot(sinceTime, it) }
+                } else {
+                    checkNotNull(historySnapshot?.takeIf { it.since == sinceTime }?.slots) { "Missing AppOps snapshot" }
+                }
+                val page = org.json.JSONArray()
+                val end = minOf(slots.length(), skip + max.coerceIn(1, MAX_HISTORY_SLOTS))
+                for (i in skip until end) page.put(slots.get(i))
+                if (end == slots.length() && page.length() < max) historySnapshot = null
+                page.toString()
             }
-            val page = org.json.JSONArray()
-            val end = minOf(slots.length(), skip + max.coerceIn(1, MAX_HISTORY_SLOTS))
-            for (i in skip until end) page.put(slots.get(i))
-            if (end == slots.length() && page.length() < max) historySnapshot = null
-            return page.toString()
+        } catch (error: RuntimeException) {
+            // Same rule as the discrete record: only the first page may report an empty read, since
+            // the reader treats a short page as the end of the record and replaces the whole window.
+            if (skip != 0) throw error
+            ProbeMain.log("historical appops counts unavailable: ${error.message}")
+            "[]"
         }
     }
 
