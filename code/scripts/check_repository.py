@@ -34,7 +34,7 @@ AIDL_TOKEN = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\w+|[^\s]')
 
 
 def git(root, *args):
-    return subprocess.check_output(["git", *args], cwd=root, text=True)
+    return subprocess.check_output(["git", *args], cwd=root, text=True, encoding="utf-8")
 
 
 def compare_version(old, new, pattern):

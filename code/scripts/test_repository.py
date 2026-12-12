@@ -40,7 +40,7 @@ class RepositoryContractsTest(unittest.TestCase):
         target.write_text(text, encoding="utf-8")
 
     def test_aidl_comments_do_not_require_a_bump_but_contract_edits_do(self):
-        original = (self.root / self.aidl).read_text()
+        original = (self.root / self.aidl).read_text(encoding="utf-8")
         self.put(self.aidl, "// clarification\n" + original)
         self.assertEqual(list(version_errors(self.root, "HEAD")), [])
         self.put(self.aidl, original.replace("interface IProbeService {", "interface IProbeService {\n    void example();"))
@@ -49,7 +49,7 @@ class RepositoryContractsTest(unittest.TestCase):
         self.assertIn("increase ProbeProtocol.VERSION", "\n".join(version_errors(self.root, "HEAD")))
 
     def test_schema_change_needs_both_a_version_bump_and_an_upgrade_step(self):
-        old = (self.root / STORE).read_text()
+        old = (self.root / STORE).read_text(encoding="utf-8")
         step = max(migration_steps(old)) + 1
         # Either form of the statement, so the test survives "IF NOT EXISTS" being added.
         updated = re.sub(r"CREATE TABLE (?:IF NOT EXISTS )?meta \(key TEXT PRIMARY KEY, value INTEGER NOT NULL\)",
@@ -66,7 +66,7 @@ class RepositoryContractsTest(unittest.TestCase):
         self.assertEqual(list(version_errors(self.root, "HEAD")), [])
 
     def test_release_version_changes_need_a_matching_release_commit(self):
-        old = (self.root / BUILD).read_text()
+        old = (self.root / BUILD).read_text(encoding="utf-8")
         identity = build_identity(old)
         major, minor, patch = map(int, identity["version_name"].split("-")[0].split("."))
         version = f"{major}.{minor}.{patch + 1}"

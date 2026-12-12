@@ -28,7 +28,7 @@ def valid_version(value):
 
 
 def run(*args, cwd=ROOT):
-    return subprocess.check_output(args, cwd=cwd, text=True).strip()
+    return subprocess.check_output(args, cwd=cwd, text=True, encoding='utf-8').strip()
 
 
 def build_identity(source):
@@ -49,7 +49,7 @@ def build_identity(source):
 
 
 def tagged_identity(tag, root=ROOT):
-    expected = build_identity((root / GRADLE).read_text())
+    expected = build_identity((root / GRADLE).read_text(encoding='utf-8'))
     if tag != 'v' + expected['version_name']:
         raise ValueError('Tag must be v followed by the exact Gradle versionName')
     commit = run('git', 'rev-parse', 'HEAD', cwd=root)
@@ -139,7 +139,7 @@ def main():
         (args.output / 'notes.zh.md').write_text(notes_zh + '\n', encoding='utf-8')
         print('Tagged source identity and increasing versionCode verified')
     else:
-        expected = json.loads(args.identity.read_text())
+        expected = json.loads(args.identity.read_text(encoding='utf-8'))
         tagged, notes = tagged_identity(expected['tag'])
         if expected != tagged:
             raise ValueError('Prepared identity no longer matches the tagged source')
