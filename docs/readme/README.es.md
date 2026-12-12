@@ -60,7 +60,7 @@ Descubre qué hacen las aplicaciones en primer y segundo plano y decide si conse
 | Función | Qué puedes hacer |
 | --- | --- |
 | Lista de autorización de la monitorización | Elige qué aplicaciones no monitorizar en **Settings › Monitoring › Monitoring allowlist**. Jiumi no crea registros nuevos de ellas y oculta los guardados. Al quitar una, vuelven a mostrarse. La actividad del período excluido no se recupera. |
-| Notificaciones | Durante la monitorización, una notificación muestra el tiempo transcurrido y un botón de detención. Puedes desactivarla en **Settings › Notifications**. Con **Show summary** muestra **los accesos de la sesión y cuántos fueron en segundo plano**, sin nombrar aplicaciones. Con **Attention alerts** recibirás un aviso cuando se detecte un nuevo motivo de atención, una vez por aplicación y motivo en cada sesión. |
+| Notificaciones | Durante la monitorización, una notificación muestra el tiempo transcurrido y un botón de detención. Puedes desactivarla en **Settings › Notifications**. Al detener, Jiumi espera a que el monitor termine; si no se confirma en 30 segundos, la tarjeta explica el motivo y ofrece **End anyway**. Con **Show summary** muestra **los accesos de la sesión y cuántos fueron en segundo plano**, sin nombrar aplicaciones. Con **Attention alerts** recibirás un aviso cuando se detecte un nuevo motivo de atención, una vez por aplicación y motivo en cada sesión. |
 | Exportación de registros | En **Settings › Logs › Export logs**, guarda los registros de un período en un archivo ZIP: los registros uno por uno, las sesiones de monitorización, las tablas sin procesar y un `summary.md` con los totales y los motivos de inicio de procesos. |
 
 ## Gestión de aplicaciones

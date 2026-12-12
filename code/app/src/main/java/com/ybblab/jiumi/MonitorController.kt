@@ -1331,17 +1331,18 @@ class MonitorController(
             }
             val stopped = withTimeoutOrNull(STOP_TIMEOUT_MS) { work.await() }
                 ?: Result.failure(java.util.concurrent.TimeoutException("monitor did not finish in ${STOP_TIMEOUT_MS / 1000}s"))
+            val problem = stopProblem(answered = stopped.isSuccess, traceIncomplete = stopped.getOrNull() == true)
             if (stopped.isFailure) {
                 android.util.Log.w(TAG, "Could not finish monitoring", stopped.exceptionOrNull())
                 note("stop not confirmed", stopped.exceptionOrNull())
-                local.update { it.copy(busy = null, problem = Problem.STOP) }
+                local.update { it.copy(busy = null, problem = problem) }
                 return@launch
             }
             val now = System.currentTimeMillis()
             store.sessions().filter { it.end == null }.forEach { store.endSession(it.id, now) }
             showSessionChange(opened = false)
             showIndicator()
-            local.update { it.copy(busy = null, problem = Problem.STOP_PARTIAL.takeIf { stopped.getOrThrow() }) }
+            local.update { it.copy(busy = null, problem = problem) }
             refresh()
             // Closing a legacy listener can restart adbd, so wait until the session is finished.
             if (probe.service.value == null) runCatching { pairing.closePendingLocalListener() }
@@ -1831,8 +1832,6 @@ class MonitorController(
         const val CONNECT_TIMEOUT_MS = 30_000L
         const val RESUME_DELAY_MS = 3_000L
         const val START_TIMEOUT_MS = 15_000L
-        /** How long a stop waits for the monitor to save its last records and go. */
-        const val STOP_TIMEOUT_MS = 30_000L
         const val PROBE_SHELL_MS = 30_000L
         /** A background read runs three platform commands, each bounded on the monitor's side; this bounds the page. */
         const val BACKGROUND_READ_TIMEOUT_MS = 60_000L
@@ -1878,3 +1877,27 @@ internal fun ShizukuFailure.startProblem(commandProblem: MonitorController.Probl
         ShizukuFailure.SERVICE -> MonitorController.Problem.SHIZUKU_SERVICE
         ShizukuFailure.COMMAND -> commandProblem
     }
+
+/**
+ * How long a stop waits for the monitor to save its last records and go. Past it the stop counts as
+ * unconfirmed, and the session can still be ended.
+ */
+internal const val STOP_TIMEOUT_MS = 30_000L
+
+/**
+ * What a stop attempt leaves the session with, decided only by whether the monitor answered within
+ * [STOP_TIMEOUT_MS] and whether it could close the trace.
+ *
+ * A monitor that does not answer leaves the session running: the records already saved stay, the stop
+ * button retries, and [MonitorController.Problem.STOP] is what makes the card offer ending anyway. A
+ * monitor that answers ends the session, and says so when the trace was cut.
+ */
+internal fun stopProblem(answered: Boolean, traceIncomplete: Boolean): MonitorController.Problem? = when {
+    !answered -> MonitorController.Problem.STOP
+    traceIncomplete -> MonitorController.Problem.STOP_PARTIAL
+    else -> null
+}
+
+/** Whether the card offers to end the session anyway: only after a stop the monitor did not confirm. */
+internal val MonitorController.Problem?.allowsEndAnyway: Boolean
+    get() = this == MonitorController.Problem.STOP

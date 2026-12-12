@@ -58,7 +58,7 @@ See what apps do in the foreground and background, then decide to keep, restrict
 | Feature | What you can do |
 | --- | --- |
 | Monitoring allowlist | Choose apps not to monitor under Settings › Monitoring › Monitoring allowlist. Jiumi makes no new records for them and hides saved ones. Removing an app shows its records again. Activity while excluded is never backfilled. |
-| Notifications | While monitoring, a notification shows how long it has run, with a stop button; turn it off in Settings › Notifications. With Show summary on, it shows the session’s **accesses and how many were in the background**, naming no app. With Attention alerts on, you are notified when an app newly raises an item that needs attention, once per app and item in a session. |
+| Notifications | While monitoring, a notification shows how long it has run, with a stop button; turn it off in Settings › Notifications. Stopping waits for the monitor to finish, and if that is not confirmed within 30 seconds the card says so and offers End anyway. With Show summary on, it shows the session’s **accesses and how many were in the background**, naming no app. With Attention alerts on, you are notified when an app newly raises an item that needs attention, once per app and item in a session. |
 | Log export | In Settings › Logs › Export logs, save records for a selected time range as a ZIP: the records one by one, each monitoring session, the raw tables, and a `summary.md` of totals with the reasons processes were started. |
 
 ## Manage apps

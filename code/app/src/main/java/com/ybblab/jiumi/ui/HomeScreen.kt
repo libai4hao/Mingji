@@ -83,6 +83,7 @@ import com.ybblab.jiumi.access.RootShell
 import com.ybblab.jiumi.R
 import com.ybblab.jiumi.access.unavailable
 import com.ybblab.jiumi.startProblem
+import com.ybblab.jiumi.allowsEndAnyway
 import com.ybblab.jiumi.adb.AirModePairingManager.PairingState
 import com.ybblab.jiumi.adb.AirModePairingManager.PairingTrustState
 import com.ybblab.jiumi.adb.messageRes
@@ -535,7 +536,7 @@ private fun SessionStrip(state: MonitorController.UiState, controller: MonitorCo
             message = if (state.busy == Busy.STOPPING) stringResource(R.string.monitor_saving) else statusMessage(state)
         )
         // Retrying is offered by the stop button; when the monitor keeps not answering, the session can still end.
-        if (state.problem == Problem.STOP && state.busy == null) {
+        if (state.problem.allowsEndAnyway && state.busy == null) {
             TextButton(onClick = controller::endAnyway) { Text(stringResource(R.string.action_end_anyway)) }
         }
     }
