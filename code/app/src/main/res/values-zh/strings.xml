@@ -269,7 +269,7 @@
     <string name="settings_notice_summary">显示监测摘要</string>
     <string name="settings_notice_alerts">需要关注提醒</string>
     <string name="settings_notice_desc">监测时在通知栏显示已监测的时长和停止按钮。摘要会加上这次监测的访问次数和后台次数；提醒会在有应用新出现需要关注的行为时通知你，同一次监测里，同一个应用的同一项只提醒一次。两者在亮屏时大约每分钟同步一次记录，会多用一点电。锁屏上不显示应用名。</string>
-    <string name="settings_notice_off_desc">关闭后监测照常进行，状态只在揪咪里显示。</string>
+    <string name="settings_notice_off_desc">关闭后监测照常进行，状态只在揪咪里显示。域名记录的通知不受这里影响。</string>
     <string name="settings_notice_blocked">揪咪的通知已关闭，点按打开系统设置。</string>
     <string name="catd_location_precise">使用精确位置权限获取所在位置，可精确到几米，能看出你在哪栋楼、哪个门店。</string>
     <string name="catd_location_coarse">使用粗略位置权限获取所在位置，精度约在一个街区到几公里，能看出你在哪个片区。</string>

@@ -274,7 +274,7 @@
     <string name="settings_notice_summary">Show summary</string>
     <string name="settings_notice_alerts">Attention alerts</string>
     <string name="settings_notice_desc">While monitoring, the notification shows how long it has run and a button to stop. The summary adds this session\'s accesses and how many were in the background; alerts tell you when an app is newly raised for attention, once per app and item in each session. Both keep the record up to date about once a minute while the screen is on, which uses a little more battery. The lock screen shows no app names.</string>
-    <string name="settings_notice_off_desc">Monitoring goes on without the notification; its status shows only in Jiumi.</string>
+    <string name="settings_notice_off_desc">Monitoring goes on without the notification; its status shows only in Jiumi. The domain recording notification is not affected.</string>
     <string name="settings_notice_blocked">Notifications from Jiumi are turned off. Tap to open the system settings.</string>
     <string name="catd_location_precise">Gets your location through the precise location permission, down to a few metres: which building or shop you are in.</string>
     <string name="catd_location_coarse">Gets your location through the approximate location permission, to a block or a few kilometres: which area you are in.</string>

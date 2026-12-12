@@ -72,7 +72,8 @@
             android:exported="true"
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
-        <!-- After an update or a restart of the phone, an open monitoring session is started again. -->
+        <!-- After an update or a restart of the phone, an open monitoring session is started again,
+             and domain recording is set up again if the user left it on. -->
         <receiver
             android:name=".ResumeReceiver"
             android:exported="false">

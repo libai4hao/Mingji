@@ -15,8 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The user's choice to record domains, kept across restarts. On, the DNS-only VPN runs whenever
- * the app's process does; the system asks the user once before the first VPN is set up.
+ * The user's choice to record domains, kept across restarts. On, the DNS-only VPN runs whenever the
+ * phone is on: it is set up again after a restart or an update, so a reboot does not end the record
+ * without the user knowing. The system asks the user once before the first VPN is set up.
  */
 class DomainCapture(private val context: Context) {
     private val prefs = context.getSharedPreferences("jiumi_settings", Context.MODE_PRIVATE)
@@ -57,12 +58,14 @@ class DomainCapture(private val context: Context) {
     }
 
     /**
-     * Picks recording up again if it was on and the consent still stands: at process start, and
-     * whenever the app comes back to the screen, since only then may a foreground service be started
-     * from the background.
+     * Picks recording up again if it was left on and the consent still stands: when the phone starts
+     * or the app is updated, and whenever the app comes back to the screen. Both are broadcasts the
+     * system lets start a foreground service from, since the user already chose to record.
      */
     fun resume() {
-        if (_enabled.value && !running.value && consentIntent() == null) DomainVpnService.start(context)
+        if (DomainResume.should(_enabled.value, running.value, consentIntent() != null)) {
+            DomainVpnService.start(context)
+        }
     }
 
     /** The VPN was taken away from outside; the choice follows, so it is not set up again unasked. */
