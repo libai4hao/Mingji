@@ -113,7 +113,7 @@ All four run the monitor as the shell user. Only root, or Shizuku started with r
 
 > **Network debugging safety:** Jiumi connects only to the phone’s own address and never opens a port for you. A port opened with `adb tcpip` or similar is usually reachable by other devices on the same network. Use it only on networks you trust, never allow a debugging request you don’t recognize, and close the port when you don’t need it.
 
-**Optional domain recording** uses a local VPN to receive DNS queries and forward them unchanged to the current network's DNS servers. Other traffic goes directly to its destination. Domain recording occupies the system VPN slot, and queries using an app's own encrypted DNS or a named Private DNS provider may bypass it. While it is on, a “Recording domains” notification stays in the shade, and recording can be stopped from it. It is set up again after a restart of the phone or an update; not when the VPN permission has been revoked or another app holds the VPN slot.
+**Optional domain recording** uses a local VPN to receive DNS queries and forward them unchanged to the current network's DNS servers. Other traffic goes directly to its destination. Domain recording occupies the system VPN slot, and queries using an app's own encrypted DNS or a named Private DNS provider may bypass it. While it is on, a “Recording domains” notification stays in the shade, and recording can be stopped from it. It is set up again after a restart of the phone or an update, where the system lets Jiumi start on boot (ColorOS and similar keep a per-app setting for it); not when the VPN permission has been revoked or another app holds the VPN slot.
 
 ## Download and start monitoring
 

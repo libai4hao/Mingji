@@ -8,7 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - Domain recording runs as a foreground service with its own notification, which says what is being recorded and stops it: Android could stop the VPN once Jiumi was in the background, so the setting stayed on while nothing was recorded.
 - A domain recording that could not start — the system refused the service, or the VPN could not be set up — is reported under the setting instead of failing silently, and is retried whenever Jiumi is opened.
-- Domain recording is set up again after the phone restarts or Jiumi is updated, when the user left it on and the VPN permission still stands; before, it waited for Jiumi to be opened. The notifications setting now says that this notification is not governed by it.
+- Domain recording is set up again after the phone restarts or Jiumi is updated, when the user left it on and the VPN permission still stands; before, it waited for Jiumi to be opened. The notifications setting now says that this notification is not governed by it. On systems that keep a per-app auto-start setting — ColorOS, for one — Jiumi has to be allowed there, or the boot broadcast is skipped.
 - Add protocol tests for the DNS-over-TCP endpoint the VPN runs — handshake, a message split across segments, several queries on one connection, retransmission and its limit, a zero window and window-sized replies, FIN and RST, idle cleanup, and the connection and query limits — and for the choice of network whose DNS servers carry the queries, including when the phone moves between Wi-Fi and mobile.
 
 ## [0.13.0] - 2026-12-12
