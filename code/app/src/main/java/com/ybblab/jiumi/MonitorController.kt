@@ -522,11 +522,14 @@ class MonitorController(
      * resuming would. An app deleted from here is first backed up, so it can be installed again.
      */
     suspend fun manage(pkg: String, action: ManageAction): ManageResult = withContext(Dispatchers.IO) {
+        // Starting the monitor goes through manageLock too (startOverShizuku), so it has to happen
+        // before this lock is taken: inside, the start would wait on this very coroutine and time out.
+        if (managedNow(pkg)?.let { action in it.actions } != true) return@withContext ManageResult(ManageStatus.FAILED)
+        val service = ensureMonitor() ?: return@withContext ManageResult(ManageStatus.NO_MONITOR)
         manageLock.withLock {
             val failed = ManageResult(ManageStatus.FAILED)
             val m = managedNow(pkg) ?: return@withLock failed
             if (action !in m.actions) return@withLock failed
-            val service = ensureMonitor() ?: return@withLock ManageResult(ManageStatus.NO_MONITOR)
             if (action == ManageAction.UNINSTALL) {
                 val pm = context.packageManager
                 val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return@withLock failed
