@@ -720,6 +720,7 @@ private fun DomainRecordingRow() {
     val domains = (context.applicationContext as com.ybblab.jiumi.JiumiApp).domains
     val enabled by domains.enabled.collectAsStateWithLifecycle()
     val running by domains.running.collectAsStateWithLifecycle()
+    val failed by domains.failed.collectAsStateWithLifecycle()
     val strict by domains.strictPrivateDns.collectAsStateWithLifecycle()
     val vpn by domains.vpnPresent.collectAsStateWithLifecycle()
     var refused by remember { mutableStateOf(false) }
@@ -744,6 +745,7 @@ private fun DomainRecordingRow() {
     }
     val (note, warning) = when {
         refused -> stringResource(R.string.settings_domains_refused) to true
+        enabled && !running && failed -> stringResource(R.string.settings_domains_failed) to true
         enabled && running && strict -> stringResource(R.string.settings_domains_private_dns) to true
         // Not this app's own VPN: another app's holds the phone's one VPN slot.
         !running && vpn -> stringResource(R.string.settings_domains_other_vpn) to true

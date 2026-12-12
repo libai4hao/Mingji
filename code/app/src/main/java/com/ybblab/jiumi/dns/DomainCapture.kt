@@ -23,6 +23,8 @@ class DomainCapture(private val context: Context) {
     private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
     val running: StateFlow<Boolean> get() = DomainVpnService.running
+    /** The VPN was refused or could not be set up: on, nothing is being recorded. */
+    val failed: StateFlow<Boolean> get() = DomainVpnService.failed
     val strictPrivateDns: StateFlow<Boolean> get() = DomainVpnService.strictPrivateDns
 
     private val vpns = java.util.concurrent.ConcurrentHashMap.newKeySet<Network>()
@@ -54,9 +56,13 @@ class DomainCapture(private val context: Context) {
         if (on) DomainVpnService.start(context) else DomainVpnService.stop(context)
     }
 
-    /** At process start: picks recording up again if it was on and the consent still stands. */
+    /**
+     * Picks recording up again if it was on and the consent still stands: at process start, and
+     * whenever the app comes back to the screen, since only then may a foreground service be started
+     * from the background.
+     */
     fun resume() {
-        if (_enabled.value && consentIntent() == null) DomainVpnService.start(context)
+        if (_enabled.value && !running.value && consentIntent() == null) DomainVpnService.start(context)
     }
 
     /** The VPN was taken away from outside; the choice follows, so it is not set up again unasked. */

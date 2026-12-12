@@ -258,6 +258,10 @@
     <string name="section_did">行为</string>
     <string name="notification_monitoring">正在监测</string>
     <string name="notification_channel_monitoring">监测状态</string>
+    <string name="notification_domains">正在记录域名</string>
+    <string name="notification_channel_domains">域名记录</string>
+    <string name="notification_domains_text">开启期间持续记录 DNS 查询。不需要时在这里停止。</string>
+    <string name="notification_domains_stop">停止记录</string>
     <string name="notification_interrupted_text">打开揪咪恢复监测，或结束这次监测。</string>
     <string name="notification_apps_more">%1$s 等 %2$s 个应用</string>
     <string name="section_notifications">通知</string>
@@ -756,6 +760,7 @@
     <string name="settings_domains">记录访问的域名</string>
     <string name="settings_domains_desc">开启后，揪咪在本机建立一个只接收 DNS 查询的 VPN，记下每个应用查询了哪些域名，连接记录也会显示域名而不只是 IP。查询原样转给当前网络的 DNS 服务器，其他流量不经过揪咪，数据不离开手机。开启期间不能同时使用其他 VPN。</string>
     <string name="settings_domains_refused">没有获得 VPN 授权，域名记录未开启。</string>
+    <string name="settings_domains_failed">域名记录没有启动：可能被其他 VPN 或系统限制拦住。打开揪咪时会自动重试；也可以关掉再打开，立即重试。</string>
     <string name="settings_domains_private_dns">「私人 DNS」设为了指定服务商，查询不经过本机，记录不到域名。可在系统设置里改为「自动」或「关闭」。</string>
     <string name="settings_domains_other_vpn">其他应用的 VPN 正在运行。手机同一时间只能运行一个 VPN，所以这期间无法记录域名；如果它是代理类 VPN，应用的连接也只会显示它分配的地址（常见为 198.18.x.x），而不是真实去向。关掉它才能得到完整记录。</string>
     <string name="settings_domains_stopped">VPN 未在运行，可能被其他 VPN 替换了。关掉再打开即可恢复。</string>

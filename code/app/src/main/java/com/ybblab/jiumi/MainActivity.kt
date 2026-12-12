@@ -315,6 +315,9 @@ class MainActivity : AppCompatActivity() {
         applyRecentsVisibility()
         controller.onAppResumed()
         controller.refresh()
+        // A start the system refused (at boot, or while the app was in the background) is retried here,
+        // where a foreground service may always be started.
+        (application as JiumiApp).domains.resume()
     }
 
     private fun applyRecentsVisibility() {

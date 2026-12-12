@@ -8,7 +8,7 @@
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
-    <!-- The persistent notification while a monitoring session runs. -->
+    <!-- The persistent notifications: a monitoring session, and domain recording while it is on. -->
     <!-- An open monitoring session is picked up again after the phone restarts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -83,11 +83,17 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
-        <!-- Domain recording: a VPN that carries DNS queries only, set up when the user turns it on. -->
+        <!-- Domain recording: a VPN that carries DNS queries only, set up when the user turns it on.
+             While it is on it runs in the foreground, so the system keeps it once the app is in the
+             background; its own notification says so and stops it. -->
         <service
             android:name=".dns.DomainVpnService"
             android:exported="false"
+            android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Records which domains apps look up while the user has domain recording on, and lets the user stop it." />
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>

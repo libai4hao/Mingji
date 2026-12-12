@@ -4,6 +4,12 @@ Notable changes to Jiumi, newest first. The English in-app update notes come fro
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Domain recording runs as a foreground service with its own notification, which says what is being recorded and stops it: Android could stop the VPN once Jiumi was in the background, so the setting stayed on while nothing was recorded.
+- A domain recording that could not start — the system refused the service, or the VPN could not be set up — is reported under the setting instead of failing silently, and is retried whenever Jiumi is opened.
+- Add protocol tests for the DNS-over-TCP endpoint the VPN runs: handshake, a message split across segments, several queries on one connection, retransmission and its limit, a zero window and window-sized replies, FIN and RST, idle cleanup, and the connection and query limits.
+
 ## [0.13.0] - 2026-12-12
 
 - Settings › App management gains 「特殊权限」: which apps the phone reports as set to allow, or set off, for display over other apps, modify system settings, all files access and usage access. Allowed apps are listed one by one and refused or ignored ones counted; the page reads only, since the system's own settings is where these are granted, and an access the phone does not answer for is named apart instead of shown empty (probe protocol 33).

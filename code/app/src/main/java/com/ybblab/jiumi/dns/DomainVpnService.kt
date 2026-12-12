@@ -5,16 +5,20 @@ package com.ybblab.jiumi.dns
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.OsConstants
 import android.util.Log
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.ybblab.jiumi.JiumiApp
 import com.ybblab.jiumi.R
 import com.ybblab.jiumi.data.JiumiStore
@@ -101,17 +105,40 @@ class DomainVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             shutdown()
+            removeForeground()
             stopSelf()
             return START_NOT_STICKY
         }
+        // In the foreground from the first moment: an ordinary background service is stopped once the
+        // app leaves the screen, and the setting would stay on with nothing recorded.
+        if (!showForeground()) {
+            _failed.value = true
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // A new attempt: a refusal from an earlier one no longer describes it.
+        _failed.value = false
         val exclusions = (application as JiumiApp).monitoring.exclusions.value.active.mapValues { it.value.uid }
         if (tun != null && excludedPackages != exclusions) shutdown()
         if (tun == null && !establish(exclusions)) {
+            _failed.value = true
+            removeForeground()
             stopSelf()
             return START_NOT_STICKY
         }
         return START_STICKY
     }
+
+    /** Shows the notification that keeps this service in the foreground; false when the system refused. */
+    private fun showForeground(): Boolean {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        return runCatching { ServiceCompat.startForeground(this, DomainNotice.RUNNING_ID, DomainNotice.running(this), type) }
+            .onFailure { Log.w(TAG, "foreground notification refused", it) }
+            .isSuccess
+    }
+
+    private fun removeForeground() = ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
 
     private fun establish(exclusions: Map<String, Int>): Boolean {
         val fd = runCatching {
@@ -286,12 +313,14 @@ class DomainVpnService : VpnService() {
 
     override fun onRevoke() {
         // Another VPN took over, or the user turned this one off in the system's settings.
+        removeForeground()
         (application as JiumiApp).domains.onRevoked()
         shutdown()
         super.onRevoke()
     }
 
     override fun onDestroy() {
+        removeForeground()
         shutdown()
         runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
         pool.shutdownNow()
@@ -309,7 +338,7 @@ class DomainVpnService : VpnService() {
 
     companion object {
         private const val TAG = "DomainVpnService"
-        private const val ACTION_STOP = "com.ybblab.jiumi.dns.STOP"
+        internal const val ACTION_STOP = "com.ybblab.jiumi.dns.STOP"
         /** Private addresses of this VPN; only the DNS address is routed into it. */
         private const val VPN_ADDRESS = "10.215.173.1"
         private const val DNS_ADDRESS = "10.215.173.2"
@@ -328,12 +357,21 @@ class DomainVpnService : VpnService() {
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running.asStateFlow()
 
+        private val _failed = MutableStateFlow(false)
+        /** The service was refused, or the VPN could not be set up: on, the setting records nothing. */
+        val failed: StateFlow<Boolean> = _failed.asStateFlow()
+
         private val _strictPrivateDns = MutableStateFlow(false)
         /** Private DNS is set to a named provider: lookups then go to it directly, past this VPN. */
         val strictPrivateDns: StateFlow<Boolean> = _strictPrivateDns.asStateFlow()
 
-        fun start(context: Context) {
-            runCatching { context.startService(Intent(context, DomainVpnService::class.java)) }
+        /** Starts the VPN as a foreground service; false when the system refused to start it. */
+        fun start(context: Context): Boolean {
+            val started = runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, DomainVpnService::class.java))
+            }.isSuccess
+            if (!started) _failed.value = true
+            return started
         }
 
         fun refresh(context: Context) {
@@ -342,6 +380,7 @@ class DomainVpnService : VpnService() {
 
         fun stop(context: Context) {
             if (!_running.value) return
+            _failed.value = false
             runCatching { context.startService(Intent(context, DomainVpnService::class.java).setAction(ACTION_STOP)) }
         }
     }

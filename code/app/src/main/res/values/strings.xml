@@ -263,6 +263,10 @@
     <string name="section_did">Behaviors</string>
     <string name="notification_monitoring">Monitoring</string>
     <string name="notification_channel_monitoring">Monitoring</string>
+    <string name="notification_domains">Recording domains</string>
+    <string name="notification_channel_domains">Domain recording</string>
+    <string name="notification_domains_text">DNS lookups are being recorded while this is on. Stop here when you no longer need them.</string>
+    <string name="notification_domains_stop">Stop recording</string>
     <string name="notification_interrupted_text">Open Jiumi to resume monitoring or end the session.</string>
     <string name="notification_apps_more">%2$s apps, including %1$s</string>
     <string name="section_notifications">Notifications</string>
@@ -765,6 +769,7 @@
     <string name="settings_domains">Record domains</string>
     <string name="settings_domains_desc">Jiumi sets up a VPN on this phone that receives DNS queries only, and records which domains each app looks up; connections then show the domain, not just the IP. Queries go unchanged to the DNS servers of the network you are on, other traffic never passes through Jiumi, and nothing leaves the phone. Another VPN can\'t run at the same time.</string>
     <string name="settings_domains_refused">VPN permission wasn\'t given, so domains are not being recorded.</string>
+    <string name="settings_domains_failed">Domain recording didn\'t start: another VPN or a system restriction may have blocked it. Jiumi retries when it is opened; turn this off and on again to retry now.</string>
     <string name="settings_domains_private_dns">Private DNS is set to a named provider, so lookups go straight to it and no domains can be recorded. Set it to Automatic or Off in the system settings.</string>
     <string name="settings_domains_other_vpn">Another app\'s VPN is on. Android runs one VPN at a time, so no domains can be recorded while it is. If it is a proxy, apps\' connections also show the addresses it hands out (often 198.18.x.x) instead of where they really go. Turn it off for a full record.</string>
     <string name="settings_domains_stopped">The VPN isn\'t running; another VPN may have replaced it. Turn this off and on again to restore it.</string>
