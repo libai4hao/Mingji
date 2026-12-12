@@ -103,7 +103,9 @@ internal fun PermissionOverviewScreen(
                             GroupTitle(permissionGroupLabel(context, group.key), Modifier.padding(top = 16.dp),
                                 trailing = { TrailingValue(stringResource(R.string.permission_overview_group_count, rows.size)) })
                         }
-                        itemsIndexed(rows, key = { _, app -> "app:${app.key.pkg}" }) { index, app ->
+                        // An app that declares permissions of several groups appears in each, so the
+                        // key has to carry the group and the user as well: repeated keys crash the list.
+                        itemsIndexed(rows, key = { _, app -> "app:${group.key}:${app.key.uid}:${app.key.pkg}" }) { index, app ->
                             val (declared, granted) = PermissionOverview.counts(app, group)
                             CardSlice(first = index == 0, last = index == rows.lastIndex) {
                                 if (index > 0) InsetDivider()
