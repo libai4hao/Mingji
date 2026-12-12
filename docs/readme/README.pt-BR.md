@@ -60,7 +60,7 @@ Veja o que os apps fazem em primeiro e segundo plano e decida se quer mantê-los
 | Recurso | O que você pode fazer |
 | --- | --- |
 | Lista de autorização do monitoramento | Escolha os apps que não serão monitorados em **Settings › Monitoring › Monitoring allowlist**. O Jiumi não cria novos registros deles e oculta os salvos. Ao remover um app, eles voltam a aparecer. A atividade do período excluído não é recuperada. |
-| Notificações | Durante o monitoramento, uma notificação mostra o tempo decorrido e um botão para interromper. Você pode desativá-la em **Settings › Notifications**. Ao interromper, o Jiumi espera o monitor terminar; se isso não for confirmado em 30 segundos, o cartão explica o motivo e oferece **End anyway**. Com **Show summary**, ela mostra **os acessos da sessão e quantos foram em segundo plano**, sem nomes de apps. Com **Attention alerts**, você recebe um aviso quando surge um novo item que precisa de atenção, uma vez por app e por item em cada sessão. |
+| Notificações | Durante o monitoramento, uma notificação mostra o tempo decorrido e um botão para interromper. Você pode desativá-la em **Settings › Notifications**. Ao interromper, o Jiumi espera o monitor terminar; se isso não for confirmado em 30 segundos, o cartão explica o motivo e oferece **End anyway**. Com **Show summary**, ela mostra **os acessos da sessão e quantos foram em segundo plano**, sem nomes de apps. Com **Attention alerts**, você recebe um aviso quando surge um novo item que precisa de atenção, uma vez por app e por item em cada sessão. Com o registro de domínios ativado, uma notificação “Recording domains” também fica visível e permite interromper o registro; a opção aqui não a afeta. |
 | Exportação de registros | Em **Settings › Logs › Export logs**, salve os registros de um período escolhido em um ZIP: os registros um a um, as sessões de monitoramento, as tabelas originais e um `summary.md` com os totais e os motivos de início de processos. |
 
 ## Gerenciar apps
@@ -115,7 +115,7 @@ Os quatro executam o monitor como usuário shell. Apenas com root, ou com o Shiz
 
 > **Segurança da depuração por rede:** o Jiumi se conecta apenas ao endereço local do celular e nunca abre uma porta por você. Uma porta aberta com `adb tcpip` ou similar costuma ficar acessível a outros dispositivos da mesma rede. Use apenas em redes confiáveis, não aceite pedidos de depuração desconhecidos e feche a porta quando não precisar dela.
 
-O **registro opcional de domínios** usa uma VPN local para receber consultas DNS e encaminhá-las sem alterações aos servidores DNS da rede atual. O restante do tráfego segue direto para o destino. O registro de domínios ocupa a vaga de VPN do sistema. Consultas que usam o DNS criptografado de um app ou um provedor de DNS privado configurado por nome de host podem não passar pelo registro.
+O **registro opcional de domínios** usa uma VPN local para receber consultas DNS e encaminhá-las sem alterações aos servidores DNS da rede atual. O restante do tráfego segue direto para o destino. O registro de domínios ocupa a vaga de VPN do sistema. Consultas que usam o DNS criptografado de um app ou um provedor de DNS privado configurado por nome de host podem não passar pelo registro. Enquanto estiver ativado, a notificação “Recording domains” permanece visível e o registro pode ser interrompido por ela.
 
 ## Baixar e iniciar o monitoramento
 

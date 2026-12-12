@@ -60,7 +60,7 @@ Lihat apa yang dilakukan aplikasi di latar depan dan latar belakang, lalu putusk
 | Fitur | Yang dapat Anda lakukan |
 | --- | --- |
 | Daftar izin pemantauan | Pilih aplikasi yang tidak dipantau di **Settings › Monitoring › Monitoring allowlist**. Jiumi tidak membuat catatan baru dan menyembunyikan catatan yang ada. Catatan tampil lagi setelah aplikasi dikeluarkan dari daftar. Aktivitas selama dikecualikan tidak dilengkapi kembali. |
-| Notifikasi | Selama pemantauan, notifikasi menampilkan durasi dan tombol berhenti. Notifikasi ini dapat dimatikan di **Settings › Notifications**. Saat berhenti, Jiumi menunggu monitor selesai; jika tidak terkonfirmasi dalam 30 detik, kartu menjelaskan alasannya dan menawarkan **End anyway**. Dengan **Show summary**, notifikasi menampilkan **jumlah akses sesi dan akses latar belakang**, tanpa nama aplikasi. Dengan **Attention alerts**, Anda diberi tahu tentang aktivitas baru yang perlu diperhatikan, sekali per aplikasi dan jenis peringatan dalam satu sesi. |
+| Notifikasi | Selama pemantauan, notifikasi menampilkan durasi dan tombol berhenti. Notifikasi ini dapat dimatikan di **Settings › Notifications**. Saat berhenti, Jiumi menunggu monitor selesai; jika tidak terkonfirmasi dalam 30 detik, kartu menjelaskan alasannya dan menawarkan **End anyway**. Dengan **Show summary**, notifikasi menampilkan **jumlah akses sesi dan akses latar belakang**, tanpa nama aplikasi. Dengan **Attention alerts**, Anda diberi tahu tentang aktivitas baru yang perlu diperhatikan, sekali per aplikasi dan jenis peringatan dalam satu sesi. Saat pencatatan domain aktif, notifikasi “Recording domains” juga tetap tampil dan pencatatan bisa dihentikan dari sana; tombol di sini tidak memengaruhinya. |
 | Ekspor catatan | Di **Settings › Logs › Export logs**, simpan catatan dari rentang waktu yang dipilih sebagai arsip ZIP: catatan satu per satu, tiap sesi pemantauan, tabel mentah, dan `summary.md` berisi total beserta alasan proses dijalankan. |
 
 ## Mengelola aplikasi
@@ -115,7 +115,7 @@ Keempatnya menjalankan monitor sebagai pengguna shell. Hanya root, atau Shizuku 
 
 > **Keamanan proses debug jaringan:** Jiumi hanya terhubung ke alamat ponsel itu sendiri dan tidak membuka port untuk Anda. Port yang dibuka dengan `adb tcpip` atau cara serupa biasanya dapat diakses perangkat lain di jaringan yang sama. Gunakan hanya di jaringan tepercaya, jangan izinkan permintaan debug yang tidak dikenal, dan tutup port saat tidak diperlukan.
 
-**Pencatatan domain opsional** menggunakan VPN lokal untuk menerima kueri DNS dan meneruskannya tanpa perubahan ke server DNS jaringan yang sedang digunakan. Lalu lintas lainnya langsung menuju tujuan. Pencatatan domain memakai slot VPN sistem. Kueri yang menggunakan DNS terenkripsi bawaan aplikasi atau penyedia DNS Pribadi yang ditentukan melalui nama host mungkin tidak tercatat.
+**Pencatatan domain opsional** menggunakan VPN lokal untuk menerima kueri DNS dan meneruskannya tanpa perubahan ke server DNS jaringan yang sedang digunakan. Lalu lintas lainnya langsung menuju tujuan. Pencatatan domain memakai slot VPN sistem. Kueri yang menggunakan DNS terenkripsi bawaan aplikasi atau penyedia DNS Pribadi yang ditentukan melalui nama host mungkin tidak tercatat. Selama aktif, notifikasi “Recording domains” tetap tampil dan pencatatan dapat dihentikan dari notifikasi itu.
 
 ## Mengunduh dan mulai memantau
 

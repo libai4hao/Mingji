@@ -58,7 +58,7 @@ See what apps do in the foreground and background, then decide to keep, restrict
 | Feature | What you can do |
 | --- | --- |
 | Monitoring allowlist | Choose apps not to monitor under Settings › Monitoring › Monitoring allowlist. Jiumi makes no new records for them and hides saved ones. Removing an app shows its records again. Activity while excluded is never backfilled. |
-| Notifications | While monitoring, a notification shows how long it has run, with a stop button; turn it off in Settings › Notifications. Stopping waits for the monitor to finish, and if that is not confirmed within 30 seconds the card says so and offers End anyway. With Show summary on, it shows the session’s **accesses and how many were in the background**, naming no app. With Attention alerts on, you are notified when an app newly raises an item that needs attention, once per app and item in a session. |
+| Notifications | While monitoring, a notification shows how long it has run, with a stop button; turn it off in Settings › Notifications. Stopping waits for the monitor to finish, and if that is not confirmed within 30 seconds the card says so and offers End anyway. With Show summary on, it shows the session’s **accesses and how many were in the background**, naming no app. With Attention alerts on, you are notified when an app newly raises an item that needs attention, once per app and item in a session. With domain recording on, a separate “Recording domains” notification stays up and can stop it; the switch here does not affect it. |
 | Log export | In Settings › Logs › Export logs, save records for a selected time range as a ZIP: the records one by one, each monitoring session, the raw tables, and a `summary.md` of totals with the reasons processes were started. |
 
 ## Manage apps
@@ -113,7 +113,7 @@ All four run the monitor as the shell user. Only root, or Shizuku started with r
 
 > **Network debugging safety:** Jiumi connects only to the phone’s own address and never opens a port for you. A port opened with `adb tcpip` or similar is usually reachable by other devices on the same network. Use it only on networks you trust, never allow a debugging request you don’t recognize, and close the port when you don’t need it.
 
-**Optional domain recording** uses a local VPN to receive DNS queries and forward them unchanged to the current network's DNS servers. Other traffic goes directly to its destination. Domain recording occupies the system VPN slot, and queries using an app's own encrypted DNS or a named Private DNS provider may bypass it.
+**Optional domain recording** uses a local VPN to receive DNS queries and forward them unchanged to the current network's DNS servers. Other traffic goes directly to its destination. Domain recording occupies the system VPN slot, and queries using an app's own encrypted DNS or a named Private DNS provider may bypass it. While it is on, a “Recording domains” notification stays in the shade, and recording can be stopped from it.
 
 ## Download and start monitoring
 

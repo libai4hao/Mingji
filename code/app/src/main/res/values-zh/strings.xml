@@ -758,7 +758,7 @@
     </plurals>
     <string name="domain_not_found">未解析到地址</string>
     <string name="settings_domains">记录访问的域名</string>
-    <string name="settings_domains_desc">开启后，揪咪在本机建立一个只接收 DNS 查询的 VPN，记下每个应用查询了哪些域名，连接记录也会显示域名而不只是 IP。查询原样转给当前网络的 DNS 服务器，其他流量不经过揪咪，数据不离开手机。开启期间不能同时使用其他 VPN。</string>
+    <string name="settings_domains_desc">开启后，揪咪在本机建立一个只接收 DNS 查询的 VPN，记下每个应用查询了哪些域名，连接记录也会显示域名而不只是 IP。查询原样转给当前网络的 DNS 服务器，其他流量不经过揪咪，数据不离开手机。开启期间通知栏会一直显示「正在记录域名」，可在通知上停止记录，也不能同时使用其他 VPN。</string>
     <string name="settings_domains_refused">没有获得 VPN 授权，域名记录未开启。</string>
     <string name="settings_domains_failed">域名记录没有启动：可能被其他 VPN 或系统限制拦住。打开揪咪时会自动重试；也可以关掉再打开，立即重试。</string>
     <string name="settings_domains_private_dns">「私人 DNS」设为了指定服务商，查询不经过本机，记录不到域名。可在系统设置里改为「自动」或「关闭」。</string>
