@@ -38,5 +38,7 @@ jobs:
       # under Gradle's proprietary terms, which an Apache-2.0 project should not
       # accept implicitly.
       - uses: gradle/actions/setup-gradle@v5
-      - name: Unit tests, lint and debug build
-        run: ./gradlew --no-daemon :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Unit tests, lint and builds
+        # assembleRelease matters: R8 and shrinking only run there, so a green debug build can still
+        # ship a release that crashes.
+        run: ./gradlew --no-daemon :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
