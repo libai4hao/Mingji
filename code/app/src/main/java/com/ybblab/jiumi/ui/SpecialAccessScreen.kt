@@ -87,10 +87,16 @@ internal fun SpecialAccessScreen(controller: MonitorController, labels: AppLabel
                     }
                     held.forEach { (op, apps) ->
                         val (allowed, off) = apps
-                        if (allowed.isEmpty() && off.isEmpty()) return@forEach
+                        // The filter hides what the phone itself holds; an access nobody set keeps its heading
+                        // so the page still answers for all four and says so in a line.
+                        val unset = op.allowed.isEmpty() && op.off.isEmpty()
+                        if (unset && onlyInstalled) return@forEach
                         item(key = "op:${op.op}") {
                             GroupTitle(stringResource(opLabel(op.op)), Modifier.padding(top = 16.dp),
                                 trailing = { TrailingValue(stringResource(R.string.special_access_allowed_count, allowed.size)) })
+                        }
+                        if (unset) item(key = "unset:${op.op}") {
+                            GroupFooter(stringResource(R.string.special_access_none))
                         }
                         itemsIndexed(allowed, key = { _, app -> "allowed:${op.op}:${app.key.pkg}" }) { index, app ->
                             CardSlice(first = index == 0, last = index == allowed.lastIndex) {

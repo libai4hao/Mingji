@@ -879,6 +879,7 @@
     <string name="special_access_allowed_count">%1$d allowed</string>
     <string name="special_access_off_note">%1$d more apps are refused or ignored.</string>
     <string name="special_access_missing">Not reported by this phone: %1$s</string>
+    <string name="special_access_none">No app is set explicitly for this access.</string>
     <string name="special_access_note">These can only be changed in the system’s own settings; this page only shows them.</string>
     <string name="owned_changes_title">Changes made here</string>
     <string name="owned_changes_summary">What Jiumi changed and still holds</string>
@@ -931,7 +932,7 @@
     <string name="access_warn_external">Expert mode: this network rule was set outside Jiumi; changing it overrides that tool.</string>
     <string name="access_warn_chain">Expert mode: turning the firewall on also activates rules other tools left in it.</string>
     <string name="access_group_ops">System switches</string>
-    <string name="access_ops_note">Available switches depend on the device and app. Changes stay after a restart. Turning a switch off quietly blocks the operation for this app. Turning it back on restores the setting Jiumi saved for it.</string>
+    <string name="access_ops_note">Available switches depend on the device and app. Changes stay after a restart. Turning a switch off quietly blocks the operation for this app. Turning it back on restores the setting Jiumi saved for it. Some systems do not let the shell change these operations; the switch then says it could not turn it off.</string>
     <string name="appop_lock_uid">Android blocks this operation for the entire UID.</string>
     <string name="appop_lock_external">This operation was blocked outside Jiumi.</string>
     <string name="appop_mode_denied">Denied</string>

@@ -870,6 +870,7 @@
     <string name="special_access_allowed_count">已允许 %1$d 个</string>
     <string name="special_access_off_note">另有 %1$d 个应用被拒绝或忽略。</string>
     <string name="special_access_missing">这台手机没有报告：%1$s</string>
+    <string name="special_access_none">本项没有应用被显式设置。</string>
     <string name="special_access_note">这些项只能在系统自己的设置里改动，这一页只显示。</string>
     <string name="owned_changes_title">我改过的</string>
     <string name="owned_changes_summary">揪咪改过、现在仍生效的</string>
@@ -922,7 +923,7 @@
     <string name="access_warn_external">专家模式：这条联网规则由揪咪以外的工具设置，改动会覆盖它。</string>
     <string name="access_warn_chain">专家模式：开启防火墙会同时启用其他工具留在其中的规则。</string>
     <string name="access_group_ops">系统开关</string>
-    <string name="access_ops_note">可用开关因设备和应用而异。改动在重启后仍然有效。关闭后，系统会静默拒绝该应用的这项操作。重新打开会恢复揪咪为该应用保存的设置。</string>
+    <string name="access_ops_note">可用开关因设备和应用而异。改动在重启后仍然有效。关闭后，系统会静默拒绝该应用的这项操作。重新打开会恢复揪咪为该应用保存的设置。有些系统不允许 shell 改动这些操作，此时开关会提示关闭失败。</string>
     <string name="appop_lock_uid">Android 已对整个 UID 禁用这项操作。</string>
     <string name="appop_lock_external">这项操作是在揪咪以外被禁用的。</string>
     <string name="appop_mode_denied">已拒绝</string>
