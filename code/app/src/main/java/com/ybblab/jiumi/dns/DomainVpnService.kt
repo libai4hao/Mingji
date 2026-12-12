@@ -80,17 +80,23 @@ class DomainVpnService : VpnService() {
 
     /**
      * Queries go to the DNS servers of the network the phone would use: a validated Wi-Fi first,
-     * then any validated network, then any.
+     * then any validated network, then any. [DomainUpstream] decides, so a switch between networks
+     * is covered by its test rather than by a device.
      */
     private fun choose() {
-        fun has(caps: NetworkCapabilities?, c: Int) = caps?.hasCapability(c) == true
-        val best = networks.entries.sortedWith(compareByDescending<Map.Entry<Network, Pair<NetworkCapabilities?, LinkProperties?>>> {
-            has(it.value.first, NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        }.thenByDescending { it.value.first?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true })
-            .firstOrNull { it.value.second?.dnsServers?.isNotEmpty() == true }
-        upstream = best?.key
-        servers = best?.value?.second?.dnsServers.orEmpty()
-        _strictPrivateDns.value = best?.value?.second?.privateDnsServerName != null
+        val candidates = networks.entries.map { (network, info) ->
+            DomainUpstream.Candidate(
+                network = network,
+                validated = info.first?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+                wifi = info.first?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
+                dnsServers = info.second?.dnsServers.orEmpty(),
+                privateDns = info.second?.privateDnsServerName != null
+            )
+        }
+        val best = DomainUpstream.pick(candidates)
+        upstream = best?.network
+        servers = best?.dnsServers.orEmpty()
+        _strictPrivateDns.value = best?.privateDns == true
     }
 
     override fun onCreate() {
