@@ -43,7 +43,14 @@ internal class PerfettoTracer(
     private val clients = HashMap<Int, Client?>()
     private val buckets = LinkedHashMap<CallKey, ObservationBucket>()
     @Volatile private var finishing = false
-    private var incomplete = false
+    @Volatile private var incomplete = false
+    /** The perfetto started and not yet reaped: killed only when a drain will not end. */
+    @Volatile private var active: Process? = null
+    /**
+     * The session whose output the tracer thread is draining. Not the same as [active]: the next
+     * session is started before this one is drained, so a stop has to kill the process being read.
+     */
+    @Volatile private var draining: Process? = null
 
     /** [thread] is the calling thread's name, which often tells an SDK apart from its host app. */
     private data class Client(val pid: Int, val uid: Int, val process: String, val thread: String?)
@@ -111,7 +118,15 @@ internal class PerfettoTracer(
             lock.notifyAll()
         }
         join(SESSION_MS + 10_000L)
-        check(!isAlive) { "Perfetto trace could not be drained" }
+        if (isAlive) {
+            // A perfetto that will not drain used to fail the whole stop, leaving the monitor
+            // unstoppable. Kill the one being drained and report the trace incomplete; what was
+            // recorded stands. The next session's process is left alone: it is still being written.
+            runCatching { (draining ?: active)?.destroy() }.onFailure { markIncomplete("trace kill", it) }
+            markIncomplete("trace drain", IllegalStateException("Perfetto did not drain in time"))
+            // Give the reader a moment to reap it, so its file and registration go away before this ends.
+            join(5_000L)
+        }
         return incomplete
     }
 
@@ -124,18 +139,21 @@ internal class PerfettoTracer(
         val process = ProcessBuilder("perfetto", "--txt", "-c", "-", "-o", file.path)
             .redirectErrorStream(true).start()
         register(process)
+        active = process
         try {
             process.outputStream.use { it.write(config().toByteArray()) }
             Session(process, file, startedAt)
         } catch (error: Exception) {
             process.destroy()
             unregister(process)
+            active = null
             file.delete()
             throw error
         }
     }.onFailure { markIncomplete("trace start", it) }.getOrNull()
 
     private fun finish(session: Session) {
+        draining = session.process
         try {
             session.process.inputStream.use { it.readBytes() }
             check(session.process.waitFor() == 0) { "Perfetto did not finish successfully" }
@@ -145,6 +163,8 @@ internal class PerfettoTracer(
             markIncomplete("trace read", error)
         } finally {
             unregister(session.process)
+            if (draining === session.process) draining = null
+            if (active === session.process) active = null
             session.file.delete()
         }
     }
