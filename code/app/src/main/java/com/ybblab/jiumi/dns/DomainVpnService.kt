@@ -110,6 +110,9 @@ class DomainVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // Stopped from the notification: the setting follows, or it would read as on with
+            // nothing recorded and start again the next time the app comes to the screen.
+            (application as JiumiApp).domains.onStopped()
             shutdown()
             removeForeground()
             stopSelf()

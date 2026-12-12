@@ -4,6 +4,10 @@ Notable changes to Jiumi, newest first. The English in-app update notes come fro
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.14.1] - 2026-12-12
+
+- Stopping domain recording from its notification now turns the setting off as well; before, the switch stayed on with nothing recorded, and recording started again the next time Jiumi was opened.
+
 ## [0.14.0] - 2026-12-12
 
 - Domain recording runs as a foreground service with its own notification, which says what is being recorded and stops it: Android could stop the VPN once Jiumi was in the background, so the setting stayed on while nothing was recorded.

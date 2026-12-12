@@ -68,8 +68,13 @@ class DomainCapture(private val context: Context) {
         }
     }
 
+    /** Recording was stopped from its notification; the choice follows, so it is not set up again unasked. */
+    fun onStopped() = forget()
+
     /** The VPN was taken away from outside; the choice follows, so it is not set up again unasked. */
-    fun onRevoked() {
+    fun onRevoked() = forget()
+
+    private fun forget() {
         prefs.edit().putBoolean(KEY_ENABLED, false).apply()
         _enabled.value = false
     }
