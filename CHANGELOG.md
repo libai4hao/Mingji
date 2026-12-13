@@ -6,6 +6,10 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.15.5] - 2026-12-14
+
+- The app no longer crashes on launch when the monitor is already running: its collectors used to start inside the constructor, before the session book and the other state they read had been built, so a fast first emission on a slow phone read nothing. They now start once every property exists. Nothing else changes.
+
 ## [0.15.4] - 2026-12-14
 
 - An app op the phone lets us read but will not let us change is shown as that, not as a switch; a change the phone refused now says it did not take effect.
