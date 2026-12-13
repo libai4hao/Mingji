@@ -1034,15 +1034,15 @@ class MonitorController(
             // a broadcast is held ([launched]): until it is let go no offer reaches this process, so the
             // start goes out at once and lets it go.
             if (launched == null) withTimeoutOrNull(RESUME_DELAY_MS) { probe.service.first { it != null } }
-            val skip = when {
-                probe.service.value != null -> "monitor running"
-                local.value.busy != null -> "busy ${local.value.busy}"
-                !store.hasOpenSession() -> "no open session"
-                requireWirelessTransport && (!pairing.wirelessTransportReady.value ||
-                    access.method.value != AccessMethod.WIRELESS) -> "wireless debugging unavailable"
-                !canStartUnattended() -> "${access.method.value} not ready"
-                else -> null
-            }
+            val skip = ResumeRules.skipReason(
+                running = probe.service.value != null,
+                busy = local.value.busy?.name,
+                openSession = store.hasOpenSession(),
+                requireWirelessTransport = requireWirelessTransport,
+                wirelessTransportReady = pairing.wirelessTransportReady.value,
+                method = access.method.value,
+                unattended = canStartUnattended()
+            )
             android.util.Log.i(TAG, "resume ($trigger): ${skip ?: "starting"}")
             if (skip != null) return
             beginMonitorStart(

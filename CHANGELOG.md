@@ -8,8 +8,9 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - Stopping monitoring no longer fails when a perfetto trace will not drain: the stuck trace is killed, the stop completes, and what was recorded is kept and reported as incomplete.
 - A connection over the local ADB port that needs the system's USB debugging approval now waits long enough for a person to tap Allow; before, the prompt had ten seconds, and a slow answer failed the attempt and was reported as an unreachable endpoint.
-- The export's own description of how firmly each part stands is now also shown in the app: every timeline row, the system counts and the network activity on an app's page, and the ranked counts each carry the word they stand on.
+- The export's own description of how firmly each part stands is now also shown in the app: every timeline row, the record's own page, the system counts and the network activity on an app's page, and the ranked counts each carry the word they stand on.
 - The start-up and notification decisions, and the app page, the overview and the settings list, are kept in files of their own, covered by tests where they are pure. Behaviour is unchanged.
+- The watch for freezes that lapsed, and the decision whether a resume trigger may start the monitor, are kept in files of their own with their own tests; the watch now also holds its own pace and writes its own records. Behaviour is unchanged.
 
 ## [0.15.0] - 2026-12-13
 
