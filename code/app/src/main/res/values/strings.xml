@@ -1043,4 +1043,23 @@
     <string name="evidence_inferred">Inferred</string>
     <string name="evidence_partial">By time slot</string>
     <string name="evidence_unobserved">Not recorded</string>
+    <!-- Limiting one app: the same controls the access and background pages use, read together -->
+    <string name="restrictions_title">Limit the app</string>
+    <string name="restriction_network">Network access</string>
+    <string name="restriction_background">Background activity</string>
+    <string name="restriction_wake">Keep the phone awake</string>
+    <string name="restriction_notification">Notifications</string>
+    <string name="restriction_overlay">Draw over other apps</string>
+    <string name="restriction_state_available">Can be limited</string>
+    <string name="restriction_state_restricted">Limited here</string>
+    <string name="restriction_state_locked">Set elsewhere</string>
+    <string name="restriction_state_unsupported">This phone does not answer for it</string>
+    <string name="restriction_state_limited_elsewhere">Limited, but not by Jiumi</string>
+    <string name="restrictions_note">Each applies to this user only. Only a limit set here can be put back here; one set elsewhere is shown, not lifted.</string>
+    <string name="restrictions_count">%1$d in effect</string>
+    <string name="restrictions_failed">The system did not apply %1$s for %2$s.</string>
+    <string name="restriction_limit_title">Limit %1$s?</string>
+    <string name="restriction_limit_body">Jiumi asks the system to turn off %1$s for this app. It applies to this user only, and can be put back from this page.</string>
+    <string name="restriction_undo_title">Put %1$s back?</string>
+    <string name="restriction_undo_body">Jiumi lifts the limit it set on %1$s. A setting this app did not make is left alone.</string>
 </resources>

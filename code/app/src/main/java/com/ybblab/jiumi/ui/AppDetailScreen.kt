@@ -70,6 +70,7 @@ fun AppDetailScreen(
     onOpenAccess: (AccessKind) -> Unit,
     onOpenProfile: () -> Unit = {},
     onOpenBackground: () -> Unit = {},
+    onOpenRestrictions: () -> Unit = {},
     onOpenExport: () -> Unit = {}
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
@@ -189,6 +190,9 @@ fun AppDetailScreen(
                     InsetDivider()
                     ListRow(stringResource(R.string.background_title), leading = { IconTile(JiumiIcons.Snowflake) },
                         onClick = onOpenBackground) { Chevron() }
+                    InsetDivider()
+                    ListRow(stringResource(R.string.restrictions_title), leading = { IconTile(JiumiIcons.Ban) },
+                        onClick = onOpenRestrictions) { Chevron() }
                     InsetDivider()
                     ListRow(stringResource(R.string.export_app), leading = { IconTile(JiumiIcons.FileText) },
                         onClick = onOpenExport) { Chevron() }

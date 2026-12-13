@@ -210,6 +210,7 @@ class MainActivity : AppCompatActivity() {
                             onOpenAccess = { kind -> openAccess(key, kind) },
                             onOpenProfile = { push("profile:${key.uid}|${key.pkg.orEmpty()}") },
                             onOpenBackground = { push("background:${key.uid}|${key.pkg.orEmpty()}") },
+                            onOpenRestrictions = { push("restrictions:${key.uid}|${key.pkg.orEmpty()}") },
                             onOpenExport = { push("export-app:${key.uid}|${key.pkg.orEmpty()}") })
                     }
                     top.startsWith("apex:") ->
@@ -290,6 +291,13 @@ class MainActivity : AppCompatActivity() {
                             it[0] to it.getOrNull(1).orEmpty()
                         }
                         com.ybblab.jiumi.ui.AppBackgroundScreen(controller, labels,
+                            com.ybblab.jiumi.data.AppKey(uid.toInt(), pkg.ifEmpty { null }), onBack = pop)
+                    }
+                    top.startsWith("restrictions:") -> {
+                        val (uid, pkg) = top.removePrefix("restrictions:").split('|', limit = 2).let {
+                            it[0] to it.getOrNull(1).orEmpty()
+                        }
+                        com.ybblab.jiumi.ui.RestrictionScreen(controller, labels,
                             com.ybblab.jiumi.data.AppKey(uid.toInt(), pkg.ifEmpty { null }), onBack = pop)
                     }
                     top.startsWith("export-app:") -> {

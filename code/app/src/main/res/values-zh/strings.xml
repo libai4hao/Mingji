@@ -1033,4 +1033,23 @@
     <string name="evidence_inferred">推断</string>
     <string name="evidence_partial">仅按时段</string>
     <string name="evidence_unobserved">系统无记录</string>
+    <!-- Limiting one app: the same controls the access and background pages use, read together -->
+    <string name="restrictions_title">限制应用</string>
+    <string name="restriction_network">联网</string>
+    <string name="restriction_background">后台活动</string>
+    <string name="restriction_wake">保持唤醒</string>
+    <string name="restriction_notification">通知</string>
+    <string name="restriction_overlay">悬浮窗</string>
+    <string name="restriction_state_available">可限制</string>
+    <string name="restriction_state_restricted">已在这里限制</string>
+    <string name="restriction_state_locked">由别处决定</string>
+    <string name="restriction_state_unsupported">此机不支持</string>
+    <string name="restriction_state_limited_elsewhere">已限制（不是揪咪设的）</string>
+    <string name="restrictions_note">每项只影响当前用户。只有在这里设置的才可在这里撤回；别处设置的只如实显示，不会动它。</string>
+    <string name="restrictions_count">已限制 %1$d 项</string>
+    <string name="restrictions_failed">%2$s 的%1$s没有生效。</string>
+    <string name="restriction_limit_title">限制%1$s？</string>
+    <string name="restriction_limit_body">揪咪会请求系统关闭这个应用的%1$s。只影响当前用户，可在这个页面恢复。</string>
+    <string name="restriction_undo_title">恢复%1$s？</string>
+    <string name="restriction_undo_body">揪咪会撤回自己设下的%1$s限制；不是它设的不动。</string>
 </resources>
