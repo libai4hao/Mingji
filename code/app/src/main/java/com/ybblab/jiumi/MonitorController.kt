@@ -1613,7 +1613,10 @@ class MonitorController(
             pendingLive = pullLiveChanges(service) || pendingLive
             refreshLocationProviders(service)
             // A long range costs more to rebuild; give the phone a breather in proportion.
-            if (pendingLive && scrollingTimelines.isEmpty() && System.currentTimeMillis() - rebuiltAt >= rebuildCostMs * 4) rebuild()
+            if (MonitorRefreshRules.rebuildLive(
+                    pendingLive, scrollingTimelines.isNotEmpty(),
+                    System.currentTimeMillis() - rebuiltAt, rebuildCostMs
+                )) rebuild()
         } finally {
             syncLock.unlock()
         }
@@ -1673,7 +1676,7 @@ class MonitorController(
         val now = System.currentTimeMillis()
         val changes = sessionChanges
         // Records are kept for the longest range shown, rolling; older ones go once an hour.
-        if (now - prunedAt >= PRUNE_EVERY_MS) {
+        if (MonitorRefreshRules.pruningDue(now, prunedAt)) {
             runCatching { store.prune(daysEndingToday(now, KEPT_DAYS)) }
                 .onFailure { android.util.Log.w(TAG, "old records not removed", it) }
             prunedAt = now
@@ -1688,14 +1691,20 @@ class MonitorController(
         val open = store.sessions().firstOrNull()?.takeIf { it.end == null }
         val live = when {
             open == null -> null
-            range == Range.SESSION && selected == null -> current
+            MonitorRefreshRules.liveIsShown(true, range, selected) -> current
             else -> build(Range.SESSION, SessionView(open, coverage(open, now), now, latest = true), now)
         }
         local.update {
             // A session opened or ended meanwhile: the rebuild that follows it shows the report.
-            if (it.range != range || it.selected != selected || changes != sessionChanges) it else it.copy(ledger = current.report, session = session, window = window, spans = current.spans,
-                live = live?.activity, liveApps = live?.report?.apps?.count { a -> a.accesses + a.calls > 0 } ?: 0,
-                activity = current.activity, shownRange = range)
+            if (!MonitorRefreshRules.rebuildStillApplies(
+                    it.range, it.selected, range, selected, changes, sessionChanges
+                )) {
+                it
+            } else {
+                it.copy(ledger = current.report, session = session, window = window, spans = current.spans,
+                    live = live?.activity, liveApps = live?.report?.apps?.count { a -> a.accesses + a.calls > 0 } ?: 0,
+                    activity = current.activity, shownRange = range)
+            }
         }
         rebuiltAt = System.currentTimeMillis()
         rebuildCostMs = rebuiltAt - now
@@ -1810,8 +1819,7 @@ class MonitorController(
         /** Days of records kept, the longest range shown included. */
         const val KEPT_DAYS = 30
         /** How often old records are dropped; the store is opened most days, so this is enough. */
-        const val PRUNE_EVERY_MS = 60 * 60_000L
-        const val TAG = "JiumiSync"
+            const val TAG = "JiumiSync"
         const val MONITOR_LOG = "monitor.log"
         const val SHIZUKU_TAG = "JiumiShizuku"
         const val KEY_SPOOL_MB = "spool_limit_mb"
