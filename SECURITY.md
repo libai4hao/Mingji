@@ -39,6 +39,7 @@
 - 探针不注入、不 hook、不改写其他应用行为；DNS 走本地 VPN 时只处理 DNS 查询，并原样转发给当前网络的 DNS 服务器。
 - 记录只在本机：`allowBackup=false`，不上传、无账号；应用发起的网络请求只有更新检查（可关闭）。
 - 导出的 zip 由用户自行保管；诊断文件只含手机型号、启动方式与日志，不含记录内容。
+- 事件缓冲放在 `/data/local/tmp/<包名>`：启动命令先 `umask 077` 再建目录并 `chmod 700`，缓冲文件因此只有 shell 可读；揪咪不直接读磁盘上的这些文件，而是经探针 Binder 分页取走。
 
 **残余风险**（已在文档与界面说明）：
 
@@ -106,7 +107,8 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 - the monitor's binder requires `DUMP` (shell) on the caller, and checks the package, UID and protocol version; sensitive calls beyond the protocol version query check the calling UID as well;
 - the monitor does not inject, hook or alter other apps; the local VPN handles DNS queries only and forwards them to the network's own DNS server;
 - records stay on the phone: `allowBackup=false`, no account, no upload; the app's only request is the update check, which can be turned off;
-- the exported zip is the user's to keep; the diagnostics file holds the phone model, how the monitor was started and its log, never records.
+- the exported zip is the user's to keep; the diagnostics file holds the phone model, how the monitor was started and its log, never records;
+- the event buffer sits in `/data/local/tmp/<package>`: the start command sets `umask 077` before creating the directory and then `chmod 700`, so the files are readable only by shell; the app never reads them from disk and pages through the monitor's binder instead.
 
 **Residual risks** (stated in the documentation and the UI):
 

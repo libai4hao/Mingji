@@ -56,7 +56,7 @@ App 侧负责启动的类与入口：
 AppOps / 事件日志 / Perfetto / 连接表 / 进程扫描
         │（探针，shell 身份）
         ▼
-EventSpool（按序号分段的追加文件，App 未读时保留）
+EventSpool（按序号分段的追加文件，位于 `/data/local/tmp/<包名>`，目录 0700、文件 0600，仅 shell 可读；App 经 Binder 分页读取，未读时保留）
         │  JiumiSync.pullEvents（分页、游标、epoch）
         ▼
 JiumiStore（jiumi.db）
