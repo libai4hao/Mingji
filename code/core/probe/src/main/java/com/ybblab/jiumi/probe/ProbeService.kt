@@ -376,10 +376,8 @@ internal class ProbeService(
             }
             "restore" -> changePackageState(listOf("cmd", "package", "install-existing") + target, user, packageName) { it.installed }
             // For this user only: the same app in a work profile or a second-space user stays.
-            "remove" -> changePackageState(listOf("pm", "uninstall", "-k") + target, user, packageName, checkRunning = true) {
-                !it.installed
-            }
-            "uninstall" -> runPm(listOf("pm", "uninstall") + target).let { (ok, output) -> manageResult(ok, output) }
+            "remove" -> changePackageAbsence(listOf("pm", "uninstall", "-k") + target, user, packageName, checkRunning = true)
+            "uninstall" -> changePackageAbsence(listOf("pm", "uninstall") + target, user, packageName)
             "reinstall" -> reinstall(user, packageName, backupIdentity).let { (ok, output) ->
                 val failure = if (ok) null else when {
                     output.startsWith(BACKUP_UNVERIFIED_PREFIX) -> PackageChangeFailure.BACKUP_UNVERIFIED
@@ -462,6 +460,22 @@ internal class ProbeService(
         val state = runCatching { readPackageDump(pkg, user)?.userStates?.get(pkg) }.getOrNull()
             ?: return manageResult(false, output, failure = PackageChangeFailure.UNVERIFIED)
         if (!matches(state)) return manageResult(false, output, failure = PackageChangeFailure.NOT_APPLIED)
+        val running = if (checkRunning) packageProcessRunning(pkg, user) else null
+        return manageResult(true, output, running = running)
+    }
+
+    /**
+     * Verify the app is gone for this user. An uninstalled app's own entry reads the same as a dump
+     * that failed, so the user's installed list is asked instead: a copy kept for a work profile or a
+     * second-space user is not listed there and is not a failure.
+     */
+    private fun changePackageAbsence(
+        command: List<String>, user: Int, pkg: String, checkRunning: Boolean = false
+    ): String {
+        val (ok, output) = runPm(command)
+        if (!ok) return manageResult(false, output)
+        val listed = packageList("--user", "$user")
+        absenceFailure(listed, pkg)?.let { return manageResult(false, output, failure = it) }
         val running = if (checkRunning) packageProcessRunning(pkg, user) else null
         return manageResult(true, output, running = running)
     }
@@ -666,4 +680,15 @@ internal class ProbeService(
         const val STOPPED_EXIT_MS = 60_000L
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }
+}
+
+/**
+ * What a user's installed list says after an uninstall reported success: nothing when it no longer
+ * names the app, [PackageChangeFailure.NOT_APPLIED] when it still does, and
+ * [PackageChangeFailure.UNVERIFIED] when the list could not be read at all.
+ */
+internal fun absenceFailure(listed: String?, pkg: String): PackageChangeFailure? = when {
+    listed == null -> PackageChangeFailure.UNVERIFIED
+    AppAccess.packageLines(listed).contains(pkg) -> PackageChangeFailure.NOT_APPLIED
+    else -> null
 }
