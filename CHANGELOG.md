@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - The start-up and notification decisions, and the app page, the overview and the settings list, are kept in files of their own, covered by tests where they are pure. Behaviour is unchanged.
 - The watch for freezes that lapsed, and the decision whether a resume trigger may start the monitor, are kept in files of their own with their own tests; the watch now also holds its own pace and writes its own records. Behaviour is unchanged.
+- The compatibility page now says what is known, and what is not, about a window whose AppOps history the system has cleared: there is no way to clear it from the app, so that path is recorded rather than claimed as verified.
 
 ## [0.15.1] - 2026-12-13
 
