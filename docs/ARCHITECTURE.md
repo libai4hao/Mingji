@@ -110,7 +110,7 @@ JiumiStore（jiumi.db）
 
 当前模块：`app`、`core:probe`、`core:adb`，另有 `third_party/libadb` 的原生库与溯源记录。
 
-`MonitorController`（约 1700 行）与 `core:adb` 的 `AirModePairingManager`（约 1090 行）职责仍偏多：前者集中了生命周期、同步、重建、应用管理与诊断，后者集中了配对、发现、连接与恢复。其中的纯判定已逐步移出为可单测的文件（`MonitorStartRules`、`MonitorNoticeRules`、`MonitorRefreshRules`、`MonitorWindows`），配对侧移出为 `PairingStateMachine`；两处的剩余部分按职责与状态所有权继续拆分（生命周期、同步、应用管理、恢复），不按行数拆文件。
+`MonitorController`（约 1700 行）与 `core:adb` 的 `AirModePairingManager`（约 1090 行）职责仍偏多：前者集中了生命周期、同步、重建、应用管理与诊断，后者集中了配对、发现、连接与恢复。其中的纯判定已逐步移出为可单测的文件（`MonitorStartRules`、`MonitorNoticeRules`、`MonitorRefreshRules`、`MonitorWindows`），配对侧移出为 `PairingStateMachine`；冻结回读看护的节奏与写入已移入 `FreezeWatch`（自带节流，并在管理锁内读记录与包表）；两处的剩余部分按职责与状态所有权继续拆分（生命周期、同步、应用管理、恢复），不按行数拆文件。
 
 界面层已按"一个文件只放一屏的一部分"拆开，交互不变：
 `AppDetailScreen` 与 `AppManagePanel`（动作按钮、确认框、状态说明、风险面板）；`HomeScreen` 与 `HomeMonitorStrip`（状态卡片与会话条）、`HomeCards`（中断卡、服务卡、关注卡）、`AppListRows`（分组行、排行行、应用行）；`SettingsScreen` 与 `SettingsSubScreens`（主题、语言、排序、缓冲大小、会话列表）。

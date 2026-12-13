@@ -52,6 +52,7 @@ import com.ybblab.jiumi.data.AttentionRules
 import com.ybblab.jiumi.data.AttentionAlerts
 import com.ybblab.jiumi.data.NoticeSummary
 import com.ybblab.jiumi.data.Freezes
+import com.ybblab.jiumi.data.FreezeWatch
 import com.ybblab.jiumi.data.recordedAppChangeTime
 import com.ybblab.jiumi.probe.PackageChangeFailure
 import com.ybblab.jiumi.probe.ProbeClient
@@ -517,6 +518,20 @@ class MonitorController(
     private val manageLock = Mutex()
 
     /**
+     * The freeze watch keeps its own pace and writes its own records; the controller only runs it
+     * while the monitor is up, and refreshes once something lapsed.
+     */
+    private val freezeWatch = FreezeWatch(
+        lock = manageLock,
+        records = { store.userActions(0, Long.MAX_VALUE) },
+        packages = { shellPackages() },
+        autoRefreeze = { local.value.autoRefreeze },
+        canFreeze = { pkg -> managedNow(pkg)?.actions?.contains(ManageAction.DISABLE) == true },
+        shellListStale = { shellReadAt = 0L },
+        record = { t, uid, pkg, event -> store.insertPackageEvent(t, uid, pkg, event) }
+    )
+
+    /**
      * Carries out [action] on [pkg] through the monitor, which alone may change packages, and
      * records it. A monitor that is not running is started first, continuing the open session as
      * resuming would. An app deleted from here is first backed up, so it can be installed again.
@@ -628,38 +643,19 @@ class MonitorController(
         return result.put("ok", true).apply { (state.opt("running") as? Boolean)?.let { put("running", it) } }
     }
 
-    @Volatile private var freezesCheckedAt = 0L
-
     /**
      * Looks for apps frozen from here that the monitor now reads turned on again, records each once,
      * and freezes it again when [UiState.autoRefreeze] is on. Runs at most every few minutes and only
-     * while the monitor runs, since only it reads every app's state.
+     * while the monitor runs, since only it reads every app's state. The pacing and what is written
+     * for each lapse belong to [freezeWatch].
      */
     private suspend fun checkFreezes() {
         val service = probe.service.value ?: return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (freezesCheckedAt != 0L && now - freezesCheckedAt < FREEZE_CHECK_MS) return
-        freezesCheckedAt = now
-        val found = manageLock.withLock {
-            val records = store.userActions(0, Long.MAX_VALUE)
-            if (Freezes.standings(records).values.none { it.first == Freezes.Standing.FROZEN }) return@withLock 0
-            // Read after the record, under the lock, so a change made here meanwhile is never taken for a lapse.
-            val lapsed = Freezes.lapsed(records, shellPackages())
-            lapsed.forEach { p ->
-                store.insertPackageEvent(System.currentTimeMillis(), p.uid, p.pkg, JiumiStore.PackageEvent.LAPSED)
-                if (!local.value.autoRefreeze || managedNow(p.pkg)?.actions?.contains(ManageAction.DISABLE) != true) return@forEach
-                if (changePackage(service, p.pkg, ManageAction.DISABLE)?.optBoolean("ok") == true) {
-                    store.insertPackageEvent(System.currentTimeMillis(), p.uid, p.pkg, JiumiStore.PackageEvent.REFROZEN)
-                }
-            }
-            if (lapsed.isNotEmpty()) shellReadAt = 0L
-            lapsed.size
-        }
-        if (found > 0) {
-            android.util.Log.i(TAG, "freezes lapsed: $found")
-            appsChanged()
-            refresh()
-        }
+        val lapsed = freezeWatch.check { pkg -> changePackage(service, pkg, ManageAction.DISABLE)?.optBoolean("ok") == true }
+        if (lapsed.isEmpty()) return
+        android.util.Log.i(TAG, "freezes lapsed: ${lapsed.size}")
+        appsChanged()
+        refresh()
     }
 
     suspend fun appAccess(key: com.ybblab.jiumi.data.AppKey, action: String, permission: String = ""):
@@ -795,7 +791,7 @@ class MonitorController(
         settings.edit().putBoolean(KEY_AUTO_REFREEZE, on).apply()
         local.update { it.copy(autoRefreeze = on) }
         if (on) {
-            freezesCheckedAt = 0L
+            freezeWatch.reset()
             scope.launch(Dispatchers.IO) { checkFreezes() }
         }
     }
@@ -1846,8 +1842,6 @@ class MonitorController(
             (0 until a.length()).map { a.getJSONObject(it).getString("pkg") }.toSet()
         }.getOrDefault(emptySet())
         const val SHELL_LIST_MAX_AGE_MS = 60_000L
-        /** How often apps frozen from here are checked while the app is open and the monitor runs. */
-        const val FREEZE_CHECK_MS = 5 * 60_000L
         const val ROOT_COMMAND_MS = 60_000L
         const val MAX_COMMAND_OUTPUT = 4_000
         const val PER_USER_RANGE = 100_000
