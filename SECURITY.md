@@ -21,6 +21,32 @@
 
 只有最新发布的版本会收到安全修复。请先更新到[最新版本](https://github.com/libai4hao/Jiumi/releases/latest)再确认问题是否仍然存在。
 
+## 信任边界与设计
+
+完整的组件与生命周期见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+**要保护的东西**：监测记录与数据库、事件缓冲、配对密钥、导出文件，以及“以 shell 身份执行应用管理”这项能力。
+
+**信任假设**：
+
+- shell 身份来自系统本身，视为可信；揪咪不额外提权，也不保存 root 凭据。
+- 系统命令的“成功”不可信：状态一律回读确认，读不到就报“无法确认”（见 [ADR 0002](docs/ADR/0002-readback-or-report.md)）。
+- 应用自己的进程可信，其他应用不可信：探针只接受启动它的揪咪调用。
+
+**边界**：
+
+- 探针的 Binder 需要调用方持有 `DUMP` 权限（shell）并通过包名、UID 与协议版本校验；除协议版本查询外的敏感接口另有调用方 UID 校验。
+- 探针不注入、不 hook、不改写其他应用行为；DNS 走本地 VPN 时只处理 DNS 查询，并原样转发给当前网络的 DNS 服务器。
+- 记录只在本机：`allowBackup=false`，不上传、无账号；应用发起的网络请求只有更新检查（可关闭）。
+- 导出的 zip 由用户自行保管；诊断文件只含手机型号、启动方式与日志，不含记录内容。
+
+**残余风险**（已在文档与界面说明）：
+
+- 用户用 `adb tcpip` 等方式开放的调试端口，同网设备也可能访问，揪咪不会替你开启或关闭端口；
+- Root 或 Shizuku 授权本身带来的风险；
+- 私人 DNS 或应用自带加密 DNS 会绕过域名记录；
+- 被导出的文件离开手机后不再受揪咪保护。
+
 ## 关注范围
 
 揪咪的监测服务以 shell 身份运行，能读取很多敏感信号，所以下面这些问题我们特别重视：
@@ -62,6 +88,32 @@ We aim to acknowledge reports within 7 days and to keep you informed while we in
 ### Supported versions
 
 Only the latest release receives security fixes. Please update to the [latest release](https://github.com/libai4hao/Jiumi/releases/latest) and check that the problem remains.
+
+### Trust boundaries and design
+
+The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**What is protected**: records and the database, the event buffer, the pairing key, exports, and the ability to manage apps as the shell user.
+
+**Assumptions**:
+
+- the shell identity comes from the system and is trusted; Jiumi never asks for more privilege and keeps no root credentials;
+- a command's "success" is not trusted: the state is read back, and a read that fails is reported as unconfirmed (see [ADR 0002](docs/ADR/0002-readback-or-report.md));
+- this app's own process is trusted, other apps are not: the monitor only accepts calls from the Jiumi that started it.
+
+**Boundaries**:
+
+- the monitor's binder requires `DUMP` (shell) on the caller, and checks the package, UID and protocol version; sensitive calls beyond the protocol version query check the calling UID as well;
+- the monitor does not inject, hook or alter other apps; the local VPN handles DNS queries only and forwards them to the network's own DNS server;
+- records stay on the phone: `allowBackup=false`, no account, no upload; the app's only request is the update check, which can be turned off;
+- the exported zip is the user's to keep; the diagnostics file holds the phone model, how the monitor was started and its log, never records.
+
+**Residual risks** (stated in the documentation and the UI):
+
+- a debugging port the user opened with `adb tcpip` is reachable from the same network; Jiumi neither opens nor closes it;
+- what root or Shizuku access itself allows;
+- private DNS or an app's own encrypted DNS bypasses domain recording;
+- an exported file is outside Jiumi's protection once it leaves the phone.
 
 ### Scope
 

@@ -1,0 +1,112 @@
+# 架构设计
+
+本文说明揪咪各部分的职责边界、进程与权限模型、数据流和关键不变量。功能范围与使用说明见 [README](../README.md)；威胁模型见 [SECURITY](../SECURITY.md)；表结构与事件格式见 [DATA_MODEL](DATA_MODEL.md)；系统版本与连接方式差异见 [COMPATIBILITY](COMPATIBILITY.md)。
+
+## 1. 组件与进程边界
+
+| 组件 | 进程与身份 | 职责 |
+|---|---|---|
+| `code/app` | App 进程，普通应用 UID | 界面、规则判定、记录整理、数据库、导出、更新、应用管理协调 |
+| `code/core/probe` | `jiumi_probe` 进程，**shell（UID 2000）** | 读取系统信号、事件缓冲、AppOps／进程／连接／跟踪采集、应用管理的执行与回读 |
+| `code/core/adb` | App 进程内 | 无线调试配对、mDNS 发现、ADB 连接与 shell 通道 |
+| DNS VPN 服务 | App 进程内（前台服务） | 仅接收并转发 DNS 查询，记录域名；不接管其他流量 |
+| 监测通知服务 | App 进程内（前台服务） | 监测期间常驻通知，提供从通知停止监测的入口 |
+
+探针是一个独立进程：由 `app_process` 以 shell 身份启动 `ProbeMain`，不随 App 进程存活或结束。App 与探针之间只有 AIDL 接口（`IProbeService`），没有共享内存或共享文件通道。
+
+## 2. 启动链路
+
+四种连接方式最终都落到同一件事：以 shell 身份启动探针，再把探针的 Binder 交给 App。
+
+| 方式 | 启动动作 | 探针身份 | 应用管理执行身份 |
+|---|---|---|---|
+| 无线调试 | 配对（SPAKE2）→ 连接本机 ADB 端口 → 建立 shell 通道 | shell | shell |
+| 网络调试 | 查找或填写本机 ADB 端口 → 建立 shell 通道 | shell | shell |
+| Shizuku | 通过 Shizuku 的 shell 服务启动 | shell | shell（若 Shizuku 以 root 启动则为 root） |
+| Root | 通过 root shell 启动 | shell | root |
+
+App 侧负责启动的类与入口：
+
+- `MonitorController`：协调启动、恢复、停止、刷新与应用管理，对上层界面只暴露状态流与动作。
+- `access/AccessMethod`、`RootShell`、`ShizukuShell`：按所选方式启动探针。
+- `AirModePairingManager`（`core/adb`）：无线调试的配对、发现、连接与重连；配对状态与本地 ADB 密钥保存在 App 私有目录。
+- `ProbeLaunch`：探针启动参数（包名、协议版本、APK 路径）与启动前的前置检查。
+
+协议版本 `ProbeProtocol.VERSION` 在连接建立时校验，只允许与 App 同版本的探针接入。
+
+## 3. 监测生命周期
+
+```
+用户开始 → session(start_t) → 探针 start 事件
+          ↓（每 5 分钟 alive 心跳）
+   探针重启 / 连接中断 → 记为中断，仍属同一次 session
+          ↓
+用户停止 → stop 事件 → session(end_t)
+```
+
+- 探针启动时写 `start`、每 5 分钟写 `alive`、正常停止时写 `stop`；相邻两条通知间隔不超过 7.5 分钟视为这段时间在监测。
+- 超过间隔的静默、或同一次 session 内出现新的 `start`，都算一次中断。中断时间不计入监测时长，也不在曲线上画出来。
+- 探针由 supervisor 负责重启：以退出码 0 退出表示“该停”（用户停止、重复实例、APK 已变），其它退出码由 supervisor 重新拉起。
+- 探针停止时若 Perfetto 跟踪无法收尾，会杀掉该跟踪并把已记录的内容标为不完整，而不是让停止失败。
+- 事件缓冲（spool）以序号连续写入；缓冲被裁剪或探针重启会留下序号缺口，App 读到缺口时写入 `lost` 事件，UI 与导出都会显示丢失条数。
+
+## 4. 数据流
+
+```
+AppOps / 事件日志 / Perfetto / 连接表 / 进程扫描
+        │（探针，shell 身份）
+        ▼
+EventSpool（按序号分段的追加文件，App 未读时保留）
+        │  JiumiSync.pullEvents（分页、游标、epoch）
+        ▼
+JiumiStore（jiumi.db）
+        ├── Report / Activity / Timeline（界面展示）
+        └── Export（CSV + summary.md，zip）
+```
+
+另有两条“系统自己的记录”，由 `JiumiSync` 定期读取并写入同一数据库：
+
+| 来源 | 读取方式 | 写入 | 用途 |
+|---|---|---|---|
+| 逐条访问记录（约一周、带时间） | `readDiscreteHistory`，增量游标 | `access(source="system")` | 补上监测开始前与探针未运行时的访问 |
+| 分时段计数（31 天内，按时间槽） | `readHistoricalOps`，每次整窗重读 | `op_history` | 概览里的“来自系统记录”部分 |
+
+两条读法都有明确的失败语义：逐条记录读到末页才算读完；分时段计数读到末页即整体替换，读取失败则保留已有计数并上报问题（见 [ADR 0002](ADR/0002-readback-or-report.md)）。
+
+可选域名记录：DNS VPN 收到查询 → 转发给当前网络的 DNS 服务器 → 写入 `dns` 表。仅处理 DNS，其他流量直连；私人 DNS 或应用自带加密 DNS 可能绕过记录。
+
+## 5. 权限与信任边界
+
+- 探针只观察：不注入其他应用、不拦截或改写调用、不代理普通流量。
+- 探针 Binder 的交付要求调用方持有 `android.permission.DUMP`（即 shell），并通过 `EXTRA_UID` 与协议版本校验；`ProbeService` 的敏感接口另有调用 UID 校验（`enforceOwner`），只接受启动它的 App。
+- App 侧只信任“探针读到并报告的系统事实”，不根据返回值推断结果：应用管理操作在命令成功后仍会回读系统状态，回读失败按 `UNVERIFIED` 上报。
+- 记录只在本机：数据库随应用卸载删除，`allowBackup=false`；更新包另做大小、SHA-256、包名与签名校验。
+
+## 6. 关键不变量
+
+1. **只观察，不干预**：任何需要注入、拦截或改写其他应用行为的实现都不接受。
+2. **宁可漏报，不误报**：短连接、直接文件访问、加密 DNS 等看不到的行为，明确说明看不到，而不是猜测。
+3. **规则写在配置里**：类别、阈值、提醒、受保护应用都在 `code/app/src/main/assets/rules/*.json`，Kotlin 不按具体应用或厂商硬编码判定。
+4. **数据只在本机**：没有账号、没有上报、没有第三方网络请求。
+5. **操作先备份再执行，执行后回读**：卸载前校验备份身份，卸载、停用、恢复后从系统读回状态。
+6. **协议与库表可演进**：AIDL 契约变更则 `ProbeProtocol.VERSION + 1`；表结构变更则数据库版本 + 1 并提供迁移。
+
+## 7. 失败模式
+
+| 失败 | 表现 | 处理 |
+|---|---|---|
+| 探针进程退出 | 监测卡片显示中断 | supervisor 重启；拿不到事件时以心跳间隔判断中断 |
+| 调试连接断开 | 无法读取新事件 | 保留 spool；连接恢复后续上同一次 session |
+| AppOps dump 失败 | 本次读不到系统记录 | 逐条记录：首屏报空并下轮重试；分时段计数：上报失败并保留旧值 |
+| spool 超过上限或空间不足 | 序号缺口 | 丢弃最旧段，App 记录 `lost` |
+| 配对失效或调试端口关闭 | 无线／网络调试连不上 | 在监测卡片提示并给恢复入口 |
+| 私人 DNS 或加密 DNS | 域名记录缺项 | 在文档与设置中说明可能绕过 |
+| 权限被回收 | 应用管理操作失败 | 按失败类型区分：拒绝、未生效、无法确认 |
+
+## 8. 模块现状与拆分方向
+
+当前模块：`app`、`core:probe`、`core:adb`，另有 `third_party/libadb` 的原生库与溯源记录。
+
+`MonitorController`（约 1900 行）与 `core:adb` 的 `AirModePairingManager`（约 1150 行）职责偏多：前者集中了生命周期、同步、重建、应用管理与诊断，后者集中了配对、发现、连接与恢复。已开始把其中的纯判定与纯格式化逻辑移出为可单测的函数与文件；后续按职责与状态所有权逐步拆分为协调器（生命周期、同步、应用管理、恢复），不按行数拆文件。
+
+面向界面的大类（`HomeScreen`、`SettingsScreen`、`AppDetailScreen`）同样按页面职责拆分，拆分时保持现有交互不变。

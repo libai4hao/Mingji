@@ -1,0 +1,98 @@
+# 数据模型
+
+本文描述揪咪在本机保存的内容：数据库表、事件格式、时间与来源口径、保留与清理策略。实现位于 `code/app/.../data/JiumiStore.kt`（表结构）与 `code/core/probe/.../EventSpool.kt`（事件缓冲）。
+
+## 1. 存储位置与版本
+
+- 数据库：应用私有目录 `jiumi.db`，当前版本 **11**（`JiumiStore.VERSION`）。
+- 事件缓冲：探针私有目录下的分段文件，App 读过即删。
+- 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件。
+- 不写入外部存储，不设云端备份（`allowBackup=false`）。
+
+版本规则：新增表或列时版本 + 1，写入 `onUpgrade` 的一步，并保持“新库从 1 逐级升到当前版本”的路径。旧版 App 打开新版数据库时不做兼容，直接重建空库（`onDowngrade`），避免每次读都失败。
+
+## 2. 表
+
+| 表 | 一行代表 | 唯一键 |
+|---|---|---|
+| `access` | 一次权限访问（或一段被合并的同类访问） | `(t, op, uid, pkg, attr, source)` |
+| `call` | 一次系统服务／内容提供者调用 | `(t, uid, process, thread, iface, method)` |
+| `connection` | 某应用与某地址端口的一段连接 | `(t, uid, proto, addr, port)` |
+| `process_start` | 一次进程拉起 | `(t, pid)` |
+| `dns` | 某应用对某域名的查询 | 无（按 `t`、`uid` 索引） |
+| `op_history` | 系统给出的分时段访问计数 | `(span_from, uid, pkg, op)` |
+| `session` | 一次监测：开始到停止 | 主键 `id` |
+| `monitor_event` | 探针的 start / alive / stop / lost | `(t, state)` |
+| `user_action` | 用户在本应用里对某应用做过的管理操作 | 无（按 `pkg`、`t` 索引） |
+| `package_event` | 从本应用冻结后又被系统恢复等事件 | 无（按 `pkg`、`t` 索引） |
+| `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
+
+### access
+
+| 字段 | 含义 |
+|---|---|
+| `t`, `end_t` | 访问开始与结束（毫秒）；合并过的一段访问 `end_t > t` |
+| `op` | 操作标识，取自规则文件中的类别定义（如读联系人、读剪贴板） |
+| `uid`, `pkg` | 发起访问的进程；`pkg` 可能为空（无包名的系统进程） |
+| `attr` | 归属标签（如 `proxy`、`datasource`），用于区分来源路径 |
+| `count` | 合并后的次数 |
+| `state`, `screen` | 访问时应用的前后台状态与屏幕状态 |
+| `result` | 系统给出的结果：0 允许、1 忽略、2 出错、3 由权限决定、4 仅前台 |
+| `proxied` | 是否由代理组件代为访问 |
+| `source` | `live` 探针实时读到；`active` 周期扫描补正；`system` 系统自带的逐条历史 |
+
+### call / connection / process_start
+
+- `call`：`iface`/`method` 是系统服务或内容提供者的调用名，`count` 为合并次数，`thread` 用于区分同名方法的调用线程。调用结果不可见，界面会标注“仅观察到调用”。
+- `connection`：`proto` 为传输协议，`addr`/`port` 为目标；`sent`/`received` 仅在系统支持按连接统计流量时有值，`*_unattended` 记录无归属进程的流量。
+- `process_start`：`reason`、`component` 取自事件日志，说明进程为何被拉起。
+
+### dns
+
+| 字段 | 含义 |
+|---|---|
+| `t`, `end_t` | 查询发生的时间 |
+| `domain`, `qtype` | 查询的域名与记录类型 |
+| `answers` | 系统返回的地址，逗号分隔 |
+| `rcode` | DNS 结果码：0 有结果、3 无此域名、-1 无应答 |
+| `count` | 合并的查询次数 |
+
+### op_history 与系统计数
+
+`op_history` 保存系统自己的长时段计数：每个应用、每个操作、每个时间槽一行，区分前台、后台与各自被拒的次数。时间槽的粒度随新旧变化（近期约 15 分钟，较早的为天或周），因此**只有时段，没有具体时刻**；界面按槽的中点把它放进曲线上，并标注“来自系统记录”。
+
+覆盖范围是最近 31 天（`JiumiSync.COUNT_DAYS`），每次读取整窗重读并替换；读取失败时保留已有内容并上报问题。允许名单里被隐藏的应用，其槽位在刷新时保留。
+
+### session 与 monitor_event
+
+- `session` 从用户点“开始监测”到停止；期间探针重启、连接中断都不新开 session。
+- `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断。
+- `lost` 的 `reason` 记录丢失的条数，来自事件缓冲的序号缺口。
+
+## 3. 事件缓冲格式
+
+探针把观察到的事件追加为 JSON 行，一行一条，按序号写入分段文件：
+
+| 字段 | 含义 |
+|---|---|
+| `seq` | 单调递增序号，跨重启保持；缺口即丢失 |
+| `epoch` | 探针实例代号，App 用它判断游标是否仍有效 |
+| `kind` | `access`、`active`、`call`、`net`、`proc_start`、`monitor`、`history` |
+| 其余 | 随 `kind` 变化，字段与对应表一致 |
+
+分段文件以首条序号命名；App 读完后删除已读分段。缓冲超过上限（默认按设置，0 为不限）或空间不足时丢弃最旧分段。
+
+## 4. 系统记录的读取格式
+
+- **逐条访问历史**：`readDiscreteHistory` 返回一页 `{events:[{t,end,…}], next, more}`，`next` 是增量游标；读到末页才算读完，页中条数少不代表结束。
+- **分时段计数**：`readHistoricalOps(since, skip, max)` 返回 `[{from, to, ops:[{pkg,uid,op,fg,bg,fgRejected,bgRejected,durationMs}]}]`；读到末页即为完整报告，空结果表示该窗口已无计数。读取失败会抛出（见 [ADR 0002](ADR/0002-readback-or-report.md)）。
+
+## 5. 保留与清理
+
+- 监测记录保留 **30 天**（`MonitorController.KEPT_DAYS`），每小时清理一次：`access`、`call`、`connection`、`dns`、`process_start`、`monitor_event` 删除早于窗口的行；`op_history` 删除窗口结束后的槽位；`session` 删除已结束且早于窗口的。
+- `user_action` 与 `package_event` 不随窗口删除：它们体积小，且构成应用的管理历史。
+- 导出、概览、排行都只覆盖保留窗口内的数据；一次监测超过 31 天时，“本次”概览只统计前 31 天。
+
+## 6. 时间与显示
+
+所有时间戳是毫秒级 Unix 时间。导出时按导出时的本地时区写成本地时间与 `time_ms` 两列；曲线按本地日历分桶，跨夏令时的一天是 23 或 25 小时。
