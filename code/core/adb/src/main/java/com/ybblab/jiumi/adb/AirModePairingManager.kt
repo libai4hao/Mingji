@@ -165,17 +165,24 @@ class AirModePairingManager(
         }
     )
     private var pairingAttemptGeneration = 0L
-    private var earlyConnectDiscovery: AirMdnsDiscovery? = null
-    private var earlyConnectDiscoveryTimeout: Job? = null
-    private var earlyConnectCandidates: EarlyConnectCandidates? = null
     @Volatile private var wifiNetworkGeneration = 0L
+    /** The connection advertisement watched while pairing, kept for the connect that follows. */
+    private val earlyWatch = EarlyConnectWatch(
+        context = context,
+        appScope = appScope,
+        nsdResolver = nsdResolver,
+        log = log,
+        lock = this,
+        pairingInProgress = { pairingInProgress() },
+        wifiGeneration = { wifiNetworkGeneration },
+        wifiUnavailable = { wifiTransportAvailable == false },
+        windowMs = EARLY_CONNECT_DISCOVERY_MS
+    )
     private var connectDiscovery: AirMdnsDiscovery? = null
     private var connectScanJob: Job? = null
     private var pendingConnection: AirAdbClient? = null
     private val connectionMutex = Mutex()
     private val connectAttemptGeneration = AtomicLong()
-
-    private data class EarlyConnectCandidates(val wifiGeneration: Long, val endpoints: List<InetSocketAddress>)
 
     private class ConnectProgress {
         @Volatile var stage = "connection_discovery"
@@ -224,7 +231,7 @@ class AirModePairingManager(
                 pairingInput = input
             }
             search.resumeWhenQuiet()
-            startEarlyConnectDiscovery()
+            earlyWatch.start()
             return true
         }
         if (_state.value != PairingState.IDLE) return false
@@ -252,54 +259,8 @@ class AirModePairingManager(
             return false
         }
         search.start()
-        startEarlyConnectDiscovery()
+        earlyWatch.start()
         return true
-    }
-
-    /** Observes the connection advertisement during pairing. Only the later connection phase opens TCP. */
-    private fun startEarlyConnectDiscovery() {
-        if (earlyConnectDiscovery != null || wifiTransportAvailable == false) return
-        lateinit var discovery: AirMdnsDiscovery
-        discovery = AirMdnsDiscovery(
-            context = context,
-            appScope = appScope,
-            serviceType = TLS_CONNECT_SERVICE,
-            resolver = nsdResolver,
-            onResolved = { endpoints ->
-                synchronized(this) {
-                    if (earlyConnectDiscovery === discovery && pairingInProgress() &&
-                        earlyConnectCandidates?.endpoints != endpoints) {
-                        earlyConnectCandidates = EarlyConnectCandidates(wifiNetworkGeneration, endpoints)
-                        log.pairingEvent("stage=connection_discovery cached_while_pairing port=${endpoints.first().port}")
-                    }
-                }
-            },
-            onDiagnostic = { detail -> log.pairingEvent("stage=connection_discovery early $detail") },
-            onLocalServiceLost = {
-                synchronized(this) {
-                    if (earlyConnectDiscovery === discovery) {
-                        stopEarlyConnectDiscovery()
-                        log.pairingEvent("stage=connection_discovery early_service_lost")
-                    }
-                }
-            }
-        )
-        earlyConnectDiscovery = discovery
-        discovery.start()
-        earlyConnectDiscoveryTimeout = appScope.launch {
-            delay(EARLY_CONNECT_DISCOVERY_MS)
-            synchronized(this@AirModePairingManager) {
-                if (earlyConnectDiscovery === discovery) stopEarlyConnectDiscovery()
-            }
-        }
-    }
-
-    private fun stopEarlyConnectDiscovery() {
-        earlyConnectDiscoveryTimeout?.cancel()
-        earlyConnectDiscoveryTimeout = null
-        earlyConnectDiscovery?.stop()
-        earlyConnectDiscovery = null
-        earlyConnectCandidates = null
     }
 
     private fun pairingInProgress(): Boolean =
@@ -316,7 +277,7 @@ class AirModePairingManager(
         pendingPairingEndpoints = emptyList()
         _state.value = PairingState.DISCOVERING
         search.start()
-        startEarlyConnectDiscovery()
+        earlyWatch.start()
     }
 
     @Synchronized
@@ -324,7 +285,7 @@ class AirModePairingManager(
         if (!pairingInProgress()) return
         automaticReconnectSuspended = true
         clearPairingAttempt()
-        stopEarlyConnectDiscovery()
+        earlyWatch.stop()
         _failure.value = AirPairingFailure.PAIRING_REQUIRED.takeIf { isPairingRequired }
         notificationController.cancel()
         _state.value = PairingState.IDLE
@@ -386,8 +347,8 @@ class AirModePairingManager(
         wifiTransportAvailable = wifiAvailable
         wifiNetworkGeneration++
         if (pairingInProgress()) {
-            stopEarlyConnectDiscovery()
-            startEarlyConnectDiscovery()
+            earlyWatch.stop()
+            earlyWatch.start()
         }
         if (!availabilityChanged) return
         updateWirelessTransportReady()
@@ -417,8 +378,8 @@ class AirModePairingManager(
         updateWirelessTransportReady()
         if (!pairingInProgress()) return
         when (isWirelessDebuggingEnabled()) {
-            false -> stopEarlyConnectDiscovery()
-            true -> startEarlyConnectDiscovery()
+            false -> earlyWatch.stop()
+            true -> earlyWatch.start()
             null -> Unit
         }
     }
@@ -502,7 +463,7 @@ class AirModePairingManager(
             return
         }
         _failure.value = null
-        startEarlyConnectDiscovery()
+        earlyWatch.start()
         val endpoints = pendingPairingEndpoints
         if (endpoints.isNotEmpty()) {
             doExecutePairing(endpoints, code, rediscoverOnEndpointFailure = true)
@@ -568,7 +529,7 @@ class AirModePairingManager(
      */
     private fun awaitNewPairingCode(failure: AirPairingFailure, diagnostic: String) {
         clearPairingAttempt()
-        stopEarlyConnectDiscovery()
+        earlyWatch.stop()
         _failure.value = failure
         _state.value = PairingState.DISCOVERING
         log.pairingEvent("failure=${failure.name} $diagnostic")
@@ -629,8 +590,8 @@ class AirModePairingManager(
                 )
                 when (ending) {
                     PairingEnding.Accepted -> {
-                        val candidates = earlyConnectCandidates
-                        stopEarlyConnectDiscovery()
+                        val candidates = earlyWatch.candidates
+                        earlyWatch.stop()
                         clearPairingAttempt()
                         markPairingTrusted()
                         log.pairingEvent("pairing accepted; connecting to ADB")
@@ -805,7 +766,7 @@ class AirModePairingManager(
     private fun startConnectDiscovery(
         restoreWirelessDebugging: Boolean,
         afterPairing: Boolean = false,
-        earlyCandidates: EarlyConnectCandidates? = null
+        earlyCandidates: EarlyConnectWatch.Candidates? = null
     ) {
         if (isConnectionBlockedByPairingRequirement() || automaticReconnectSuspended) return
         stopConnectAttempt()
@@ -844,7 +805,7 @@ class AirModePairingManager(
         generation: Long,
         restoreWirelessDebugging: Boolean,
         afterPairing: Boolean,
-        earlyCandidates: EarlyConnectCandidates?,
+        earlyCandidates: EarlyConnectWatch.Candidates?,
         progress: ConnectProgress
     ) {
         val key by lazy {
@@ -1070,7 +1031,7 @@ class AirModePairingManager(
         if (keepPairingInProgress && pairingInProgress()) return
         automaticReconnectSuspended = true
         clearPairingAttempt()
-        stopEarlyConnectDiscovery()
+        earlyWatch.stop()
         stopConnectAttempt()
         markShellDown("ADB session closed")
         _state.value = PairingState.IDLE

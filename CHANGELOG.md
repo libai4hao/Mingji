@@ -11,6 +11,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - The compatibility page now says what is known, and what is not, about a window whose AppOps history the system has cleared: there is no way to clear it from the app, so that path is recorded rather than claimed as verified.
 - When a session opens and ends is now decided in one place, which also counts both: a report begun before the change is still dropped. Behaviour is unchanged.
 - The search for the system's pairing dialog now keeps its own discovery, its rescan and its generation apart from the pairing flow, with the search's own rules under test. Behaviour is unchanged.
+- Whether the phone trusts our key, and the connect port remembered with it, is now kept in one place with its own tests; the advertisement watched during pairing has its own watch that stops when the service or the window goes away. Behaviour is unchanged.
 
 ## [0.15.1] - 2026-12-13
 
