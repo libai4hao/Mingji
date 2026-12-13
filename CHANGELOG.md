@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.15.4] - 2026-12-14
+
 - An app op the phone lets us read but will not let us change is shown as that, not as a switch; a change the phone refused now says it did not take effect.
 - When the phone refuses to disable or uninstall an app, the sentence its maker wrote into the system log is quoted with the failure. Only ColorOS's two known refusals count, matched by the system server's pid and the attempt's time window; their absence is reported as no evidence, never as protection.
 - One app's limits now sit in one place: its network, its background work, and whether it may wake, notify and draw over other apps, each read back from the system, with what Jiumi set able to be put back and what was set elsewhere shown as such.
