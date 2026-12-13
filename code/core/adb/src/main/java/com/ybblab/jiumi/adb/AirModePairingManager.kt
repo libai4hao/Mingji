@@ -96,10 +96,25 @@ class AirModePairingManager(
     @Volatile private var automaticReconnectSuspended = true
     private val _state = MutableStateFlow(PairingState.IDLE)
     val state: StateFlow<PairingState> = _state.asStateFlow()
-    private val _pairingTrustState = MutableStateFlow(initialPairingTrustState())
-    val pairingTrustState: StateFlow<PairingTrustState> = _pairingTrustState.asStateFlow()
+    /** Whether the phone trusts our key, and the port remembered with it. */
+    private val trust = PairingTrust(
+        storedRequired = prefs.getBoolean(KEY_PAIRING_REQUIRED, false),
+        storedPaired = prefs.getBoolean(KEY_PAIRED, false),
+        keyExists = privateKeyFile().exists(),
+        storeFlags = { paired, required ->
+            prefs.edit().apply {
+                if (paired) putBoolean(KEY_PAIRED, true) else remove(KEY_PAIRED)
+                if (required) putBoolean(KEY_PAIRING_REQUIRED, true) else remove(KEY_PAIRING_REQUIRED)
+            }.apply()
+        },
+        rememberPort = { port ->
+            prefs.edit().apply { if (port != null) putInt(KEY_LAST_CONNECT_PORT, port) else remove(KEY_LAST_CONNECT_PORT) }.apply()
+        },
+        rememberedPort = prefs.getInt(KEY_LAST_CONNECT_PORT, -1).takeIf { it in 1..65535 }
+    )
+    val pairingTrustState: StateFlow<PairingTrustState> = trust.state
     val isPairingRequired: Boolean
-        get() = _pairingTrustState.value == PairingTrustState.PAIRING_REQUIRED
+        get() = trust.state.value == PairingTrustState.PAIRING_REQUIRED
     val isShellReady: Boolean
         get() = _state.value == PairingState.CONNECTED && activeConnection != null
 
@@ -112,7 +127,7 @@ class AirModePairingManager(
     val failure: StateFlow<AirPairingFailure?> = _failure.asStateFlow()
 
     val isPreviouslyPaired: Boolean
-        get() = _pairingTrustState.value == PairingTrustState.PAIRED && privateKeyFile().exists()
+        get() = trust.state.value == PairingTrustState.PAIRED && privateKeyFile().exists()
 
     private var pendingPairingEndpoints = emptyList<InetSocketAddress>()
     private var pairingClient: AirPairingClient? = null
@@ -171,7 +186,7 @@ class AirModePairingManager(
 
     init {
         if (isPairingRequired) {
-            prefs.edit().remove(KEY_PAIRED).remove(KEY_LAST_CONNECT_PORT).putBoolean(KEY_PAIRING_REQUIRED, true).apply()
+            trust.requireNewPairing()
             _failure.value = AirPairingFailure.PAIRING_REQUIRED
         }
         runCatching {
@@ -185,12 +200,6 @@ class AirModePairingManager(
 
     private fun privateKeyFile(): File = File(context.filesDir, "adb_key")
     private fun publicKeyFile(): File = File(context.filesDir, "adb_key.pub")
-
-    private fun initialPairingTrustState(): PairingTrustState = pairingTrustState(
-        pairingRequired = prefs.getBoolean(KEY_PAIRING_REQUIRED, false),
-        paired = prefs.getBoolean(KEY_PAIRED, false),
-        keyExists = privateKeyFile().exists()
-    )
 
     private fun loadOrCreateAdbKey(replaceInvalidKey: Boolean = false): AirAdbKey =
         AirAdbKey.loadOrCreate(privateKeyFile(), publicKeyFile(), replaceInvalidKey) { error ->
@@ -668,20 +677,14 @@ class AirModePairingManager(
         if (!isCurrentConnectAttempt(generation)) return
         automaticReconnectSuspended = true
         stopConnectAttempt()
-        prefs.edit().remove(KEY_PAIRED).remove(KEY_LAST_CONNECT_PORT).putBoolean(KEY_PAIRING_REQUIRED, true).apply()
-        _pairingTrustState.value = PairingTrustState.PAIRING_REQUIRED
+        trust.requireNewPairing()
         _failure.value = AirPairingFailure.PAIRING_REQUIRED
         _state.value = PairingState.IDLE
         log.pairingEvent("failure=PAIRING_REQUIRED $diagnostic")
         runCatching { notificationController.showPairingRequired() }
     }
 
-    private fun markPairingTrusted(connectPort: Int? = null) {
-        val editor = prefs.edit().putBoolean(KEY_PAIRED, true).remove(KEY_PAIRING_REQUIRED)
-        if (connectPort != null) editor.putInt(KEY_LAST_CONNECT_PORT, connectPort)
-        editor.apply()
-        _pairingTrustState.value = PairingTrustState.PAIRED
-    }
+    private fun markPairingTrusted(connectPort: Int? = null) = trust.markTrusted(connectPort)
 
     private fun isCurrentConnectAttempt(generation: Long): Boolean =
         isCurrentAttempt(generation, connectAttemptGeneration.get(), _state.value)
@@ -891,7 +894,7 @@ class AirModePairingManager(
         var turnedOn = restoreWirelessDebugging && wirelessEnabled == false && restoreWirelessDebugging()
         val settingsPort = getAdbWifiPort()
         val ports = AirAdbPortPolicy.connectPorts(
-            lastPort = prefs.getInt(KEY_LAST_CONNECT_PORT, -1).takeIf { it in 1..65535 },
+            lastPort = trust.lastConnectPort,
             settingsPort = settingsPort
         )
         // A working saved loopback port needs neither mDNS nor a multicast lock.
@@ -1077,11 +1080,10 @@ class AirModePairingManager(
     @Synchronized
     fun resetPairing() {
         disconnect()
-        prefs.edit().remove(KEY_PAIRED).remove(KEY_PAIRING_REQUIRED).remove(KEY_LAST_CONNECT_PORT).apply()
+        trust.reset()
         forgetVerifiedPort()
         privateKeyFile().delete()
         publicKeyFile().delete()
-        _pairingTrustState.value = PairingTrustState.UNPAIRED
         _failure.value = null
     }
 
@@ -1091,16 +1093,6 @@ class AirModePairingManager(
         if (isPairingRequired) disconnect()
         return startDiscovery(input)
     }
-}
-
-/** What the stored pairing state says before any connection is attempted. */
-internal fun pairingTrustState(
-    pairingRequired: Boolean, paired: Boolean, keyExists: Boolean
-): AirModePairingManager.PairingTrustState = when {
-    pairingRequired -> AirModePairingManager.PairingTrustState.PAIRING_REQUIRED
-    paired && keyExists -> AirModePairingManager.PairingTrustState.PAIRED
-    paired -> AirModePairingManager.PairingTrustState.PAIRING_REQUIRED
-    else -> AirModePairingManager.PairingTrustState.UNPAIRED
 }
 
 /** The pairing dialog offers six digits; anything else is not a code the system issued. */
