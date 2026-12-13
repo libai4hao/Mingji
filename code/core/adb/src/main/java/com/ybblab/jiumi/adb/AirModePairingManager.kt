@@ -26,7 +26,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.InetSocketAddress
-import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -387,8 +386,9 @@ class AirModePairingManager(
     /** Leaving the in-app code pad ends a search it started, but not a code already submitted. */
     @Synchronized
     fun stopInAppPairing() {
-        if (pairingInput == PairingInput.APP && queuedPairCode == null &&
-            _state.value in setOf(PairingState.DISCOVERING, PairingState.AWAITING_CODE)) stopDiscovery()
+        if (stopsWithInAppPad(pairingInput == PairingInput.NOTIFICATION, queuedPairCode != null, _state.value)) {
+            stopDiscovery()
+        }
     }
 
     private fun clearPairingAttempt() {
@@ -409,19 +409,28 @@ class AirModePairingManager(
      * back on and is reserved for an explicit user request; background paths never change it.
      */
     @Synchronized
-    fun reconnect(restoreWirelessDebugging: Boolean): Boolean {
-        if (!isPreviouslyPaired) return false
-        if (isShellReady) return true
-        if (_state.value != PairingState.IDLE) return _state.value == PairingState.CONNECTING
-        automaticReconnectSuspended = false
-        if (wifiTransportAvailable == false && !hasLocalAdbPort) {
+    fun reconnect(restoreWirelessDebugging: Boolean): Boolean = when (reconnectDecision(
+        previouslyPaired = isPreviouslyPaired,
+        shellReady = isShellReady,
+        state = _state.value,
+        wifiAvailable = wifiTransportAvailable,
+        hasLocalAdbPort = hasLocalAdbPort
+    )) {
+        ReconnectDecision.NOT_PAIRED -> false
+        ReconnectDecision.ALREADY_CONNECTED -> true
+        ReconnectDecision.CONNECTING -> true
+        ReconnectDecision.BUSY -> false
+        ReconnectDecision.WIFI_UNAVAILABLE -> {
             _failure.value = AirPairingFailure.WIFI_UNAVAILABLE
-            return false
+            false
         }
-        _failure.value = null
-        _state.value = PairingState.CONNECTING
-        startConnectDiscovery(restoreWirelessDebugging)
-        return true
+        ReconnectDecision.START -> {
+            automaticReconnectSuspended = false
+            _failure.value = null
+            _state.value = PairingState.CONNECTING
+            startConnectDiscovery(restoreWirelessDebugging)
+            true
+        }
     }
 
     @Synchronized
@@ -496,38 +505,34 @@ class AirModePairingManager(
         fun record(result: String) = log.pairingEvent(
             "pairing notification input result=$result has_results=$hasResults input_length=${input?.length ?: -1}"
         )
-        if (pairingInput != PairingInput.NOTIFICATION || session == null ||
-            session != notificationController.currentPairingSession()) {
-            record("stale_session")
-            return
+        when (pairingInputGate(
+            notificationInput = pairingInput == PairingInput.NOTIFICATION,
+            sessionMatches = session != null && session == notificationController.currentPairingSession(),
+            queuedCodePresent = queuedPairCode != null,
+            state = _state.value,
+            input = input,
+            previouslyPaired = isPreviouslyPaired
+        )) {
+            PairingInputGate.STALE_SESSION -> record("stale_session")
+            PairingInputGate.ALREADY_IN_PROGRESS -> record("already_in_progress")
+            PairingInputGate.REJECTED_INPUT -> {
+                record(if (!hasResults) "missing_results" else if (input == null) "missing_field" else "invalid_input")
+                _failure.value = checkNotNull(pairingInputFailure(input))
+                notificationController.cancel()
+                showPairingCodeNotification(alert = true)
+            }
+            PairingInputGate.RESTORED_SESSION -> {
+                automaticReconnectSuspended = false
+                stopConnectAttempt()
+                _state.value = PairingState.DISCOVERING
+                record("session_restored")
+                requestPairing(checkNotNull(input?.trim()))
+            }
+            PairingInputGate.ACCEPTED -> {
+                record("received")
+                requestPairing(checkNotNull(input?.trim()))
+            }
         }
-        if (queuedPairCode != null ||
-            _state.value in setOf(PairingState.PAIRING, PairingState.CONNECTING, PairingState.CONNECTED)) {
-            record("already_in_progress")
-            return
-        }
-        val code = input?.trim()
-        val failure = when {
-            input == null -> AirPairingFailure.NOTIFICATION_INPUT_MISSING
-            code == null || !isPairingCode(code) -> AirPairingFailure.INVALID_PAIRING_CODE
-            else -> null
-        }
-        if (failure != null) {
-            record(if (!hasResults) "missing_results" else if (input == null) "missing_field" else "invalid_input")
-            _failure.value = failure
-            notificationController.cancel()
-            showPairingCodeNotification(alert = true)
-            return
-        }
-        if (_state.value == PairingState.IDLE && !isPreviouslyPaired) {
-            automaticReconnectSuspended = false
-            stopConnectAttempt()
-            _state.value = PairingState.DISCOVERING
-            record("session_restored")
-        } else {
-            record("received")
-        }
-        requestPairing(checkNotNull(code))
     }
 
     @Synchronized
@@ -669,8 +674,14 @@ class AirModePairingManager(
             synchronized(this@AirModePairingManager) {
                 if (pairingAttemptGeneration != attemptGeneration) return@launch
                 val error = result.exceptionOrNull()
-                when {
-                    result.getOrNull() == true -> {
+                val ending = pairingEnding(
+                    succeeded = result.getOrNull() == true,
+                    error = error,
+                    stage = stage,
+                    rediscoverOnEndpointFailure = rediscoverOnEndpointFailure
+                )
+                when (ending) {
+                    PairingEnding.Accepted -> {
                         val candidates = earlyConnectCandidates
                         stopEarlyConnectDiscovery()
                         clearPairingAttempt()
@@ -682,22 +693,13 @@ class AirModePairingManager(
                         _state.value = PairingState.CONNECTING
                         startConnectDiscovery(restoreWirelessDebugging = false, afterPairing = true, earlyCandidates = candidates)
                     }
-                    error is PairingEndpointException && rediscoverOnEndpointFailure -> {
+                    PairingEnding.Rediscover -> {
                         clearPairingAttempt()
                         log.pairingEvent("previously discovered pairing endpoint unavailable; rediscovering")
                         waitForPairingService(code)
                     }
-                    else -> {
-                        val failure = when {
-                            error == null -> AirPairingFailure.PAIRING_REJECTED
-                            error is SocketTimeoutException || error.cause is SocketTimeoutException -> AirPairingFailure.PAIRING_TIMEOUT
-                            stage == "local_key" || error is InvalidAdbPrivateKeyException -> AirPairingFailure.PAIRING_KEY_UNAVAILABLE
-                            stage == "tcp" -> AirPairingFailure.PAIRING_CONNECTION_FAILED
-                            else -> AirPairingFailure.PAIRING_HANDSHAKE_FAILED
-                        }
-                        awaitNewPairingCode(failure,
-                            "pairing failed stage=$stage error=${error?.javaClass?.simpleName} cause=${error?.cause?.javaClass?.simpleName}")
-                    }
+                    is PairingEnding.Failed -> awaitNewPairingCode(ending.failure,
+                        "pairing failed stage=$stage error=${error?.javaClass?.simpleName} cause=${error?.cause?.javaClass?.simpleName}")
                 }
             }
         }
@@ -744,7 +746,7 @@ class AirModePairingManager(
     }
 
     private fun isCurrentConnectAttempt(generation: Long): Boolean =
-        generation == connectAttemptGeneration.get() && _state.value == PairingState.CONNECTING
+        isCurrentAttempt(generation, connectAttemptGeneration.get(), _state.value)
 
     private fun stopConnectAttempt() {
         connectAttemptGeneration.incrementAndGet()
@@ -1006,13 +1008,19 @@ class AirModePairingManager(
             if (tryEndpoint(host, endpoint.port, source, currentEndpoint = true)) return
         }
         val rejected = rejectionSource
-        if (rejected != null) {
-            markPairingRequired(generation, "stage=adb_authorization reason=current_endpoint_rejected source=$rejected")
-        } else if (wirelessEnabled == false && !turnedOn && !progress.endpointFound) {
-            failConnection(generation, AirPairingFailure.WIRELESS_DEBUGGING_OFF, "stage=wireless_transport reason=debugging_off")
-        } else {
-            val reason = if (progress.endpointFound) "endpoints_failed" else "no_endpoint"
-            failConnection(generation, progress.endpointFailure(), "stage=${progress.stage} reason=$reason")
+        when (connectEnding(rejected, wirelessEnabled, turnedOn, progress.endpointFound)) {
+            ConnectEnding.PAIRING_REQUIRED -> markPairingRequired(
+                generation, "stage=adb_authorization reason=current_endpoint_rejected source=$rejected"
+            )
+            ConnectEnding.WIRELESS_DEBUGGING_OFF -> failConnection(
+                generation, AirPairingFailure.WIRELESS_DEBUGGING_OFF, "stage=wireless_transport reason=debugging_off"
+            )
+            ConnectEnding.ENDPOINTS_UNREACHABLE -> failConnection(
+                generation, progress.endpointFailure(), "stage=${progress.stage} reason=endpoints_failed"
+            )
+            ConnectEnding.ENDPOINT_NOT_FOUND -> failConnection(
+                generation, progress.endpointFailure(), "stage=${progress.stage} reason=no_endpoint"
+            )
         }
     }
 
