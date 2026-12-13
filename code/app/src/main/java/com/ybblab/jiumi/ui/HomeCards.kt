@@ -1,0 +1,175 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.ybblab.jiumi.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.ybblab.jiumi.MonitorController
+import com.ybblab.jiumi.MonitorController.Busy
+import com.ybblab.jiumi.MonitorController.Problem
+import com.ybblab.jiumi.R
+import com.ybblab.jiumi.access.RootShell
+import com.ybblab.jiumi.adb.AirModePairingManager.PairingState
+import com.ybblab.jiumi.adb.AirModePairingManager.PairingTrustState
+import com.ybblab.jiumi.data.Attention
+import com.ybblab.jiumi.data.AttentionRules
+import com.ybblab.jiumi.ui.icons.JiumiIcons
+import com.ybblab.jiumi.ui.theme.Ink
+import com.ybblab.jiumi.ui.theme.StatusWarning
+
+/**
+ * The cards under the strip: a session that stopped, the service's state, and what needs attention.
+ */
+/** The session is open but the monitor stopped (a reboot, Wireless debugging off): resume it, or end it. */
+@Composable
+internal fun InterruptedCard(
+    state: MonitorController.UiState, session: MonitorController.SessionView, controller: MonitorController,
+    onOpenNetwork: () -> Unit
+) {
+    val network = state.method == com.ybblab.jiumi.access.AccessMethod.NETWORK
+    // Looking for a monitor that may still run, starting one, or connecting to start one.
+    val recovering = state.awaitingMonitor || state.busy == Busy.STARTING || state.pairingState == PairingState.CONNECTING
+    Column {
+        MonitorCapsule(
+            tone = StatusWarning, live = false,
+            title = stringResource(if (recovering) R.string.monitor_recovering else R.string.monitoring_interrupted),
+            corner = {
+                CornerButton(stringResource(R.string.action_resume_short),
+                    busy = recovering, onClick = {
+                        if (network && state.problem == Problem.NETWORK_AUTHORIZATION) onOpenNetwork()
+                        else controller.startMonitor()
+                    })
+            },
+            detail = { Row(verticalAlignment = Alignment.CenterVertically) {
+                Figures(listOf(
+                    formatDuration(session.coverage.coveredMs) to stringResource(R.string.stat_covered),
+                    formatCount((state.ledger?.apps?.size ?: 0).toLong()) + stringResource(R.string.chart_unit_apps) to stringResource(R.string.stat_apps)
+                ))
+                Text(stringResource(R.string.action_end_short), style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium, color = Ink.secondary,
+                    modifier = Modifier.clip(CircleShape).clickable(enabled = state.busy == null, onClick = controller::stopMonitor)
+                        .padding(horizontal = 8.dp, vertical = 4.dp))
+            } },
+            message = statusMessage(state)
+        )
+        if (network && !recovering && (state.problem != null || !state.ready)) {
+            androidx.compose.material3.TextButton(onClick = onOpenNetwork) { Text(stringResource(R.string.network_adb_connection_settings)) }
+        }
+    }
+}
+
+/**
+ * Not monitoring: start, once Wireless debugging is paired; until then the card says so and leads to
+ * pairing. Beneath, when there was one, the last session.
+ */
+@Composable
+internal fun ServiceCard(
+    state: MonitorController.UiState,
+    controller: MonitorController,
+    pairingFlow: Boolean,
+    paired: Boolean,
+    onOpenPairing: () -> Unit,
+    onOpenNetwork: () -> Unit
+) {
+    val needsPairing = !paired && !pairingFlow
+    val last = state.session?.takeIf { !it.running }
+    val lastText = last?.let { stringResource(R.string.monitor_last, shortDateTime(it.session.start), formatDuration(it.coverage.coveredMs)) }
+    MonitorCapsule(
+        tone = if (needsPairing) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
+        live = false,
+        title = when {
+            pairingFlow -> stringResource(R.string.pairing_in_progress)
+            // A start under way says so whatever the way's own state, so a tap is never met by nothing.
+            state.busy == Busy.STARTING && state.pairingState == PairingState.CONNECTING -> stringResource(R.string.pairing_connecting)
+            state.busy == Busy.STARTING -> stringResource(R.string.service_starting)
+            !paired && state.method == com.ybblab.jiumi.access.AccessMethod.ROOT -> stringResource(rootStatus(state.root))
+            !paired && state.method == com.ybblab.jiumi.access.AccessMethod.SHIZUKU -> stringResource(R.string.service_shizuku_needed)
+            !paired && state.method == com.ybblab.jiumi.access.AccessMethod.NETWORK -> stringResource(R.string.network_adb_not_configured)
+            !paired -> stringResource(if (state.trust == PairingTrustState.PAIRING_REQUIRED) R.string.service_repair else R.string.service_unpaired)
+            else -> stringResource(R.string.hero_idle)
+        },
+        corner = when {
+            state.busy == Busy.STARTING -> { {
+                CornerButton(stringResource(R.string.action_start_short), busy = true, onClick = {})
+            } }
+            !paired && state.method == com.ybblab.jiumi.access.AccessMethod.ROOT -> { {
+                CornerButton(stringResource(rootAction(state.root)), busy = state.root == RootShell.State.CHECKING,
+                    onClick = controller::authorizeRoot)
+            } }
+            !paired && state.method == com.ybblab.jiumi.access.AccessMethod.SHIZUKU -> { {
+                CornerButton(stringResource(shizukuNextAction(state.shizuku))) { runShizukuNextAction(controller, state.shizuku) }
+            } }
+            state.method == com.ybblab.jiumi.access.AccessMethod.NETWORK && (!paired || state.problem == Problem.NETWORK_AUTHORIZATION) -> {
+                { CornerButton(stringResource(R.string.network_adb_configure), onClick = onOpenNetwork) }
+            }
+            !paired -> { { CornerButton(stringResource(R.string.action_pair), enabled = !pairingFlow, onClick = onOpenPairing) } }
+            !pairingFlow -> { {
+                CornerButton(stringResource(R.string.action_start_short),
+                    busy = state.busy == Busy.STARTING || state.pairingState == PairingState.CONNECTING, onClick = controller::startMonitor)
+            } }
+            else -> null
+        },
+        detail = lastText?.takeIf { paired }?.let { text -> {
+            Text(text, style = MaterialTheme.typography.bodySmall, color = Ink.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } },
+        message = statusMessage(state) ?: last?.takeIf { it.coverage.partialTrace }
+            ?.let { stringResource(R.string.error_service_stop_partial) }
+    )
+}
+
+@Composable
+internal fun AttentionCard(items: List<Attention>, onOpen: (String) -> Unit, activity: com.ybblab.jiumi.data.Activity? = null) {
+    val raised = items.filter { it.apps.isNotEmpty() }
+    Card {
+        // Its title is inside, as the overview's is; then when it was raised, and what.
+        val timed = activity?.takeIf { raised.isNotEmpty() && it.hits.any { hit -> hit.total > 0 } }
+        // 10 and the card's own 4: the title sits as far down as the overview's.
+        AttentionHeader(raised.size, key = timed != null, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+        if (timed != null) {
+            AttentionStrip(timed, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp))
+            InsetDivider(start = 16.dp)
+        }
+        if (raised.isEmpty()) {
+            Text(stringResource(R.string.attention_none), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+            return@Card
+        }
+        raised.forEachIndexed { index, item ->
+            if (index > 0) InsetDivider()
+            ListRow(
+                title = attentionName(item.id),
+                subtitle = pluralStringResource(R.plurals.apps_count, item.apps.size, formatCount(item.apps.size.toLong())),
+                leading = { IconTile(attentionIcon(item.id)) },
+                onClick = { onOpen(item.id) }
+            ) { Chevron() }
+        }
+    }
+}
+
+fun attentionIcon(id: String): ImageVector = when (id) {
+    AttentionRules.SENT_IN_BACKGROUND -> JiumiIcons.Network
+    AttentionRules.BACKGROUND -> JiumiIcons.Layers
+    AttentionRules.FREQUENT -> JiumiIcons.Activity
+    AttentionRules.FREQUENT_DENIED -> JiumiIcons.Ban
+    else -> JiumiIcons.Info
+}

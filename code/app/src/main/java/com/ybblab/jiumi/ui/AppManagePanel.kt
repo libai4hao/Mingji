@@ -1,0 +1,400 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.ybblab.jiumi.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.ybblab.jiumi.MonitorController
+import com.ybblab.jiumi.MonitorController.ManageResult
+import com.ybblab.jiumi.MonitorController.ManageStatus
+import com.ybblab.jiumi.R
+import com.ybblab.jiumi.data.ManageAction
+import com.ybblab.jiumi.data.Management
+import com.ybblab.jiumi.data.Refusal
+import com.ybblab.jiumi.data.Risk
+import com.ybblab.jiumi.ui.icons.JiumiIcons
+import com.ybblab.jiumi.ui.theme.AppShapes
+import com.ybblab.jiumi.ui.theme.StatusWarning
+import kotlinx.coroutines.launch
+
+/**
+ * The page's action panel: what can be done to the app, the asks that confirm it, and the notes that
+ * say what became of it. Kept beside the page rather than in it, since each piece here answers on its
+ * own and the page only places the row of buttons.
+ */
+
+/**
+ * The app's actions as a row of buttons: disable or enable, delete; restore or discard the backup of
+ * a deleted app. Disabling, removing, deleting and discarding ask first; undoing asks nothing. An
+ * app left alone says why instead.
+ */
+@Composable
+internal fun ManageBar(controller: MonitorController, m: MonitorController.Managed, name: String, monitorRunning: Boolean,
+                      onChanged: () -> Unit, onDiscarded: () -> Unit, onOpenAppManagement: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var asking by rememberSaveable(m.pkg) { mutableStateOf<String?>(null) }
+    var outcome by rememberSaveable(m.pkg, stateSaver = manageResultSaver) { mutableStateOf<ManageResult?>(null) }
+    var working by remember(m.pkg) { mutableStateOf(false) }
+    // The buttons always answer; a monitor that is not running is started on the way.
+    val run = { action: ManageAction ->
+        asking = null
+        working = true
+        outcome = null
+        scope.launch {
+            try {
+                outcome = controller.manage(m.pkg, action)
+                onChanged()
+            } finally {
+                working = false
+            }
+        }
+        Unit
+    }
+    // A deleted app's backup can also be thrown away.
+    val discard = m.backup != null && m.facts == null
+    val actions = if (m.removable) m.actions + ManageAction.REMOVE else m.actions
+    Column(Modifier.padding(top = 20.dp)) {
+        if (actions.isNotEmpty() || discard) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                actions.forEach { action ->
+                    val label = if (action == ManageAction.REMOVE) R.string.manage_action_uninstall else actionLabel(action)
+                    ManageButton(stringResource(label), actionIcon(action), actionTone(action), enabled = !working,
+                        Modifier.weight(1f)) {
+                        if (Management.isUndo(action)) run(action) else asking = action.id
+                    }
+                }
+                if (discard) ManageButton(stringResource(R.string.manage_action_discard), JiumiIcons.Trash, Tone.DANGER,
+                    enabled = !working, Modifier.weight(1f)) {
+                    asking = DISCARD
+                }
+            }
+        }
+        val status = outcome?.status
+        val explanation = when (status) {
+            ManageStatus.NO_MONITOR -> R.string.manage_monitor_failed
+            ManageStatus.PERMISSION_DENIED ->
+                if (outcome?.asRoot == true) R.string.manage_permission_denied_root else R.string.manage_permission_denied
+            ManageStatus.NOT_APPLIED -> if (outcome?.asRoot == true) R.string.manage_not_applied_root else R.string.manage_not_applied
+            ManageStatus.UNVERIFIED -> R.string.manage_unverified_explanation
+            ManageStatus.BACKUP_UNAVAILABLE -> R.string.manage_backup_unavailable_explanation
+            ManageStatus.BACKUP_NOT_CREATED -> R.string.manage_backup_not_created_explanation
+            ManageStatus.FAILED -> R.string.manage_failed_explanation
+            else -> null
+        }
+        val failureTitle = when {
+            status == ManageStatus.UNVERIFIED -> R.string.manage_unverified
+            status == ManageStatus.BACKUP_UNAVAILABLE -> R.string.manage_backup_unavailable
+            status == ManageStatus.BACKUP_NOT_CREATED -> R.string.manage_backup_not_created
+            explanation != null -> R.string.manage_failed
+            else -> null
+        }
+        val facts = m.facts
+        val note = when {
+            working -> stringResource(if (monitorRunning) R.string.manage_working else R.string.manage_starting_monitor)
+            failureTitle != null -> null
+            m.refusal != null && m.expertUnlocks -> when (m.refusal.reason) {
+                Refusal.Reason.PROTECTED -> stringResource(R.string.refusal_protected_expert)
+                Refusal.Reason.ROLE -> stringResource(R.string.refusal_role_expert, roleName(m.refusal.role))
+                else -> stringResource(R.string.refusal_platform_expert)
+            }
+            m.refusal != null -> refusalText(m.refusal)
+            outcome == null && m.risk != null && m.actions.any { !Management.isUndo(it) } -> stringResource(R.string.risk_note)
+            else -> null
+        }
+        note?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = if (actions.isNotEmpty() || discard) 8.dp else 0.dp))
+        }
+        failureTitle?.let { ManageNotice(it, explanation, warning = true) }
+        val process = when (status) {
+            ManageStatus.DISABLED, ManageStatus.REMOVED -> when (outcome?.running) {
+                false -> R.string.manage_process_stopped
+                true -> R.string.manage_process_running
+                null -> R.string.manage_process_unknown
+            }
+            else -> null
+        }
+        when {
+            facts?.installed == false && facts.preinstalled ->
+                ManageNotice(R.string.state_deleted, R.string.manage_preinstalled_deleted_explanation, process, warning = outcome?.running == true)
+            discard -> ManageNotice(R.string.state_deleted, R.string.manage_backup_deleted_explanation)
+            facts?.installed == false -> ManageNotice(R.string.state_deleted, null)
+            facts?.installed == true && facts.suspendedByShell ->
+                ManageNotice(R.string.state_suspended, R.string.manage_suspended_explanation)
+            facts?.installed == true && facts.disabled ->
+                ManageNotice(R.string.state_disabled, R.string.manage_disabled_explanation, process,
+                    warning = outcome?.running == true)
+            facts?.installed == true && m.lapsedAt != null ->
+                ManageNotice(R.string.state_lapsed, R.string.manage_lapsed_explanation, warning = true)
+        }
+    }
+    when (val a = asking) {
+        null -> Unit
+        DISCARD -> ConfirmDiscard(name, onConfirm = {
+            asking = null
+            // The page goes back once the backup is gone, so the removal shows.
+            scope.launch { controller.discardBackup(m.pkg); onDiscarded() }
+        }, onDismiss = { asking = null })
+        else -> ManageAction.of(a)?.let { action ->
+            when {
+                action == ManageAction.REMOVE && m.removable -> AlertDialog(
+                    onDismissRequest = { asking = null },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    icon = { Icon(JiumiIcons.Warning, null, tint = StatusWarning) },
+                    title = { Text(stringResource(R.string.settings_allow_remove), style = MaterialTheme.typography.titleMedium) },
+                    text = { Text(stringResource(R.string.remove_setting_required)) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            asking = null
+                            onOpenAppManagement()
+                        }) { Text(stringResource(R.string.remove_open_app_management)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { asking = null }) { Text(stringResource(R.string.action_cancel)) }
+                    }
+                )
+                action in m.actions -> ConfirmManage(action, name, m.pkg, m.risk,
+                    onConfirm = { run(action) }, onDismiss = { asking = null })
+                else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManageNotice(title: Int, explanation: Int?, process: Int? = null, warning: Boolean = false) {
+    Spacer(Modifier.height(8.dp))
+    Card {
+        ListRow(stringResource(title), leading = { IconTile(if (warning) JiumiIcons.Warning else JiumiIcons.Info) }, extra = {
+            explanation?.let {
+                Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            }
+            process?.let {
+                Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
+                    color = if (warning) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp))
+            }
+        })
+    }
+}
+
+private val manageResultSaver = listSaver<ManageResult?, String>(
+    save = { result ->
+        if (result == null) emptyList() else listOf(result.status.name, result.running?.toString().orEmpty())
+    },
+    restore = { parts ->
+        // A state saved as no result at all, or one written by a build that named things differently,
+        // reads as no result rather than crashing the page.
+        ManageStatus.entries.firstOrNull { it.name == parts.firstOrNull() }
+            ?.let { status -> ManageResult(status, parts.getOrNull(1)?.toBooleanStrictOrNull()) }
+    }
+)
+
+private const val DISCARD = "discard"
+
+/**
+ * Buttons stay neutral, grey tiles alike, so the page stays calm; only what deletes carries a muted
+ * red, in its symbol and word. The difference is said again, plainly, by the confirmation.
+ */
+private enum class Tone { NEUTRAL, DANGER }
+
+private fun actionTone(action: ManageAction) = when (action) {
+    ManageAction.UNINSTALL, ManageAction.REMOVE -> Tone.DANGER
+    else -> Tone.NEUTRAL
+}
+
+private fun actionIcon(action: ManageAction) = when (action) {
+    ManageAction.ENABLE, ManageAction.UNSUSPEND -> JiumiIcons.Play
+    ManageAction.RESTORE, ManageAction.REINSTALL -> JiumiIcons.Undo
+    ManageAction.DISABLE -> JiumiIcons.Ban
+    ManageAction.UNINSTALL, ManageAction.REMOVE -> JiumiIcons.Trash
+}
+
+/** A tile sharing the row evenly: its symbol over its word, as iOS lays out a contact's actions. */
+@Composable
+private fun ManageButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tone: Tone, enabled: Boolean,
+                         modifier: Modifier, onClick: () -> Unit) {
+    val content = if (tone == Tone.DANGER) MaterialTheme.colorScheme.error.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurface
+    Surface(onClick = onClick, enabled = enabled, shape = com.ybblab.jiumi.ui.theme.AppShapes.Control,
+        color = MaterialTheme.colorScheme.surface, contentColor = content,
+        modifier = modifier.height(56.dp).alpha(if (enabled) 1f else 0.5f)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+            Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 5.dp, start = 6.dp, end = 6.dp))
+        }
+    }
+}
+
+/** Throwing a backup away cannot be undone, so it asks. */
+@Composable
+private fun ConfirmDiscard(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(stringResource(R.string.confirm_discard_title, name), style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold) },
+        text = { Text(stringResource(R.string.confirm_discard_body), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.manage_action_discard), fontWeight = FontWeight.SemiBold, color = StatusWarning)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurface) }
+        }
+    )
+}
+
+/**
+ * Asks before a change that is not simply undone; deleting needs the package name typed out. An app
+ * the phone leans on ([risk]) says so first, and nothing goes ahead until the risk is acknowledged.
+ */
+@Composable
+private fun ConfirmManage(action: ManageAction, name: String, pkg: String, risk: Risk?, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    var typed by rememberSaveable(pkg, action) { mutableStateOf("") }
+    var acknowledged by rememberSaveable(pkg, action) { mutableStateOf(false) }
+    val (title, body) = when (action) {
+        ManageAction.UNINSTALL -> R.string.confirm_uninstall_title to R.string.confirm_uninstall_body
+        ManageAction.REMOVE -> R.string.confirm_remove_title to R.string.confirm_remove_body
+        else -> R.string.confirm_disable_title to R.string.confirm_disable_body
+    }
+    val typedOut = (action != ManageAction.UNINSTALL || typed.trim() == pkg) && (risk == null || acknowledged)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(stringResource(title, name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column {
+                if (risk != null) RiskWarning(risk, Modifier.padding(bottom = 12.dp))
+                Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (risk != null) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 10.dp).clip(com.ybblab.jiumi.ui.theme.AppShapes.Control)
+                            .clickable { acknowledged = !acknowledged }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.Checkbox(
+                            checked = acknowledged, onCheckedChange = { acknowledged = it },
+                            colors = androidx.compose.material3.CheckboxDefaults.colors(
+                                checkedColor = MaterialTheme.colorScheme.onSurface,
+                                checkmarkColor = MaterialTheme.colorScheme.surface,
+                                uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                        Text(stringResource(R.string.risk_acknowledge), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                if (action == ManageAction.UNINSTALL) {
+                    Text(pkg, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 10.dp))
+                    OutlinedTextField(
+                        value = typed, onValueChange = { typed = it }, singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = typedOut) {
+                Text(stringResource(actionLabel(action)), fontWeight = FontWeight.SemiBold,
+                    color = when {
+                        !typedOut -> MaterialTheme.colorScheme.onSurfaceVariant
+                        action == ManageAction.DISABLE -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.error
+                    })
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    )
+}
+
+/** An amber panel: what the phone may lose if this app is turned off or removed. */
+@Composable
+private fun RiskWarning(risk: Risk, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().clip(com.ybblab.jiumi.ui.theme.AppShapes.Control)
+            .background(StatusWarning.copy(alpha = 0.10f)).padding(12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Icon(JiumiIcons.Warning, null, tint = StatusWarning, modifier = Modifier.size(16.dp).padding(top = 1.dp))
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(stringResource(if (risk == Risk.CORE) R.string.risk_title_core else R.string.risk_title), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface)
+            Text(emphasizeAppName(stringResource(when (risk) {
+                Risk.CORE -> R.string.risk_core
+                Risk.LISTED -> R.string.risk_listed
+                Risk.BACKGROUND -> R.string.risk_background
+                Risk.PROTECTED -> R.string.risk_protected
+                Risk.ROLE -> R.string.risk_role
+            })),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+@Composable
+private fun refusalText(r: Refusal): String = when (r.reason) {
+    Refusal.Reason.SELF -> stringResource(R.string.refusal_self)
+    Refusal.Reason.PLATFORM -> stringResource(R.string.refusal_platform)
+    Refusal.Reason.PROTECTED -> stringResource(R.string.refusal_protected)
+    Refusal.Reason.ROLE -> if (r.role == "keyboard") stringResource(R.string.refusal_keyboard)
+        else stringResource(R.string.refusal_role, roleName(r.role))
+}
+
+@Composable
+private fun roleName(role: String?): String = stringResource(when (role) {
+    "home" -> R.string.role_home
+    "keyboard" -> R.string.role_keyboard
+    "sms" -> R.string.role_sms
+    else -> R.string.role_dialer
+})
