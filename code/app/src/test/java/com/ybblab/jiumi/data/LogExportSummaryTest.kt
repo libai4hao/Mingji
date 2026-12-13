@@ -143,6 +143,17 @@ class LogExportSummaryTest {
     }
 
     @Test
+    fun theSummarySaysHowFirmlyEachPartOfTheRecordStands() {
+        val text = md(summary(accesses = 3))
+
+        assertTrue(text.contains("## How these numbers were seen"))
+        assertTrue(text.contains("| raw/accesses.csv | reported |"))
+        assertTrue(text.contains("| raw/connections.csv | inferred |"))
+        assertTrue(text.contains("| overview counts | partial |"))
+        assertTrue(text.contains("Unobserved: the system keeps no signal, so the record cannot show it."))
+    }
+
+    @Test
     fun oneAppsExportSaysHowOftenItReadEachKindOfData() {
         val text = md(timeline = listOf(LogEntry(key, access(1_000, "cat_contacts", count = 3)),
             LogEntry(key, access(2_000, "cat_contacts", count = 2, denied = true)),

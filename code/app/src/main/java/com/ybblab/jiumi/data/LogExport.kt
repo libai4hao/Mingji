@@ -142,6 +142,19 @@ class LogExport(
         }
 
         /**
+         * Each part of the record with how firmly it stands, so a summary says what was observed,
+         * what was put together and what the system only counts in time slots.
+         */
+        val SEEN = listOf(
+            Triple("raw/accesses.csv", Evidence.REPORTED, "each access as the system's AppOps note reported it"),
+            Triple("raw/calls.csv", Evidence.PARTIAL, "a call is seen by tracing, its outcome is not"),
+            Triple("raw/connections.csv", Evidence.INFERRED, "the system's socket table read for that uid; a destination it did not name stays empty"),
+            Triple("raw/dns.csv", Evidence.PARTIAL, "queries the local forwarder saw; private or encrypted DNS can bypass it"),
+            Triple("raw/process_starts.csv", Evidence.REPORTED, "the event log's entry for the start, with the reason it gives"),
+            Triple("overview counts", Evidence.PARTIAL, "the system's own counts in time slots: a slot, not the moment")
+        )
+
+        /**
          * The window's totals as one Markdown table, busiest first, with the profile lines when there
          * are any, then the app's kind-by-kind behaviour and the reasons its processes were started.
          * Only what the record holds; it names no app good or bad.
@@ -162,6 +175,19 @@ class LogExport(
             appendLine("system; `background` happened while the app was not in use; `process_starts` are times the system")
             appendLine("started one of its processes (reasons below and in raw/process_starts.csv); bytes are as the system")
             appendLine("counted them. Every row behind these numbers is in timeline.csv and raw/.")
+            appendLine()
+            appendLine("## How these numbers were seen")
+            appendLine()
+            appendLine("| part of the record | how firmly | what that means here |")
+            appendLine("|---|---|---|")
+            SEEN.forEach { (part, evidence, note) ->
+                appendLine("| $part | ${evidence.id} | $note |")
+            }
+            appendLine()
+            appendLine(Evidence.REPORTED.id.replaceFirstChar { it.uppercase() } + ": " + Evidence.REPORTED.meaning +
+                "; " + Evidence.INFERRED.id + ": " + Evidence.INFERRED.meaning + "; " + Evidence.PARTIAL.id + ": " +
+                Evidence.PARTIAL.meaning + ". " + Evidence.UNOBSERVED.id.replaceFirstChar { it.uppercase() } + ": " +
+                Evidence.UNOBSERVED.meaning + ".")
             appendLine()
             val startsByKey = starts.groupBy { it.appKey }
             appendLine("| app | package | uid | kind | accesses | calls | refused | background | process_starts | destinations | sent_bytes | received_bytes | kinds_of_data |")
