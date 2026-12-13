@@ -6,6 +6,10 @@ build/
 **/build/
 !gradle/wrapper/gradle-wrapper.jar
 
+# Python bytecode caches left by the repository scripts
+__pycache__/
+*.pyc
+
 # Local configuration and signing material
 local.properties
 .env
