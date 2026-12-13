@@ -68,21 +68,18 @@ class AirModePairingManager(
         const val KEY_PAIRED = "adb_paired"
         const val KEY_PAIRING_REQUIRED = "adb_pairing_required"
         const val KEY_LAST_CONNECT_PORT = "adb_last_connect_port"
-        const val KEY_PERSISTENCE = "adb_persistence"
-        const val KEY_LOCAL_PORT = "adb_local_port"
-        const val KEY_LOCAL_PORT_BOOT = "adb_local_port_boot"
-        const val KEY_LOOPBACK_PORT = "adb_loopback_port"
-        const val KEY_LOOPBACK_BOOT = "adb_loopback_boot"
         const val LOCAL_PORT_SOURCE = "loopback"
         const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
     }
 
     private val prefs = context.getSharedPreferences("jiumi_adb", Context.MODE_PRIVATE)
+    /** The local ports that may still be open, and whether one is kept across a connection. */
+    private val records = LoopbackRecords(context)
 
-    private val _persistenceEnabled = MutableStateFlow(prefs.getBoolean(KEY_PERSISTENCE, false))
+    private val _persistenceEnabled = MutableStateFlow(records.persistenceEnabled())
     val persistenceEnabled: StateFlow<Boolean> = _persistenceEnabled.asStateFlow()
 
-    val hasLocalAdbPort: Boolean get() = _persistenceEnabled.value && verifiedPort() != null
+    val hasLocalAdbPort: Boolean get() = _persistenceEnabled.value && records.verified() != null
 
     /**
      * Whether adbd may be restarted now. Opening or closing the local port restarts adbd, and the
@@ -92,7 +89,7 @@ class AirModePairingManager(
     @Volatile var adbdRestartAllowed: () -> Boolean = { true }
 
     /** A classic listener previously opened by Jiumi may still need to be closed. */
-    val localListenerClosePending: Boolean get() = savedLocalPort() != null
+    val localListenerClosePending: Boolean get() = records.saved() != null
     @Volatile private var automaticReconnectSuspended = true
     private val _state = MutableStateFlow(PairingState.IDLE)
     val state: StateFlow<PairingState> = _state.asStateFlow()
@@ -718,7 +715,7 @@ class AirModePairingManager(
             if (uid != AdbShellResult.ANDROID_SHELL_UID) {
                 val failure = if (uid == null) AirPairingFailure.ADB_IDENTITY_RESPONSE_MISSING else AirPairingFailure.ADB_WRONG_IDENTITY
                 val diagnostic = "stage=shell_identity reason=unexpected_uid source=$source uid=$uid exit=${identityOutput.exitCode}"
-                if (local) forgetVerifiedPort()
+                if (local) records.forgetVerified()
                 if (!local || wifiTransportAvailable == false) failConnection(generation, failure, diagnostic)
                 else log.event(diagnostic)
                 return@withLock false
@@ -728,13 +725,11 @@ class AirModePairingManager(
             synchronized(this) {
                 if (!isCurrentConnectAttempt(generation)) return@withLock false
                 if (local && loopback != port) {
-                    forgetVerifiedPort()
+                    records.forgetVerified()
                     return@withLock false
                 }
                 if (!local && _persistenceEnabled.value) {
-                    val boot = bootCount()
-                    if (loopback == null || boot < 0) forgetVerifiedPort()
-                    else prefs.edit().putInt(KEY_LOOPBACK_PORT, loopback).putInt(KEY_LOOPBACK_BOOT, boot).apply()
+                    if (loopback == null) records.forgetVerified() else records.rememberVerified(loopback)
                 }
                 activeConnection = connection
                 activeEndpoint = ActiveAirEndpoint(host, port, source)
@@ -843,7 +838,7 @@ class AirModePairingManager(
             return false
         }
 
-        val localPort = verifiedPort()?.takeIf { _persistenceEnabled.value }
+        val localPort = records.verified()?.takeIf { _persistenceEnabled.value }
         if (localPort != null && tryEndpoint(LOCAL_ADB_HOST, localPort, LOCAL_PORT_SOURCE)) return
         if (wifiTransportAvailable == false) {
             val failure = if (localPort == null) AirPairingFailure.WIFI_UNAVAILABLE else AirPairingFailure.LOCAL_ADB_CONNECTION_FAILED
@@ -926,26 +921,12 @@ class AirModePairingManager(
         }
     }
 
-    private fun bootCount(): Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
-
-    /** The local port opened in this boot; a restart closes it, so one from an earlier boot is ignored. */
-    private fun savedLocalPort(): Int? = prefs.getInt(KEY_LOCAL_PORT, -1)
-        .takeIf { it in 49152..65535 && bootCount() >= 0 && prefs.getInt(KEY_LOCAL_PORT_BOOT, -2) == bootCount() }
-
     fun isUsbDebuggingEnabled(): Boolean? = readDebuggingFlag(Settings.Global.ADB_ENABLED)
 
     fun setPersistenceEnabled(on: Boolean) {
-        prefs.edit().putBoolean(KEY_PERSISTENCE, on).apply()
+        records.setPersistenceEnabled(on)
         _persistenceEnabled.value = on
-        if (!on) forgetVerifiedPort()
         log.event("loopback reuse ${if (on) "enabled" else "disabled"}")
-    }
-
-    private fun verifiedPort(): Int? = prefs.getInt(KEY_LOOPBACK_PORT, -1)
-        .takeIf { it in 1..65535 && bootCount() >= 0 && prefs.getInt(KEY_LOOPBACK_BOOT, -2) == bootCount() }
-
-    private fun forgetVerifiedPort() {
-        prefs.edit().remove(KEY_LOOPBACK_PORT).remove(KEY_LOOPBACK_BOOT).apply()
     }
 
     private fun loopbackPort(connection: AirAdbClient): Int? = runCatching {
@@ -974,8 +955,8 @@ class AirModePairingManager(
         if (localListenerClosePending && adbdRestartAllowed()) closeLocalListener() else false
 
     private suspend fun closeLocalListener(): Boolean = connectionMutex.withLock {
-        val port = savedLocalPort() ?: run {
-            prefs.edit().remove(KEY_LOCAL_PORT).remove(KEY_LOCAL_PORT_BOOT).apply()
+        val port = records.saved() ?: run {
+            records.forgetSaved()
             return@withLock true
         }
         val connection = activeConnection ?: AirAdbClient(LOCAL_ADB_HOST, port, loadOrCreateAdbKey(), allowUserAuthorization = true)
@@ -997,7 +978,7 @@ class AirModePairingManager(
         if (connection !== activeConnection) connection.runCatching { close() }
         log.event("local listener close port=$port closed=$closed")
         if (closed) {
-            prefs.edit().remove(KEY_LOCAL_PORT).remove(KEY_LOCAL_PORT_BOOT).apply()
+            records.forgetSaved()
             markShellDown("local listener closed")
         } else {
             _failure.value = AirPairingFailure.LOCAL_PORT_CLOSE_FAILED
@@ -1042,7 +1023,7 @@ class AirModePairingManager(
     fun resetPairing() {
         disconnect()
         trust.reset()
-        forgetVerifiedPort()
+        records.forgetVerified()
         privateKeyFile().delete()
         publicKeyFile().delete()
         _failure.value = null
