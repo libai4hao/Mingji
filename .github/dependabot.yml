@@ -1,0 +1,12 @@
+version: 2
+# The workflows run third-party actions that reach the signing key during a release, so they are
+# pinned to a commit SHA. This keeps them up to date without a tag moving under a pinned build.
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"
+    labels:
+      - "ci"
