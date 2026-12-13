@@ -115,4 +115,4 @@ JiumiStore（jiumi.db）
 界面层已按"一个文件只放一屏的一部分"拆开，交互不变：
 `AppDetailScreen` 与 `AppManagePanel`（动作按钮、确认框、状态说明、风险面板）；`HomeScreen` 与 `HomeMonitorStrip`（状态卡片与会话条）、`HomeCards`（中断卡、服务卡、关注卡）、`AppListRows`（分组行、排行行、应用行）；`SettingsScreen` 与 `SettingsSubScreens`（主题、语言、排序、缓冲大小、会话列表）。
 
-可信度由 `data/Evidence.kt` 的四档给出（REPORTED/INFERRED/PARTIAL/UNOBSERVED），导出写入说明表，界面用 `EvidenceBadge` 在时间线每条记录、应用详情的"系统计数"与"网络活动"分节、排行数值旁标出同一套词。
+可信度由 `data/Evidence.kt` 的四档给出（REPORTED/INFERRED/PARTIAL/UNOBSERVED），导出写入说明表，界面用 `EvidenceBadge` 在时间线每条记录、记录详情页抬头、应用详情的"系统计数"与"网络活动"分节、排行数值旁标出同一套词。

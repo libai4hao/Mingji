@@ -45,6 +45,7 @@ import com.ybblab.jiumi.data.LogEntry
 import com.ybblab.jiumi.data.Segments
 import com.ybblab.jiumi.data.TimelineItem
 import com.ybblab.jiumi.data.TimelinePages
+import com.ybblab.jiumi.data.evidence
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.ybblab.jiumi.ui.icons.JiumiIcons
@@ -112,6 +113,9 @@ fun LogDetailScreen(
                                     modifier = Modifier.padding(top = 4.dp))
                             }
                             RecordBadges(head, routine)
+                            // The same tier word the timeline row carries, so the record's page agrees
+                            // with the list it was opened from.
+                            EvidenceBadge(head.evidence())
                         }
                     }
                     InsetDivider(start = 16.dp)
