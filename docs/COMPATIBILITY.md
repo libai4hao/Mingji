@@ -49,7 +49,7 @@
 
 以下路径代码与单测已覆盖，但没有在足够多的真机上验证过，发布说明中不应把它们当作已验收：
 
-- 无线调试配对在 Android 11（Conscrypt 路径）上的握手细节；14+（平台 keying material 路径）已在 Android 17 真机上走通成功、取消与未找到服务三条路径；
+- 无线调试配对在 Android 11（Conscrypt 路径）上的握手细节；12+（平台 keying material 路径）已在 Android 17 真机上走通成功、取消与未找到服务三条路径；
 - 卸载／移除（`pm uninstall` 与 `pm uninstall -k`）后，各厂商系统上 `pm list packages --user N` 的输出差异；
 - 网络调试端口在厂商系统上的查找与复用；
 - 14+ 的按连接流量统计在不同厂商内核上的可用性；

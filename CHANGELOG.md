@@ -13,6 +13,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - The search for the system's pairing dialog now keeps its own discovery, its rescan and its generation apart from the pairing flow, with the search's own rules under test. Behaviour is unchanged.
 - Whether the phone trusts our key, and the connect port remembered with it, is now kept in one place with its own tests; the advertisement watched during pairing has its own watch that stops when the service or the window goes away. Behaviour is unchanged.
 - Which local port a previous boot opened, and whether a verified one may be reused, is now read in one place, with the boot-scoping rule under test. Behaviour is unchanged.
+- The compatibility page now records the pairing paths this phone walked through — input from the notification, a code with no dialog, cancelling, and toggling wireless debugging — and states which paths remain unverified.
 
 ## [0.15.1] - 2026-12-13
 
