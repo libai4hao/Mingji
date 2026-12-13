@@ -6,8 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- An app op the phone lets us read but will not let us change is shown as that, not as a switch; a change the phone refused now says it did not take effect.
 - When the phone refuses to disable or uninstall an app, the sentence its maker wrote into the system log is quoted with the failure. Only ColorOS's two known refusals count, matched by the system server's pid and the attempt's time window; their absence is reported as no evidence, never as protection.
-
 - One app's limits now sit in one place: its network, its background work, and whether it may wake, notify and draw over other apps, each read back from the system, with what Jiumi set able to be put back and what was set elsewhere shown as such.
 - The copy kept before an app is uninstalled now comes through the monitor: it names the installation's APKs and their sizes, and streams each one over a pipe, so the app never reads another app's file paths and a package replaced mid-copy is refused instead of archived.
 - The attempt at opening the ADB shell — which listener to try in which order, the key offered, the health and identity checks on the shell it opened, and the loopback port it reports — now lives in a file of its own with its own generation, apart from the pairing state machine. Behaviour is unchanged.

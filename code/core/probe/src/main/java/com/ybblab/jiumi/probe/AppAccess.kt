@@ -24,6 +24,8 @@ import java.io.File
 internal class AppAccess(context: Context, directory: File, private val self: String) {
     private val pm = context.packageManager
     private val ledger = AtomicFile(File(directory, "app-access.json"))
+    /** Set once this phone has refused an app ops write to the shell; reads then say so, not "can be limited". */
+    @Volatile private var opWritesDenied = false
 
     private data class Target(
         val pkg: String, val uid: Int, val user: Int, val lock: String?, val identity: String, val peers: List<String>,
@@ -390,7 +392,15 @@ internal class AppAccess(context: Context, directory: File, private val self: St
                         owned.put(op, before.packageMode)
                         write(saved)
                     }
-                    command("appops", "set", "--user", "${t.user}", t.pkg, op, desiredMode)
+                    // Some phones let the shell read app ops but not change them; say so once, then stop
+                    // offering writes this phone will refuse.
+                    val written = runCatching {
+                        Shell.run(listOf("appops", "set", "--user", "${t.user}", t.pkg, op, desiredMode))
+                    }.getOrNull()
+                    if (written != null && (written.output.contains("MANAGE_APP_OPS_MODES") ||
+                        written.output.contains("does not have android.permission"))) {
+                        opWritesDenied = true
+                    }
                     val after = opState(t, op)
                     if (after == null || after.packageMode != desiredMode || after.denied == allow) failed.put(op)
                     if (after != null && after.pkg != "ignore") {
@@ -406,8 +416,9 @@ internal class AppAccess(context: Context, directory: File, private val self: St
             rows.put(JSONObject().put("op", op).put("mode", state.mode).put("allowed", !state.denied)
                 .put("lock", state.editLock(owned.optString(op))))
         }
-        if (rows.length() == 0 && names.isNotEmpty()) return JSONObject().put("lock", lock ?: "unknown").put("failed", failed)
-        return JSONObject().put("lock", lock).put("ops", rows).put("failed", failed)
+        if (rows.length() == 0 && names.isNotEmpty()) return JSONObject().put("lock", lock ?: "unknown")
+            .put("writable", !opWritesDenied).put("failed", failed)
+        return JSONObject().put("lock", lock).put("ops", rows).put("writable", !opWritesDenied).put("failed", failed)
     }
 
     private fun write(saved: JSONObject) {

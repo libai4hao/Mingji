@@ -45,6 +45,14 @@ class RestrictionsTest {
     }
 
     @Test
+    fun anOpThePhoneLetsUsReadButNotChangeReadsAsUnpermitted() {
+        val items = Restrictions.of(ops(row("POST_NOTIFICATION", true)).put("writable", false),
+            network(true, false), background(30, false))
+        assertEquals(RestrictionState.UNPERMITTED, items[Restriction.NOTIFICATION]?.state)
+        assertEquals(false, items[Restriction.NOTIFICATION]?.canLimit)
+    }
+
+    @Test
     fun anOpThePhoneDoesNotAnswerReadsAsUnsupported() {
         val items = Restrictions.of(ops(row("WAKE_LOCK", true)), network(true, false), background(30, false))
         assertEquals(RestrictionState.UNSUPPORTED, items[Restriction.NOTIFICATION]?.state)

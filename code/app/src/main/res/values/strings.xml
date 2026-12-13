@@ -1055,6 +1055,7 @@
     <string name="restriction_state_restricted">Limited here</string>
     <string name="restriction_state_locked">Set elsewhere</string>
     <string name="restriction_state_unsupported">This phone does not answer for it</string>
+    <string name="restriction_state_unpermitted">This phone allows reading, not changing</string>
     <string name="restriction_state_limited_elsewhere">Limited, but not by Jiumi</string>
     <string name="restrictions_note">Each applies to this user only. Only a limit set here can be put back here; one set elsewhere is shown, not lifted.</string>
     <string name="restrictions_count">%1$d in effect</string>

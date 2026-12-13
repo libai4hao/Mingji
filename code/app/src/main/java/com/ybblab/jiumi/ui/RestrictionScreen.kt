@@ -37,6 +37,7 @@ import com.ybblab.jiumi.ui.icons.JiumiIcons
 import com.ybblab.jiumi.ui.theme.Ink
 import com.ybblab.jiumi.ui.theme.StatusWarning
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -86,7 +87,7 @@ internal fun RestrictionScreen(controller: MonitorController, labels: AppLabels,
                 Restriction.BACKGROUND -> controller.background(key, if (undo) item.undo else item.limit)
                 else -> controller.appAccess(key, if (undo) item.undo else item.limit, item.op.orEmpty())
             }
-            if (result == null || result.optBoolean("failed")) failed = item
+            if (notApplied(result)) failed = item
             load()
             pending = false
         }
@@ -183,8 +184,20 @@ private fun restrictionState(reading: RestrictionReading): Int = when (reading.s
     RestrictionState.AVAILABLE -> R.string.restriction_state_available
     RestrictionState.RESTRICTED -> R.string.restriction_state_restricted
     RestrictionState.LOCKED -> R.string.restriction_state_locked
+    RestrictionState.UNPERMITTED -> R.string.restriction_state_unpermitted
     RestrictionState.UNSUPPORTED -> R.string.restriction_state_unsupported
     RestrictionState.UNKNOWN -> R.string.access_unknown
+}
+
+/** Did the phone refuse the change? A whole-answer lock counts, and so does any name in `failed`. */
+private fun notApplied(result: JSONObject?): Boolean {
+    if (result == null) return true
+    if (result.optString("lock").isNotEmpty()) return true
+    return when (val failed = result.opt("failed")) {
+        is JSONArray -> failed.length() > 0
+        is Boolean -> failed
+        else -> false
+    }
 }
 
 /** The three ops read in one call; the two other restrictions have their own answers. */

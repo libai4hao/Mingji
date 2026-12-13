@@ -1045,6 +1045,7 @@
     <string name="restriction_state_restricted">已在这里限制</string>
     <string name="restriction_state_locked">由别处决定</string>
     <string name="restriction_state_unsupported">此机不支持</string>
+    <string name="restriction_state_unpermitted">此机只允许查看，不允许更改</string>
     <string name="restriction_state_limited_elsewhere">已限制（不是揪咪设的）</string>
     <string name="restrictions_note">每项只影响当前用户。只有在这里设置的才可在这里撤回；别处设置的只如实显示，不会动它。</string>
     <string name="restrictions_count">已限制 %1$d 项</string>

@@ -39,10 +39,11 @@ enum class Restriction {
 
 /**
  * What the system says about one restriction. RESTRICTED means it is in effect and was set from
- * here; LOCKED means it is decided elsewhere (a UID-wide mode, another user's rule); UNSUPPORTED
- * means this phone does not answer for it at all.
+ * here; LOCKED means it is decided elsewhere (a UID-wide mode, another user's rule); UNPERMITTED
+ * means this phone let us read it but refuses to let us change it; UNSUPPORTED means this phone
+ * does not answer for it at all.
  */
-enum class RestrictionState { AVAILABLE, RESTRICTED, LOCKED, UNSUPPORTED, UNKNOWN }
+enum class RestrictionState { AVAILABLE, RESTRICTED, LOCKED, UNSUPPORTED, UNKNOWN, UNPERMITTED }
 
 /** One restriction's state; [owned] says whether lifting it is ours to do. */
 data class RestrictionReading(val state: RestrictionState, val owned: Boolean = false) {
@@ -76,6 +77,8 @@ object Restrictions {
 
     private fun opReading(ops: JSONObject?, item: Restriction): RestrictionReading {
         if (ops == null || ops.optString("lock").isNotEmpty()) return RestrictionReading(RestrictionState.UNKNOWN)
+        // The phone reads these but refuses to change them: not ours to flip, so say it is not permitted.
+        if (!ops.optBoolean("writable", true)) return RestrictionReading(RestrictionState.UNPERMITTED)
         val row = opRow(ops.optJSONArray("ops"), item.op) ?: return RestrictionReading(RestrictionState.UNSUPPORTED)
         if (!row.has("allowed") || row.isNull("allowed")) return RestrictionReading(RestrictionState.UNSUPPORTED)
         // A mode that is not this app's to change is reported as locked, not as a switch to flip.
