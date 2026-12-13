@@ -886,7 +886,12 @@ class MonitorController(
             l.autoRefreeze, l.notices, e.method, ready, e.shizuku, e.root)
     }.stateIn(scope, SharingStarted.Eagerly, UiState())
 
-    init {
+    /**
+     * The collectors run from here, not from an init block above the later properties: on a slow phone
+     * the monitor collector's first emission arrived while the constructor was still initialising,
+     * and it read a session book that did not exist yet.
+     */
+    private fun startCollectors() {
         // A fresh pairing connects automatically; continue straight into starting the monitor.
         scope.launch {
             pairing.state.collect { s ->
@@ -1641,7 +1646,9 @@ class MonitorController(
 
     private class Built(val report: Report, val window: Pair<Long, Long>, val spans: List<LongRange>, val activity: Activity)
 
-    /** Sessions open and end only here, and it counts both; a report begun before the latest change is not shown. */
+    /**
+     * Sessions open and end only here, and it counts both; a report begun before the latest change is not shown.
+     */
     private val sessionBook = SessionBook(
         sessions = { store.sessions() },
         startSession = { t -> store.startSession(t) },
@@ -1868,6 +1875,11 @@ class MonitorController(
         const val NOTICE_INTERVAL_MS = 60_000L
         /** The app-list permission some phone makers add; granted where the phone defines it. */
         const val GET_INSTALLED_APPS = "com.android.permission.GET_INSTALLED_APPS"
+    }
+
+    /** Last of all, once every property above exists. */
+    init {
+        startCollectors()
     }
 }
 
