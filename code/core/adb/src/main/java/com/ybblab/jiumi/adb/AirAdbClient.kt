@@ -142,13 +142,13 @@ class AirAdbClient(
         writeMessage(A_AUTH, ADB_AUTH_SIGNATURE, 0, adbKey.signToken(firstAuth.payload))
         var message = readMessage()
         if (message.command == A_AUTH && allowUserAuthorization) {
-            // A TLS-paired key may still need one explicit approval for the classic TCP transport.
+            // Only a classic transport asks for this approval; a TLS port decides by the paired key.
+            // The person answers the system's prompt by hand, so this wait is longer than any other read.
             writeMessage(A_AUTH, ADB_AUTH_RSAPUBLICKEY, 0, adbKey.publicKeyBytes)
-            if (legacyOnly) socket.soTimeout = 25_000
+            socket.soTimeout = AUTH_WAIT_TIMEOUT_MS
             message = try {
                 readMessage()
             } catch (error: java.io.IOException) {
-                if (!legacyOnly) throw error
                 throw AirAdbAuthorizationException("ADB authorization did not complete", error)
             }
         }
@@ -231,6 +231,8 @@ class AirAdbClient(
         const val ADB_AUTH_SIGNATURE = 2
         const val ADB_AUTH_RSAPUBLICKEY = 3
         const val CONNECT_TIMEOUT_MS = 5_000
+        // Sending the public key means waiting for a person to tap Allow in the system's dialog.
+        const val AUTH_WAIT_TIMEOUT_MS = 25_000
         // The hard cap on a single socket read. A normal screencap's first byte takes ~1-2s and a health check is near instant;
         // 10s covers every legitimate read while bounding a half-dead connection to seconds instead of minutes.
         // Hot paths such as screenshots and injection have tighter wrapper timeouts (8s/15s); this is the floor for every read path.

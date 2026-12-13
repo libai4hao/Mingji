@@ -10,6 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Disabling an app under Shizuku while the monitor is not running now takes effect at once; before, starting the monitor waited on the change lock the change itself held, and the request sat out a minute-long timeout.
 - A truncated or failed AppOps dump no longer fails the whole refresh: the first page reports nothing and the next scheduled read tries again from the same point. A failure in the middle of paging is still reported, since a short page would be taken for the end of the record.
 - Stopping monitoring no longer fails when a perfetto trace will not drain: the stuck trace is killed, the stop completes, and what was recorded is kept and reported as incomplete.
+- A connection over the local ADB port that needs the system's USB debugging approval now waits long enough for a person to tap Allow; before, the prompt had ten seconds, and a slow answer failed the attempt and was reported as an unreachable endpoint.
 
 ## [0.14.1] - 2026-12-12
 
