@@ -31,10 +31,6 @@ internal class AirPairingClient(
     companion object {
         private const val SPAKE2_MSG: Byte = 0
         private const val PEER_INFO: Byte = 1
-        private const val HEADER_VERSION: Byte = 1
-        private const val PEER_INFO_SIZE = 8192
-        private const val PEER_DATA_SIZE = 8191
-        private const val ADB_RSA_PUB_KEY: Byte = 0
         private const val KEYING_MATERIAL_LABEL = "adb-label\u0000"
         private const val KEYING_MATERIAL_LENGTH = 64
         private const val CONNECT_TIMEOUT_MS = 3_000
@@ -109,15 +105,7 @@ internal class AirPairingClient(
 
     private fun doExchangePeerInfo(): Boolean {
         val ctx = pairingContext ?: return false
-
-        val peerInfoBuf = ByteBuffer.allocate(PEER_INFO_SIZE).order(ByteOrder.BIG_ENDIAN)
-        peerInfoBuf.put(ADB_RSA_PUB_KEY)
-        val dataBuf = ByteArray(PEER_DATA_SIZE)
-        val copyLen = minOf(adbKey.publicKeyBytes.size, PEER_DATA_SIZE)
-        System.arraycopy(adbKey.publicKeyBytes, 0, dataBuf, 0, copyLen)
-        peerInfoBuf.put(dataBuf)
-
-        val encrypted = ctx.encrypt(peerInfoBuf.array()) ?: return false
+        val encrypted = ctx.encrypt(pairingPeerInfo(adbKey.publicKeyBytes)) ?: return false
         writePacket(PEER_INFO, encrypted)
 
         val (type, payload) = readPacket() ?: return false
@@ -139,11 +127,7 @@ internal class AirPairingClient(
     private fun readPacket(): Pair<Byte, ByteArray>? {
         val headerBuf = ByteArray(6)
         inputStream.readFully(headerBuf)
-        val buf = ByteBuffer.wrap(headerBuf).order(ByteOrder.BIG_ENDIAN)
-        val version = buf.get()
-        val type = buf.get()
-        val size = buf.getInt()
-        if (version != HEADER_VERSION || size <= 0 || size > 16384) return null
+        val (type, size) = pairingPacket(headerBuf) ?: return null
         val payload = ByteArray(size)
         inputStream.readFully(payload)
         return Pair(type, payload)
@@ -161,3 +145,29 @@ internal class AirPairingClient(
 }
 
 internal class PairingEndpointException(cause: IOException) : IOException("Pairing endpoint unavailable", cause)
+
+/** The type and length a pairing packet's six-byte header names, or null when it is not one. */
+internal fun pairingPacket(header: ByteArray): Pair<Byte, Int>? {
+    if (header.size < 6) return null
+    val buf = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
+    val version = buf.get()
+    val type = buf.get()
+    val size = buf.getInt()
+    if (version != HEADER_VERSION || size <= 0 || size > MAX_PAIRING_PAYLOAD) return null
+    return type to size
+}
+
+/** The peer-info body: the key type byte, then the public key, zero-filled to the packet's size. */
+internal fun pairingPeerInfo(publicKeyBytes: ByteArray): ByteArray {
+    val peerInfo = ByteArray(PEER_INFO_SIZE)
+    peerInfo[0] = ADB_RSA_PUB_KEY
+    System.arraycopy(publicKeyBytes, 0, peerInfo, 1, minOf(publicKeyBytes.size, PEER_DATA_SIZE))
+    return peerInfo
+}
+
+private const val HEADER_VERSION: Byte = 1
+private const val PEER_INFO_SIZE = 8192
+private const val PEER_DATA_SIZE = 8191
+private const val ADB_RSA_PUB_KEY: Byte = 0
+/** The protocol has no larger packet: a peer that asks for one is not the system's pairing server. */
+private const val MAX_PAIRING_PAYLOAD = 16384

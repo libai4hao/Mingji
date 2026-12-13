@@ -309,108 +309,11 @@ internal class AirMdnsDiscovery(
         }
     }
 
-    private fun parseMdnsResponse(data: ByteArray, length: Int): Int {
-        if (length < DNS_HEADER_LENGTH) return -1
-        val packet = data.copyOf(length)
-        val buffer = ByteBuffer.wrap(packet)
-        buffer.short
-        val flags = buffer.short.toInt() and 0xffff
-        if ((flags and DNS_RESPONSE_FLAG) == 0) return -1
-        val questionCount = buffer.short.toInt() and 0xffff
-        val answerCount = buffer.short.toInt() and 0xffff
-        val authorityCount = buffer.short.toInt() and 0xffff
-        val additionalCount = buffer.short.toInt() and 0xffff
-
-        repeat(questionCount) {
-            if (!skipDnsName(buffer) || buffer.remaining() < 4) return -1
-            buffer.position(buffer.position() + 4)
-        }
-
-        val expectedSuffix = serviceType
-            .lowercase(Locale.ROOT)
-            .removeSuffix(".local")
-            .let { "$it.local" }
-        repeat(answerCount + authorityCount + additionalCount) {
-            if (buffer.remaining() < 12) return -1
-            val name = readDnsName(packet, buffer)?.lowercase(Locale.ROOT) ?: return -1
-            if (buffer.remaining() < 10) return -1
-            val type = buffer.short.toInt() and 0xffff
-            buffer.short
-            val ttl = buffer.int
-            val dataLength = buffer.short.toInt() and 0xffff
-            if (buffer.remaining() < dataLength) return -1
-            val dataStart = buffer.position()
-            if (type == DNS_TYPE_SRV && ttl != 0 && (name == expectedSuffix || name.endsWith(".$expectedSuffix")) && dataLength >= 6) {
-                buffer.short
-                buffer.short
-                return buffer.short.toInt() and 0xffff
-            }
-            buffer.position(dataStart + dataLength)
-        }
-        return -1
-    }
-
-    private fun skipDnsName(buffer: ByteBuffer): Boolean {
-        while (buffer.hasRemaining()) {
-            val len = buffer.get().toInt() and 0xff
-            when {
-                len == 0 -> return true
-                (len and DNS_POINTER_MASK) == DNS_POINTER_MASK -> {
-                    if (!buffer.hasRemaining()) return false
-                    buffer.get()
-                    return true
-                }
-                (len and DNS_POINTER_MASK) != 0 -> return false
-                buffer.remaining() < len -> return false
-                else -> buffer.position(buffer.position() + len)
-            }
-        }
-        return false
-    }
-
-    private fun readDnsName(data: ByteArray, buffer: ByteBuffer): String? {
-        val labels = mutableListOf<String>()
-        var offset = buffer.position()
-        var jumped = false
-        var jumpReturn = -1
-        repeat(MAX_DNS_NAME_LABELS) {
-            if (offset >= data.size) return null
-            val len = data[offset].toInt() and 0xff
-            when {
-                len == 0 -> {
-                    offset += 1
-                    buffer.position(if (jumped && jumpReturn >= 0) jumpReturn else offset)
-                    return labels.joinToString(".")
-                }
-                (len and DNS_POINTER_MASK) == DNS_POINTER_MASK -> {
-                    if (offset + 1 >= data.size) return null
-                    if (!jumped) jumpReturn = offset + 2
-                    offset = ((len and DNS_POINTER_VALUE_MASK) shl 8) or (data[offset + 1].toInt() and 0xff)
-                    jumped = true
-                }
-                (len and DNS_POINTER_MASK) != 0 -> return null
-                else -> {
-                    val start = offset + 1
-                    val end = start + len
-                    if (end > data.size) return null
-                    labels += String(data, start, len, Charsets.UTF_8)
-                    offset = end
-                    if (!jumped) buffer.position(offset)
-                }
-            }
-        }
-        return null
-    }
+    private fun parseMdnsResponse(data: ByteArray, length: Int): Int = mdnsSrvPort(data, length, serviceType)
 
     private companion object {
         const val MDNS_ADDR = "224.0.0.251"
         const val MDNS_PORT = 5353
-        const val DNS_HEADER_LENGTH = 12
-        const val DNS_RESPONSE_FLAG = 0x8000
-        const val DNS_POINTER_MASK = 0xc0
-        const val DNS_POINTER_VALUE_MASK = 0x3f
-        const val DNS_TYPE_SRV = 33
-        const val MAX_DNS_NAME_LABELS = 64
         const val RAW_MDNS_PACKET_SIZE = 1500
         const val ENDPOINT_READY_ATTEMPTS = 20
         const val ENDPOINT_READY_RETRY_MS = 150L
@@ -563,3 +466,105 @@ internal class AirNsdResolver {
         const val RESOLVE_TIMEOUT_MS = 6_000L
     }
 }
+
+
+/** The port a packet's SRV record names for this service type, or -1 when it names none. */
+internal fun mdnsSrvPort(data: ByteArray, length: Int, serviceType: String): Int {
+    if (length < DNS_HEADER_LENGTH) return -1
+    val packet = data.copyOf(length)
+    val buffer = ByteBuffer.wrap(packet)
+    buffer.short
+    val flags = buffer.short.toInt() and 0xffff
+    if ((flags and DNS_RESPONSE_FLAG) == 0) return -1
+    val questionCount = buffer.short.toInt() and 0xffff
+    val answerCount = buffer.short.toInt() and 0xffff
+    val authorityCount = buffer.short.toInt() and 0xffff
+    val additionalCount = buffer.short.toInt() and 0xffff
+
+    repeat(questionCount) {
+        if (!skipDnsName(buffer) || buffer.remaining() < 4) return -1
+        buffer.position(buffer.position() + 4)
+    }
+
+    val expectedSuffix = serviceType
+        .lowercase(Locale.ROOT)
+        .removeSuffix(".local")
+        .let { "$it.local" }
+    repeat(answerCount + authorityCount + additionalCount) {
+        if (buffer.remaining() < 12) return -1
+        val name = readDnsName(packet, buffer)?.lowercase(Locale.ROOT) ?: return -1
+        if (buffer.remaining() < 10) return -1
+        val type = buffer.short.toInt() and 0xffff
+        buffer.short
+        val ttl = buffer.int
+        val dataLength = buffer.short.toInt() and 0xffff
+        if (buffer.remaining() < dataLength) return -1
+        val dataStart = buffer.position()
+        if (type == DNS_TYPE_SRV && ttl != 0 && (name == expectedSuffix || name.endsWith(".$expectedSuffix")) && dataLength >= 6) {
+            buffer.short
+            buffer.short
+            return buffer.short.toInt() and 0xffff
+        }
+        buffer.position(dataStart + dataLength)
+    }
+    return -1
+}
+
+private fun skipDnsName(buffer: ByteBuffer): Boolean {
+    while (buffer.hasRemaining()) {
+        val len = buffer.get().toInt() and 0xff
+        when {
+            len == 0 -> return true
+            (len and DNS_POINTER_MASK) == DNS_POINTER_MASK -> {
+                if (!buffer.hasRemaining()) return false
+                buffer.get()
+                return true
+            }
+            (len and DNS_POINTER_MASK) != 0 -> return false
+            buffer.remaining() < len -> return false
+            else -> buffer.position(buffer.position() + len)
+        }
+    }
+    return false
+}
+
+private fun readDnsName(data: ByteArray, buffer: ByteBuffer): String? {
+    val labels = mutableListOf<String>()
+    var offset = buffer.position()
+    var jumped = false
+    var jumpReturn = -1
+    repeat(MAX_DNS_NAME_LABELS) {
+        if (offset >= data.size) return null
+        val len = data[offset].toInt() and 0xff
+        when {
+            len == 0 -> {
+                offset += 1
+                buffer.position(if (jumped && jumpReturn >= 0) jumpReturn else offset)
+                return labels.joinToString(".")
+            }
+            (len and DNS_POINTER_MASK) == DNS_POINTER_MASK -> {
+                if (offset + 1 >= data.size) return null
+                if (!jumped) jumpReturn = offset + 2
+                offset = ((len and DNS_POINTER_VALUE_MASK) shl 8) or (data[offset + 1].toInt() and 0xff)
+                jumped = true
+            }
+            (len and DNS_POINTER_MASK) != 0 -> return null
+            else -> {
+                val start = offset + 1
+                val end = start + len
+                if (end > data.size) return null
+                labels += String(data, start, len, Charsets.UTF_8)
+                offset = end
+                if (!jumped) buffer.position(offset)
+            }
+        }
+    }
+    return null
+}
+
+private const val DNS_HEADER_LENGTH = 12
+private const val DNS_RESPONSE_FLAG = 0x8000
+private const val DNS_POINTER_MASK = 0xc0
+private const val DNS_POINTER_VALUE_MASK = 0x3f
+private const val DNS_TYPE_SRV = 33
+private const val MAX_DNS_NAME_LABELS = 64

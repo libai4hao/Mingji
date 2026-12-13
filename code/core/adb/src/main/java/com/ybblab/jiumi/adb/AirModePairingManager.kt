@@ -174,12 +174,11 @@ class AirModePairingManager(
     private fun privateKeyFile(): File = File(context.filesDir, "adb_key")
     private fun publicKeyFile(): File = File(context.filesDir, "adb_key.pub")
 
-    private fun initialPairingTrustState(): PairingTrustState = when {
-        prefs.getBoolean(KEY_PAIRING_REQUIRED, false) -> PairingTrustState.PAIRING_REQUIRED
-        prefs.getBoolean(KEY_PAIRED, false) && privateKeyFile().exists() -> PairingTrustState.PAIRED
-        prefs.getBoolean(KEY_PAIRED, false) -> PairingTrustState.PAIRING_REQUIRED
-        else -> PairingTrustState.UNPAIRED
-    }
+    private fun initialPairingTrustState(): PairingTrustState = pairingTrustState(
+        pairingRequired = prefs.getBoolean(KEY_PAIRING_REQUIRED, false),
+        paired = prefs.getBoolean(KEY_PAIRED, false),
+        keyExists = privateKeyFile().exists()
+    )
 
     private fun loadOrCreateAdbKey(replaceInvalidKey: Boolean = false): AirAdbKey =
         AirAdbKey.loadOrCreate(privateKeyFile(), publicKeyFile(), replaceInvalidKey) { error ->
@@ -543,8 +542,6 @@ class AirModePairingManager(
         requestPairing(code)
         return true
     }
-
-    private fun isPairingCode(code: String) = code.length == 6 && code.all { it in '0'..'9' }
 
     private fun requestPairing(code: String) {
         if (_state.value !in setOf(PairingState.DISCOVERING, PairingState.AWAITING_CODE)) {
@@ -1149,3 +1146,16 @@ class AirModePairingManager(
         return startDiscovery(input)
     }
 }
+
+/** What the stored pairing state says before any connection is attempted. */
+internal fun pairingTrustState(
+    pairingRequired: Boolean, paired: Boolean, keyExists: Boolean
+): AirModePairingManager.PairingTrustState = when {
+    pairingRequired -> AirModePairingManager.PairingTrustState.PAIRING_REQUIRED
+    paired && keyExists -> AirModePairingManager.PairingTrustState.PAIRED
+    paired -> AirModePairingManager.PairingTrustState.PAIRING_REQUIRED
+    else -> AirModePairingManager.PairingTrustState.UNPAIRED
+}
+
+/** The pairing dialog offers six digits; anything else is not a code the system issued. */
+internal fun isPairingCode(code: String): Boolean = code.length == 6 && code.all { it in '0'..'9' }
