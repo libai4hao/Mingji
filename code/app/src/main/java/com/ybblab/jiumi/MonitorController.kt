@@ -33,6 +33,7 @@ import com.ybblab.jiumi.data.PackageFacts
 import com.ybblab.jiumi.data.PackageFactsSource
 import com.ybblab.jiumi.data.Refusal
 import com.ybblab.jiumi.data.Risk
+import com.ybblab.jiumi.data.SessionBook
 import com.ybblab.jiumi.data.ShellPackage
 import com.ybblab.jiumi.data.ShellCatalog
 import com.ybblab.jiumi.data.AccessRules
@@ -1344,7 +1345,7 @@ class MonitorController(
                 return@launch
             }
             val now = System.currentTimeMillis()
-            store.sessions().filter { it.end == null }.forEach { store.endSession(it.id, now) }
+            sessionBook.endAll(now)
             showSessionChange(opened = false)
             showIndicator()
             local.update { it.copy(busy = null, problem = problem) }
@@ -1368,7 +1369,7 @@ class MonitorController(
             }
             note("session ended without confirming the last records")
             val now = System.currentTimeMillis()
-            store.sessions().filter { it.end == null }.forEach { store.endSession(it.id, now) }
+            sessionBook.endAll(now)
             showSessionChange(opened = false)
             showIndicator()
             local.update { it.copy(busy = null, problem = Problem.ENDED_UNCONFIRMED) }
@@ -1383,7 +1384,7 @@ class MonitorController(
      */
     @Synchronized
     private fun showIndicator() {
-        val open = store.sessions().firstOrNull { it.end == null }
+        val open = sessionBook.openSession()
         val running = probe.service.value != null
         val status = local.value
         val on = status.notices.persistent
@@ -1558,8 +1559,7 @@ class MonitorController(
 
     /** Starting begins a session; resuming after an interruption continues the open one. */
     private fun openSessionIfNone() {
-        if (store.sessions().any { it.end == null }) return
-        store.startSession(System.currentTimeMillis())
+        if (!sessionBook.open(System.currentTimeMillis())) return
         // Shown as running at once: the first sync imports the system's history and can take a while.
         showSessionChange(opened = true)
         scope.launch(Dispatchers.IO) {
@@ -1629,10 +1629,12 @@ class MonitorController(
 
     private class Built(val report: Report, val window: Pair<Long, Long>, val spans: List<LongRange>, val activity: Activity)
 
-    private val sessionChangeLock = Any()
-
-    /** Counts sessions opened and ended; a report begun before the latest change is not shown. */
-    @Volatile private var sessionChanges = 0
+    /** Sessions open and end only here, and it counts both; a report begun before the latest change is not shown. */
+    private val sessionBook = SessionBook(
+        sessions = { store.sessions() },
+        startSession = { t -> store.startSession(t) },
+        endSession = { id, t -> store.endSession(id, t) }
+    )
 
     /**
      * Shows a session just opened or ended at once, before its report: that is rebuilt under syncLock,
@@ -1642,7 +1644,6 @@ class MonitorController(
     private fun showSessionChange(opened: Boolean) {
         val now = System.currentTimeMillis()
         val latest = chosenSession(now, selected = null)
-        synchronized(sessionChangeLock) { sessionChanges++ }
         local.update {
             when {
                 // The opened session's range, empty until its first report: it is shown as running.
@@ -1668,7 +1669,7 @@ class MonitorController(
 
     private fun rebuild() {
         val now = System.currentTimeMillis()
-        val changes = sessionChanges
+        val changes = sessionBook.changesSoFar
         // Records are kept for the longest range shown, rolling; older ones go once an hour.
         if (MonitorRefreshRules.pruningDue(now, prunedAt)) {
             runCatching { store.prune(daysEndingToday(now, KEPT_DAYS)) }
@@ -1691,7 +1692,7 @@ class MonitorController(
         local.update {
             // A session opened or ended meanwhile: the rebuild that follows it shows the report.
             if (!MonitorRefreshRules.rebuildStillApplies(
-                    it.range, it.selected, range, selected, changes, sessionChanges
+                    it.range, it.selected, range, selected, changes, sessionBook.changesSoFar
                 )) {
                 it
             } else {
