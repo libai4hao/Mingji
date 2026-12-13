@@ -5,7 +5,7 @@
 ## 1. 存储位置与版本
 
 - 数据库：应用私有目录 `jiumi.db`，当前版本 **11**（`JiumiStore.VERSION`）。
-- 事件缓冲：探针私有目录下的分段文件，App 读过即删。
+- 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件，App 读过即删。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件。
 - 不写入外部存储，不设云端备份（`allowBackup=false`）。
 
@@ -89,7 +89,7 @@
 
 ## 5. 保留与清理
 
-- 监测记录保留 **30 天**（`MonitorController.KEPT_DAYS`），每小时清理一次：`access`、`call`、`connection`、`dns`、`process_start`、`monitor_event` 删除早于窗口的行；`op_history` 删除窗口结束后的槽位；`session` 删除已结束且早于窗口的。
+- 监测记录保留 **30 天**（`MonitorController.KEPT_DAYS`），每小时清理一次：`access`、`call`、`connection`、`dns`、`process_start`、`monitor_event` 删除早于窗口的行；`op_history` 删除整段早于窗口的槽位（`span_to` 不晚于截止时间）；`session` 删除已结束且早于窗口的。
 - `user_action` 与 `package_event` 不随窗口删除：它们体积小，且构成应用的管理历史。
 - 导出、概览、排行都只覆盖保留窗口内的数据；一次监测超过 31 天时，“本次”概览只统计前 31 天。
 
