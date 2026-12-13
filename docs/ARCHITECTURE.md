@@ -30,6 +30,7 @@ App 侧负责启动的类与入口：
 - `MonitorController`：协调启动、恢复、停止、刷新与应用管理，对上层界面只暴露状态流与动作。
 - `MonitorStartRules`：启动阶段的判定（能否后台恢复、结束后留下哪个问题、网络启动失败的原因、启动后的提示与自愈重试），纯函数，由 `MonitorController` 调用。
 - `MonitorNoticeRules`：常驻通知的判定（何时清掉"已通知过"标记、何时报中断、何时改报停止、每种问题用哪句话），纯函数，由 `MonitorController.showIndicator` 调用。
+- `MonitorRefreshRules`：刷新节奏的判定（何时清理旧记录、实时拉取何时值得重建、会话范围是否已直接显示当前会话、建好的报告是否仍属于当前视图），纯函数，由 `MonitorController.refresh`/`rebuild` 调用。
 - `access/AccessMethod`、`RootShell`、`ShizukuShell`：按所选方式启动探针。
 - `AirModePairingManager`（`core/adb`）：无线调试的配对、发现、连接与重连；配对状态与本地 ADB 密钥保存在 App 私有目录。
 - `ProbeLaunch`：探针启动参数（包名、协议版本、APK 路径）与启动前的前置检查。
@@ -109,6 +110,9 @@ JiumiStore（jiumi.db）
 
 当前模块：`app`、`core:probe`、`core:adb`，另有 `third_party/libadb` 的原生库与溯源记录。
 
-`MonitorController`（约 1900 行）与 `core:adb` 的 `AirModePairingManager`（约 1150 行）职责偏多：前者集中了生命周期、同步、重建、应用管理与诊断，后者集中了配对、发现、连接与恢复。已开始把其中的纯判定与纯格式化逻辑移出为可单测的函数与文件；后续按职责与状态所有权逐步拆分为协调器（生命周期、同步、应用管理、恢复），不按行数拆文件。
+`MonitorController`（约 1700 行）与 `core:adb` 的 `AirModePairingManager`（约 1090 行）职责仍偏多：前者集中了生命周期、同步、重建、应用管理与诊断，后者集中了配对、发现、连接与恢复。其中的纯判定已逐步移出为可单测的文件（`MonitorStartRules`、`MonitorNoticeRules`、`MonitorRefreshRules`、`MonitorWindows`），配对侧移出为 `PairingStateMachine`；两处的剩余部分按职责与状态所有权继续拆分（生命周期、同步、应用管理、恢复），不按行数拆文件。
 
-面向界面的大类（`HomeScreen`、`SettingsScreen`、`AppDetailScreen`）同样按页面职责拆分，拆分时保持现有交互不变。
+界面层已按"一个文件只放一屏的一部分"拆开，交互不变：
+`AppDetailScreen` 与 `AppManagePanel`（动作按钮、确认框、状态说明、风险面板）；`HomeScreen` 与 `HomeMonitorStrip`（状态卡片与会话条）、`HomeCards`（中断卡、服务卡、关注卡）、`AppListRows`（分组行、排行行、应用行）；`SettingsScreen` 与 `SettingsSubScreens`（主题、语言、排序、缓冲大小、会话列表）。
+
+可信度由 `data/Evidence.kt` 的四档给出（REPORTED/INFERRED/PARTIAL/UNOBSERVED），导出写入说明表，界面用 `EvidenceBadge` 在时间线每条记录、应用详情的"系统计数"与"网络活动"分节、排行数值旁标出同一套词。

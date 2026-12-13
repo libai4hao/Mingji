@@ -27,6 +27,20 @@ internal object MonitorStartRules {
     ): Boolean = hasOpenSession && unattended &&
         (!requireWirelessTransport || (method == AccessMethod.WIRELESS && wirelessTransportReady))
 
+    /** Whether the chosen way can start the monitor without asking the user anything. */
+    fun canStartUnattended(
+        method: AccessMethod,
+        paired: Boolean,
+        savedNetworkPort: Int?,
+        rootReady: Boolean,
+        shizukuReady: Boolean
+    ): Boolean = when (method) {
+        AccessMethod.WIRELESS -> paired
+        AccessMethod.NETWORK -> savedNetworkPort != null
+        AccessMethod.ROOT -> rootReady
+        AccessMethod.SHIZUKU -> shizukuReady
+    }
+
     /**
      * What the start leaves behind. A monitor that answered after the wait ran out still counts as
      * started, and a start that finished after the user switched methods says nothing about the

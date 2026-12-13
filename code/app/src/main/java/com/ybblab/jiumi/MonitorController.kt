@@ -1231,12 +1231,10 @@ class MonitorController(
         if (withTimeoutOrNull(START_TIMEOUT_MS) { probe.service.first { it != null } } == null) Problem.START_NO_REPLY else null
 
     /** Whether the chosen way can start the monitor without asking the user anything. */
-    private fun canStartUnattended(method: AccessMethod = access.method.value): Boolean = when (method) {
-        com.ybblab.jiumi.access.AccessMethod.WIRELESS -> isPaired
-        AccessMethod.NETWORK -> networkAdb.savedPort.value != null
-        com.ybblab.jiumi.access.AccessMethod.ROOT -> access.root.wasReady
-        com.ybblab.jiumi.access.AccessMethod.SHIZUKU -> access.shizuku.refresh().ready
-    }
+    private fun canStartUnattended(method: AccessMethod = access.method.value): Boolean =
+        MonitorStartRules.canStartUnattended(
+            method, isPaired, networkAdb.savedPort.value, access.root.wasReady, access.shizuku.refresh().ready
+        )
 
     private val checkGate = com.ybblab.jiumi.access.AccessCheckGate()
 
