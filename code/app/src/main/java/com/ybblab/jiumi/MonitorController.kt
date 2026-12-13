@@ -837,7 +837,7 @@ class MonitorController(
             }
             if (result is NetworkAdb.Result.Ready) {
                 networkAdb.rememberPort(result.port)
-                local.update { if (it.problem.isNetworkProblem()) it.copy(problem = null) else it }
+                local.update { if (MonitorNoticeRules.isNetworkProblem(it.problem)) it.copy(problem = null) else it }
                 resumeInterrupted("network ADB configured")
             }
             _networkCheck.value = NetworkCheck(result = result)
@@ -915,7 +915,9 @@ class MonitorController(
                 } else {
                     // A start that gave up waiting is answered all the same; it did not fail.
                     local.update { l ->
-                        if (l.problem.isProbeStartProblem() || l.problem.isNetworkProblem() || l.problem?.isShizuku == true) {
+                        if (MonitorNoticeRules.isProbeStartProblem(l.problem) || MonitorNoticeRules.isNetworkProblem(l.problem) ||
+                l.problem?.isShizuku == true
+            ) {
                             l.copy(problem = null)
                         } else l
                     }
@@ -1380,13 +1382,6 @@ class MonitorController(
         }
     }
 
-    private fun Problem?.isProbeStartProblem(): Boolean =
-        this == Problem.START || this == Problem.START_COMMAND || this == Problem.START_NO_REPLY
-
-    private fun Problem?.isNetworkProblem(): Boolean =
-        this == Problem.NETWORK_UNAVAILABLE || this == Problem.NETWORK_AUTHORIZATION ||
-            this == Problem.NETWORK_IDENTITY || this == Problem.NETWORK_KEY
-
     /**
      * The persistent notification follows the monitor: shown while it runs within an open session and
      * the user wants it, removed otherwise. Refreshes correct the timer from newly imported monitor
@@ -1399,30 +1394,27 @@ class MonitorController(
         val status = local.value
         val on = status.notices.persistent
         val network = access.method.value == AccessMethod.NETWORK
-        if (running || open == null || !on) networkInterruptionNotified = false
+        if (MonitorNoticeRules.clearsInterruptionFlag(running, open != null, on)) networkInterruptionNotified = false
         val session = open?.takeIf { running && on }
         if (session == null) {
             if (shownSince != null) {
                 MonitorNotificationService.hide(context)
-                if (!network && on && open != null && !running && shownSince == open.start && status.busy != Busy.STOPPING) {
+                if (MonitorNoticeRules.postsStopNotice(
+                        network, on, open != null, running, shownSince, open?.start,
+                        stopping = status.busy == Busy.STOPPING
+                    )) {
                     MonitorNotice.postInterrupted(context)
                 }
                 shownSince = null
             }
             // At boot there may be no previous running notification. Only notify once the
             // unattended recovery has failed, and deduplicate later retries of this interruption.
-            if (network && on && open != null && !running && status.busy == null && !networkInterruptionNotified &&
-                (status.problem.isNetworkProblem() || status.problem.isProbeStartProblem())) {
-                val message = when (status.problem) {
-                    Problem.NETWORK_UNAVAILABLE -> R.string.network_adb_unavailable
-                    Problem.NETWORK_AUTHORIZATION -> R.string.network_adb_authorization_needed
-                    Problem.NETWORK_IDENTITY -> R.string.network_adb_wrong_identity
-                    Problem.NETWORK_KEY -> R.string.network_adb_key_unavailable
-                    Problem.START_COMMAND -> R.string.error_probe_start_command
-                    Problem.START_NO_REPLY -> R.string.error_probe_start_no_reply
-                    else -> R.string.notification_interrupted_text
-                }
-                networkInterruptionNotified = MonitorNotice.postInterrupted(context, message)
+            if (MonitorNoticeRules.postsInterruption(
+                    network, on, open != null, running, status.busy != null,
+                    networkInterruptionNotified, status.problem
+                )) {
+                networkInterruptionNotified =
+                    MonitorNotice.postInterrupted(context, MonitorNoticeRules.interruptionMessage(status.problem))
             }
         } else {
             MonitorNotice.cancelInterrupted(context)

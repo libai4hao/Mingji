@@ -29,6 +29,7 @@ App 侧负责启动的类与入口：
 
 - `MonitorController`：协调启动、恢复、停止、刷新与应用管理，对上层界面只暴露状态流与动作。
 - `MonitorStartRules`：启动阶段的判定（能否后台恢复、结束后留下哪个问题、网络启动失败的原因、启动后的提示与自愈重试），纯函数，由 `MonitorController` 调用。
+- `MonitorNoticeRules`：常驻通知的判定（何时清掉"已通知过"标记、何时报中断、何时改报停止、每种问题用哪句话），纯函数，由 `MonitorController.showIndicator` 调用。
 - `access/AccessMethod`、`RootShell`、`ShizukuShell`：按所选方式启动探针。
 - `AirModePairingManager`（`core/adb`）：无线调试的配对、发现、连接与重连；配对状态与本地 ADB 密钥保存在 App 私有目录。
 - `ProbeLaunch`：探针启动参数（包名、协议版本、APK 路径）与启动前的前置检查。
