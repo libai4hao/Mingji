@@ -400,16 +400,20 @@ internal class ProbeService(
     }
 
     private fun manageResult(
-        ok: Boolean, output: String, failure: PackageChangeFailure? = null, running: Boolean? = null, path: String? = null
+        ok: Boolean, output: String, failure: PackageChangeFailure? = null, running: Boolean? = null,
+        path: String? = null, vendor: String? = null
     ) =
         JSONObject().put("ok", ok).put("output", output.take(MAX_OUTPUT)).apply {
             if (!ok) (failure ?: PackageChangeFailure.fromCommandOutput(output))?.let { put("failure", it.name) }
             if (running != null) put("running", running)
             if (path != null) put("path", path)
+            // The vendor's own sentence, when it wrote one; absent means "no evidence", not "not protected".
+            if (vendor != null) put("vendor", vendor.take(MAX_VENDOR))
         }.toString()
 
     private fun changeEnabled(command: List<String>, user: Int, pkg: String, target: Int): String {
         val token = Binder.clearCallingIdentity()
+        val started = System.currentTimeMillis()
         val result = try {
             changeEnabledSetting(target, { readEnabled(pkg, user) }, { runEnabledCommand(command) }) {
                 PackageEnabledBinder.write(pkg, user, target)
@@ -420,7 +424,8 @@ internal class ProbeService(
         if (result.failure != null || result.path == "pm,binder") ProbeMain.log("Package enable state $target: ${result.attempts}")
         val running = if (result.failure == null && target == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER)
             packageProcessRunning(pkg, user) else null
-        return manageResult(result.failure == null, result.output, result.failure, running, result.path)
+        val vendor = result.failure?.let { PackageProtection.query(pkg, disable = true, started) }
+        return manageResult(result.failure == null, result.output, result.failure, running, result.path, vendor)
     }
 
     private fun readEnabled(pkg: String, user: Int): Int? = PackageEnabledBinder.read(pkg, user)
@@ -474,10 +479,14 @@ internal class ProbeService(
     private fun changePackageAbsence(
         command: List<String>, user: Int, pkg: String, checkRunning: Boolean = false
     ): String {
+        val started = System.currentTimeMillis()
         val (ok, output) = runPm(command)
-        if (!ok) return manageResult(false, output)
+        if (!ok) return manageResult(false, output, vendor = PackageProtection.query(pkg, disable = false, started))
         val listed = packageList("--user", "$user")
-        absenceFailure(listed, pkg)?.let { return manageResult(false, output, failure = it) }
+        absenceFailure(listed, pkg)?.let {
+            return manageResult(false, output, failure = it,
+                vendor = PackageProtection.query(pkg, disable = false, started))
+        }
         val running = if (checkRunning) packageProcessRunning(pkg, user) else null
         return manageResult(true, output, running = running)
     }
@@ -686,6 +695,8 @@ internal class ProbeService(
         const val FIRST_MAKER_OP = 1_000
         const val PER_USER_RANGE = 100_000
         const val MAX_OUTPUT = 2_000
+        /** One system log line; the vendor's refusal is a single short sentence. */
+        const val MAX_VENDOR = 200
         const val DIAGNOSTIC_LOG_BYTES = 48 * 1024L
         const val UNVERIFIED_PREFIX = "UNVERIFIED: "
         /** Failure kinds the app turns into its own statuses; stripped before the text reaches the UI. */

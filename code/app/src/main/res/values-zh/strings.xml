@@ -540,6 +540,7 @@
     <string name="confirm_uninstall_body">卸载前会备份安装包。你可以在「应用 › 已卸载」里重新安装。聊天记录、登录状态等应用数据会被清除，无法从备份恢复。请输入包名确认。</string>
     <string name="manage_failed">操作失败</string>
     <string name="manage_failed_explanation">手机系统未能完成操作。你可以查看应用的当前状态和可用操作。</string>
+    <string name="manage_vendor_evidence">系统日志：%1$s</string>
     <string name="manage_permission_denied">手机系统不允许 shell 身份执行这项操作。改用 Root 连接方式（或以 Root 启动的 Shizuku）后，会以 Root 身份执行。</string>
     <string name="manage_permission_denied_root">已以 Root 身份执行，手机系统仍拒绝了这项操作。</string>
     <string name="manage_not_applied">手机系统没有按请求更改应用状态，可能忽略了 shell 身份的操作。改用 Root 连接方式后，会以 Root 身份执行。</string>

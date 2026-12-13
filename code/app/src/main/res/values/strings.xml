@@ -547,6 +547,7 @@
     <string name="confirm_uninstall_body">Jiumi backs up the APKs. Reinstall from Apps › Uninstalled. App data is cleared permanently. Enter the package name to confirm.</string>
     <string name="manage_failed">The operation failed</string>
     <string name="manage_failed_explanation">The phone could not complete the action. Check which actions are available for the app.</string>
+    <string name="manage_vendor_evidence">System log: %1$s</string>
     <string name="manage_permission_denied">Android does not let the shell do this. With the Root way (or Shizuku started with root), it runs as root.</string>
     <string name="manage_permission_denied_root">Tried as root. Android still refused this action.</string>
     <string name="manage_not_applied">Android did not apply the change; it may ignore changes made as the shell. With the Root way, it runs as root.</string>

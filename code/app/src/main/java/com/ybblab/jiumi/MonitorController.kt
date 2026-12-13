@@ -514,8 +514,11 @@ class MonitorController(
         BACKUP_NOT_CREATED
     }
 
-    /** [asRoot]: the change was tried as root, not by the monitor as the shell. */
-    data class ManageResult(val status: ManageStatus, val running: Boolean? = null, val asRoot: Boolean = false)
+    /** [asRoot]: the change was tried as root, not by the monitor as the shell. [vendor]: the phone
+     * maker's own refusal line, when it left one in the system log; null means no evidence was found. */
+    data class ManageResult(
+        val status: ManageStatus, val running: Boolean? = null, val asRoot: Boolean = false, val vendor: String? = null
+    )
 
     private val manageLock = Mutex()
 
@@ -578,7 +581,12 @@ class MonitorController(
             if (ok) store.insertUserAction(JiumiStore.UserAction(System.currentTimeMillis(), m.facts?.uid ?: m.backup?.uid ?: -1, pkg, action.id))
             appsChanged()
             refresh()
-            if (!ok) return@withLock ManageResult(status, asRoot = response?.optBoolean("root") == true)
+            if (!ok) return@withLock ManageResult(
+                status,
+                asRoot = response?.optBoolean("root") == true,
+                // The phone maker's own refusal, when it wrote one; otherwise left empty.
+                vendor = response?.optString("vendor")?.takeIf { it.isNotEmpty() }
+            )
             val running = response?.opt("running") as? Boolean
             when (action) {
                 ManageAction.DISABLE -> ManageResult(ManageStatus.DISABLED, running)

@@ -143,7 +143,7 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = if (actions.isNotEmpty() || discard) 8.dp else 0.dp))
         }
-        failureTitle?.let { ManageNotice(it, explanation, warning = true) }
+        failureTitle?.let { ManageNotice(it, explanation, warning = true, vendor = outcome?.vendor) }
         val process = when (status) {
             ManageStatus.DISABLED, ManageStatus.REMOVED -> when (outcome?.running) {
                 false -> R.string.manage_process_stopped
@@ -200,7 +200,9 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
 }
 
 @Composable
-private fun ManageNotice(title: Int, explanation: Int?, process: Int? = null, warning: Boolean = false) {
+private fun ManageNotice(
+    title: Int, explanation: Int?, process: Int? = null, warning: Boolean = false, vendor: String? = null
+) {
     Spacer(Modifier.height(8.dp))
     Card {
         ListRow(stringResource(title), leading = { IconTile(if (warning) JiumiIcons.Warning else JiumiIcons.Info) }, extra = {
@@ -213,19 +215,31 @@ private fun ManageNotice(title: Int, explanation: Int?, process: Int? = null, wa
                     color = if (warning) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp))
             }
+            // The phone maker's own sentence, quoted as it was written; nothing is added when absent.
+            vendor?.let {
+                Text(stringResource(R.string.manage_vendor_evidence, it), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
         })
     }
 }
 
 private val manageResultSaver = listSaver<ManageResult?, String>(
     save = { result ->
-        if (result == null) emptyList() else listOf(result.status.name, result.running?.toString().orEmpty())
+        if (result == null) emptyList() else listOf(
+            result.status.name, result.running?.toString().orEmpty(), result.vendor.orEmpty()
+        )
     },
     restore = { parts ->
         // A state saved as no result at all, or one written by a build that named things differently,
         // reads as no result rather than crashing the page.
         ManageStatus.entries.firstOrNull { it.name == parts.firstOrNull() }
-            ?.let { status -> ManageResult(status, parts.getOrNull(1)?.toBooleanStrictOrNull()) }
+            ?.let { status ->
+                ManageResult(
+                    status, parts.getOrNull(1)?.toBooleanStrictOrNull(),
+                    vendor = parts.getOrNull(2)?.takeIf { it.isNotEmpty() }
+                )
+            }
     }
 )
 
