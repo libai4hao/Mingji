@@ -47,14 +47,16 @@ class AppBackups(private val context: Context) {
 
     fun icon(pkg: String): Bitmap? = get(pkg)?.let { b -> File(b.dir, ICON).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) } }
 
-    /** Copies [app]'s APKs before replacing any existing recovery copy. */
+    /**
+     * Copies the APKs the monitor lists for [app] before replacing any existing recovery copy. The
+     * files come through the monitor's pipe, and each one must match the size it was listed with.
+     */
     @Synchronized
-    fun create(app: ApplicationInfo, label: String, icon: Bitmap?): Backup? {
+    internal fun create(app: ApplicationInfo, label: String, icon: Bitmap?, apks: BackupApks?): Backup? {
         val base = root ?: return null
         val pkg = app.packageName
         if (!Management.isPackageName(pkg)) return null
-        val source = app.sourceDir ?: return null
-        val sources = listOf(source) + app.splitSourceDirs.orEmpty()
+        if (apks == null || apks.count !in 1..32) return null
         val dir = File(base, pkg)
         val staged = File(base, ".new-$pkg")
         val previous = File(base, "$PREVIOUS$pkg")
@@ -75,14 +77,16 @@ class AppBackups(private val context: Context) {
             )
             if (signerHashes.isEmpty() || installed.longVersionCode < 0L) return null
 
-            val records = ArrayList<BackupIntegrity.ApkRecord>(sources.size)
+            val records = ArrayList<BackupIntegrity.ApkRecord>(apks.count)
             val names = HashSet<String>()
-            sources.forEachIndexed { index, path ->
-                val name = if (index == 0) "base.apk" else File(path).name
-                if (!name.matches(Regex("[A-Za-z0-9._-]+\\.apk")) || !names.add(name)) return null
-                val sourceApk = File(path)
-                if (!sourceApk.isFile || sourceApk.length() <= 0L) return null
-                val copied = sourceApk.copyTo(File(staged, name), overwrite = false)
+            for (index in 0 until apks.count) {
+                val name = if (index == 0) "base.apk" else apks.name(index)
+                if (!name.matches(APK_NAME) || !names.add(name)) return null
+                val expected = apks.size(index)
+                val copied = File(staged, name)
+                val bytes = apks.open(index)?.use { input -> copied.outputStream().use { input.copyTo(it) } } ?: return null
+                // A short read means the copy stopped early; never archive a different app's bytes.
+                if (bytes != expected || copied.length() != expected) return null
                 val archived = pm.getPackageArchiveInfo(copied.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES) ?: return null
                 val archivedSigners = BackupIntegrity.certificateFingerprints(
                     archived.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
@@ -184,5 +188,6 @@ class AppBackups(private val context: Context) {
         const val PREVIOUS = ".previous-"
         const val META = "meta.json"
         const val ICON = "icon.png"
+        val APK_NAME = Regex("[A-Za-z0-9._-]+\\.apk")
     }
 }

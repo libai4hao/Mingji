@@ -3,6 +3,8 @@
 
 package com.ybblab.jiumi.probe;
 
+import android.os.ParcelFileDescriptor;
+
 /** Shell-identity monitor. Every method except protocolVersion accepts only the owning app. */
 interface IProbeService {
     int protocolVersion();
@@ -50,6 +52,17 @@ interface IProbeService {
      * For disable and enable, "path" lists the attempted shell command and, when used, framework Binder.
      */
     String managePackage(String action, String packageName, String backupIdentity);
+    /**
+     * The installation files of a third-party app owned by [uid] in the calling user: JSON
+     * {"pkg","uid","versionCode","token","names":[…],"sizes":[…]}. The paths stay in the monitor;
+     * only their names and sizes are reported.
+     */
+    String packageApks(String packageName, int uid);
+    /**
+     * A read-only stream for one APK of the same installation, picked by index and checked against
+     * the token [packageApks] returned. A caller that names a file, not an index, is refused.
+     */
+    ParcelFileDescriptor openPackageApk(String packageName, int uid, int index, String token);
     /**
      * Every package for the calling user as the shell sees it, which some phones hide from apps.
      * JSON with packages, packagesComplete, and modules when the APEX list could be read.

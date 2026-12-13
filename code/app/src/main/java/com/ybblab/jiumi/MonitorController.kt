@@ -22,6 +22,7 @@ import com.ybblab.jiumi.access.ShizukuFailure
 import com.ybblab.jiumi.access.ShizukuShell
 import com.ybblab.jiumi.access.unavailable
 import com.ybblab.jiumi.data.AppBackups
+import com.ybblab.jiumi.data.BackupApks
 import com.ybblab.jiumi.data.AppProfile
 import com.ybblab.jiumi.data.AppSource
 import com.ybblab.jiumi.data.ManageAction
@@ -550,7 +551,10 @@ class MonitorController(
                 val pm = context.packageManager
                 val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return@withLock failed
                 val icon = runCatching { pm.getApplicationIcon(app).toBitmap(192, 192) }.getOrNull()
-                backups.create(app, app.loadLabel(pm).toString(), icon)
+                // The monitor names and streams the APKs; the app never reads a path of its own.
+                val apks = BackupApks.read(service, pkg, app.uid)
+                    ?: return@withLock ManageResult(ManageStatus.BACKUP_NOT_CREATED)
+                backups.create(app, app.loadLabel(pm).toString(), icon, apks)
                     ?: return@withLock ManageResult(ManageStatus.BACKUP_NOT_CREATED)
             }
             val backupIdentity = if (action == ManageAction.REINSTALL) {

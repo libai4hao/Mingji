@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import org.json.JSONArray
@@ -302,6 +303,7 @@ internal class ProbeService(
     }
 
     private val appAccess by lazy { AppAccess(context, dataDirectory, packageName) }
+    private val packageApks by lazy { PackageApks(context) }
 
     override fun appAccess(packageName: String, uid: Int, action: String, permission: String, expert: Boolean): String {
         enforceOwner()
@@ -480,8 +482,21 @@ internal class ProbeService(
         return manageResult(true, output, running = running)
     }
 
-    override fun packageState(packageName: String, checkRunning: Boolean): String {
+    override fun packageApks(packageName: String, uid: Int): String {
         enforceOwner()
+        require(PACKAGE_NAME.matches(packageName)) { "not a package name" }
+        val user = Binder.getCallingUid() / PER_USER_RANGE
+        return packageApks.describe(packageName, uid, user)
+    }
+
+    override fun openPackageApk(packageName: String, uid: Int, index: Int, token: String): ParcelFileDescriptor {
+        enforceOwner()
+        require(PACKAGE_NAME.matches(packageName)) { "not a package name" }
+        val user = Binder.getCallingUid() / PER_USER_RANGE
+        return packageApks.open(packageName, uid, user, index, token)
+    }
+
+    override fun packageState(packageName: String, checkRunning: Boolean): String {        enforceOwner()
         require(PACKAGE_NAME.matches(packageName)) { "not a package name" }
         val user = Binder.getCallingUid() / PER_USER_RANGE
         val state = runCatching { readPackageDump(packageName, user)?.userStates?.get(packageName) }.getOrNull()
