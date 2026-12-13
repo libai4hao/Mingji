@@ -6,16 +6,18 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
-- The start-up decisions are now made apart from the routine that carries them out (whether a resume may reopen the session, what a finished start leaves behind, why a network start failed, and whether the network path shows a note or retries), so they are covered by tests without a probe or a phone. Behaviour is unchanged.
-- The persistent notification's own decisions (when the once-per-interruption mark is dropped, when an interruption is reported, when a stop is reported instead, and which words each problem uses) are now made apart from the code that posts them, and covered by tests. Behaviour is unchanged.
-- The app page, the overview and the settings list are each split into a few files by what they show: the action panel, the live strip and its cards, the shared list rows, and the setting pages reached from the list.
-- A permission overview no longer closes when one app declares permissions of several groups: each row is now identified by its group and user as well as its package, instead of the repeated key crashing the list.
-- Disabling an app under Shizuku while the monitor is not running now takes effect at once; before, starting the monitor waited on the change lock the change itself held, and the request sat out a minute-long timeout.
-- A truncated or failed AppOps dump no longer fails the whole refresh: the first page of the system's access record reports nothing and the next scheduled read tries again from the same point. A failure in the middle of paging is still reported, since a short page would be taken for the end of the record. The historical counts are read differently: a failed read is reported and keeps the counts already stored, while a read that reaches the end with nothing replaces them, so a window the system has cleared is no longer shown from stale rows.
-- Uninstalling an app, or removing it and keeping its data, is confirmed against the user's installed list after the command, instead of the command's own answer being taken for the result: an app the list still names is reported as not applied, and a list that cannot be read as unconfirmed.
-- An export now says how firmly each part of the record stands: what the system reported itself, what was put together from signals, what is only known in time slots rather than at a moment, and what no signal covers at all.
 - Stopping monitoring no longer fails when a perfetto trace will not drain: the stuck trace is killed, the stop completes, and what was recorded is kept and reported as incomplete.
 - A connection over the local ADB port that needs the system's USB debugging approval now waits long enough for a person to tap Allow; before, the prompt had ten seconds, and a slow answer failed the attempt and was reported as an unreachable endpoint.
+- The export's own description of how firmly each part stands is now also shown in the app: every timeline row, the system counts and the network activity on an app's page, and the ranked counts each carry the word they stand on.
+- The start-up and notification decisions, and the app page, the overview and the settings list, are kept in files of their own, covered by tests where they are pure. Behaviour is unchanged.
+
+## [0.15.0] - 2026-12-13
+
+- Every record and every count now says how firmly it stands, in one word beside it: said by the system, inferred from signals, or known only by a time slot rather than a moment. The export says the same in its own table.
+- A permission overview no longer closes when one app declares permissions of several groups: each row is now identified by its group and user as well as its package, instead of the repeated key crashing the list.
+- Disabling an app under Shizuku while the monitor is not running now takes effect at once; before, starting the monitor waited on the change lock the change itself held, and the request sat out a minute-long timeout.
+- A truncated or failed AppOps dump no longer fails the whole refresh: the first page of the system's access record reports nothing and the next scheduled read tries again from the same point. A read that reaches the end with nothing replaces the stored counts, so a window the system has cleared is no longer shown from stale rows.
+- Uninstalling an app, or removing it and keeping its data, is confirmed against the user's installed list after the command, instead of the command's own answer being taken for the result: an app the list still names is reported as not applied, and a list that cannot be read as unconfirmed.
 
 ## [0.14.1] - 2026-12-12
 
