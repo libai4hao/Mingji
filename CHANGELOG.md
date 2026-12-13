@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The start-up decisions are now made apart from the routine that carries them out (whether a resume may reopen the session, what a finished start leaves behind, why a network start failed, and whether the network path shows a note or retries), so they are covered by tests without a probe or a phone. Behaviour is unchanged.
 - A permission overview no longer closes when one app declares permissions of several groups: each row is now identified by its group and user as well as its package, instead of the repeated key crashing the list.
 - Disabling an app under Shizuku while the monitor is not running now takes effect at once; before, starting the monitor waited on the change lock the change itself held, and the request sat out a minute-long timeout.
 - A truncated or failed AppOps dump no longer fails the whole refresh: the first page of the system's access record reports nothing and the next scheduled read tries again from the same point. A failure in the middle of paging is still reported, since a short page would be taken for the end of the record. The historical counts are read differently: a failed read is reported and keeps the counts already stored, while a read that reaches the end with nothing replaces them, so a window the system has cleared is no longer shown from stale rows.

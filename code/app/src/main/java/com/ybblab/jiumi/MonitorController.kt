@@ -1087,9 +1087,13 @@ class MonitorController(
             var problem: Problem? = null
             try {
                 // Recheck after claiming Busy.STARTING so a finished session cannot be reopened.
-                if (resumeOpenSession && (!store.hasOpenSession() || !canStartUnattended(method) ||
-                    (requireWirelessTransport && (method != AccessMethod.WIRELESS ||
-                        !pairing.wirelessTransportReady.value)))) return@launch
+                if (resumeOpenSession && !MonitorStartRules.resumeAllowed(
+                        hasOpenSession = store.hasOpenSession(),
+                        unattended = canStartUnattended(method),
+                        method = method,
+                        wirelessTransportReady = pairing.wirelessTransportReady.value,
+                        requireWirelessTransport = requireWirelessTransport
+                    )) return@launch
                 if (probe.service.value != null) {
                     openSessionIfNone()
                     return@launch
@@ -1104,11 +1108,17 @@ class MonitorController(
             } finally {
                 launched()
                 // A monitor that answered after the wait ran out still counts as started.
-                val settled = problem.takeUnless { probe.service.value != null || access.method.value != method }
+                val settled = MonitorStartRules.settledProblem(
+                    problem, probe.service.value != null, access.method.value != method
+                )
                 local.update { it.copy(busy = null, problem = settled) }
-                if (access.method.value == AccessMethod.NETWORK) {
-                    showIndicator()
-                    if (settled == Problem.NETWORK_UNAVAILABLE) scheduleNetworkRetry()
+                when (MonitorStartRules.afterStart(access.method.value, settled)) {
+                    MonitorStartRules.Indicator.NONE -> Unit
+                    MonitorStartRules.Indicator.SHOW -> showIndicator()
+                    MonitorStartRules.Indicator.SHOW_AND_RETRY -> {
+                        showIndicator()
+                        scheduleNetworkRetry()
+                    }
                 }
             }
         }
@@ -1160,21 +1170,17 @@ class MonitorController(
         if (!previousCheck.pending && access.method.value == AccessMethod.NETWORK) {
             _networkCheck.compareAndSet(previousCheck, NetworkCheck(result = result))
         }
-        return when (result) {
-            is NetworkAdb.Result.Ready -> {
-                networkAdb.rememberPort(result.port)
-                if (launchExitCode != 0) {
-                    android.util.Log.w(TAG, "Network ADB probe launch exited with $launchExitCode")
-                    return Problem.START_COMMAND
-                }
-                launched()
-                waitForProbe()
+        // A ready connection is remembered before the launch result is judged, as before.
+        if (result is NetworkAdb.Result.Ready) networkAdb.rememberPort(result.port)
+        val failure = MonitorStartRules.networkProblem(result, launchExitCode)
+        if (failure != null) {
+            if (failure == Problem.START_COMMAND) {
+                android.util.Log.w(TAG, "Network ADB probe launch exited with $launchExitCode")
             }
-            is NetworkAdb.Result.NeedsAuthorization -> Problem.NETWORK_AUTHORIZATION
-            NetworkAdb.Result.WrongIdentity -> Problem.NETWORK_IDENTITY
-            NetworkAdb.Result.KeyUnavailable -> Problem.NETWORK_KEY
-            NetworkAdb.Result.Unavailable -> Problem.NETWORK_UNAVAILABLE
+            return failure
         }
+        launched()
+        return waitForProbe()
     }
 
     private suspend fun startOverRoot(launched: () -> Unit): Problem? {
