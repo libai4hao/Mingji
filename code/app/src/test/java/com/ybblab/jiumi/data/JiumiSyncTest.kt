@@ -10,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -80,6 +81,47 @@ class JiumiSyncTest {
         assertEquals(NOW, store.meta("system_counts_read_at"))
     }
 
+    @Test fun aCountTheSystemNoLongerKeepsIsDropped() {
+        store.replaceOpCounts(listOf(count(PKG)), since = 0, slots = emptyList())
+        // A read that reaches the end with nothing says the window holds no counts any more.
+        assertTrue(sync.sync(FakeProbe(page(last = 0, events = emptyList())), now = NOW))
+        assertTrue(storedOpPackages().isEmpty())
+    }
+
+    @Test fun aFailedCountReadKeepsWhatIsStored() {
+        store.replaceOpCounts(listOf(count(PKG)), since = 0, slots = emptyList())
+        val probe = FakeProbe(page(last = 0, events = emptyList()))
+        probe.counts = { throw IllegalStateException("appops dump failed") }
+        assertFalse(sync.sync(probe, now = NOW))
+        assertEquals(listOf(PKG), storedOpPackages())
+        // The read did not happen, so the next sync may try again rather than wait out the interval.
+        assertEquals(0L, store.meta("system_counts_read_at"))
+    }
+
+    @Test fun aReadCountReplacesWhatWasStoredBefore() {
+        val probe = FakeProbe(page(last = 0, events = emptyList()))
+        probe.counts = { slot() }
+        assertTrue(sync.sync(probe, now = NOW))
+        assertEquals(listOf(PKG), storedOpPackages())
+        assertEquals(3L, store.opCounts(0, NOW + MINUTE).single().fg)
+    }
+
+    private fun count(pkg: String) = JiumiStore.OpCount(
+        from = NOW - HOUR, to = NOW, uid = UID, pkg = pkg, op = OP,
+        fg = 1, bg = 0, fgRejected = 0, bgRejected = 0, durationMs = 5
+    )
+
+    private fun slot() = JSONArray().put(JSONObject()
+        .put("from", NOW - HOUR).put("to", NOW)
+        .put("ops", JSONArray().put(JSONObject()
+            .put("op", OP).put("uid", UID).put("pkg", PKG)
+            .put("fg", 3).put("bg", 0).put("fgRejected", 0).put("bgRejected", 0).put("durationMs", 5)))).toString()
+
+    private fun storedOpPackages(): List<String> =
+        store.readableDatabase.rawQuery("SELECT pkg FROM op_history", null).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
+        }
+
     private fun accessEvent(seq: Long, t: Long = NOW) = JSONObject()
         .put("seq", seq).put("t", t).put("kind", "access").put("op", OP).put("uid", UID).put("pkg", PKG)
         .put("count", 1).put("state", "top").put("screen", true).put("result", 0).put("flags", 0)
@@ -91,13 +133,14 @@ class JiumiSyncTest {
     /** The monitor, answering with pages in the order they are handed over and nothing else. */
     private class FakeProbe(vararg pages: String) : IProbeService.Stub() {
         private val pages = pages.toMutableList()
+        var counts: () -> String = { "[]" }
         override fun readEvents(epoch: Long, afterSeq: Long, max: Int): String =
             if (pages.isEmpty()) emptyPage(epoch, afterSeq) else pages.removeAt(0)
 
         override fun readDiscreteHistory(fromTime: Long, offset: Int, max: Int): String =
             JSONObject().put("events", JSONArray()).put("next", 0).put("more", false).toString()
 
-        override fun readHistoricalOps(sinceTime: Long, skip: Int, max: Int): String = "[]"
+        override fun readHistoricalOps(sinceTime: Long, skip: Int, max: Int): String = counts()
 
         override fun protocolVersion(): Int = 28
         override fun attach(token: android.os.IBinder) = Unit
@@ -124,6 +167,7 @@ class JiumiSyncTest {
         const val EPOCH = 1L
         const val NOW = 1_700_000_000_000L
         const val MINUTE = 60_000L
+        const val HOUR = 60 * MINUTE
 
         /** The page a well-behaved monitor answers with once it has nothing left. */
         fun emptyPage(epoch: Long, after: Long): String =

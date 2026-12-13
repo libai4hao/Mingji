@@ -103,11 +103,19 @@ class JiumiStoreTest {
     }
 
     @Test fun aSlotTheAllowlistHidesSurvivesTheNextRefresh() {
-        store.replaceOpCounts(listOf(count(PKG), count(OTHER_PKG)), since = 0, slots = emptyList())
+        assertTrue(store.replaceOpCounts(listOf(count(PKG), count(OTHER_PKG)), since = 0, slots = emptyList()))
         policy.value = MonitoringExclusions(listOf(MonitoringExclusions.Rule(PKG, UID, 0)))
         // The next refresh cannot read the hidden package again, so its cached slot has to stay;
         // the other package's slot is replaced by what the refresh read, which is nothing.
-        store.replaceOpCounts(emptyList(), since = NOW + 1, slots = emptyList())
+        assertTrue(store.replaceOpCounts(emptyList(), since = NOW + 1, slots = emptyList()))
+        assertEquals(listOf(PKG), storedOpPackages())
+    }
+
+    @Test fun aRefreshThatChangesNothingSaysSo() {
+        policy.value = MonitoringExclusions(listOf(MonitoringExclusions.Rule(PKG, UID, 0)))
+        assertTrue(store.replaceOpCounts(listOf(count(PKG)), since = 0, slots = emptyList()))
+        // The one hidden slot stays as it was, so nothing on screen has to be redrawn.
+        assertFalse(store.replaceOpCounts(emptyList(), since = NOW + 1, slots = emptyList()))
         assertEquals(listOf(PKG), storedOpPackages())
     }
 

@@ -164,8 +164,12 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         val fg: Long, val bg: Long, val fgRejected: Long, val bgRejected: Long, val durationMs: Long
     )
 
-    /** Refreshes the system counts, retaining cached slots the allowlist prevents us from reading. */
-    fun replaceOpCounts(counts: List<OpCount>, since: Long, slots: List<LongRange>) {
+    /**
+     * Refreshes the system counts, retaining cached slots the allowlist prevents us from reading.
+     * Reports whether the table changed: an empty read is a whole refresh too, and it drops the
+     * slots the system no longer counts.
+     */
+    fun replaceOpCounts(counts: List<OpCount>, since: Long, slots: List<LongRange>): Boolean {
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -185,6 +189,8 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
                     }
                 }
             }
+            val stored = db.rawQuery("SELECT COUNT(*) FROM op_history", null)
+                .use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
             db.delete("op_history", null, null)
             for (c in retained + counts) db.insertWithOnConflict("op_history", null, ContentValues().apply {
                 put("span_from", c.from); put("span_to", c.to); put("uid", c.uid); put("pkg", c.pkg); put("op", c.op)
@@ -192,6 +198,9 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
                 put("duration", c.durationMs)
             }, SQLiteDatabase.CONFLICT_REPLACE)
             db.setTransactionSuccessful()
+            // A count that was read is worth redrawing even when it lands on rows that already exist;
+            // an empty read changed the table only by dropping rows it still held.
+            return counts.isNotEmpty() || stored != retained.size
         } finally {
             db.endTransaction()
         }

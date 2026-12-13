@@ -118,8 +118,11 @@ class JiumiSync(
             if (page.length() < PAGE_SLOTS) break
             skip += page.length()
         }
-        if (counts.isNotEmpty()) store.replaceOpCounts(counts, since, slots)
-        return counts.isNotEmpty()
+        // A read that reached the last page is the whole report: an empty one says the system keeps
+        // no counts for the window any more, so what stands is replaced as well. A read that fails
+        // throws before here (the monitor reports it instead of answering empty), which leaves the
+        // counts already stored until the next read succeeds.
+        return store.replaceOpCounts(counts, since, slots)
     }
 
     fun pullEvents(service: IProbeService): Int {

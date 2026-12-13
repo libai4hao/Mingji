@@ -167,11 +167,11 @@ internal class ProbeService(
                 page.toString()
             }
         } catch (error: RuntimeException) {
-            // Same rule as the discrete record: only the first page may report an empty read, since
-            // the reader treats a short page as the end of the record and replaces the whole window.
-            if (skip != 0) throw error
+            // A failed dump is not an empty history: the app replaces the whole window with what a
+            // read reaches the end of, so answering with no slots would clear counts it still holds.
+            // The failure is reported instead, and the next scheduled read tries again.
             ProbeMain.log("historical appops counts unavailable: ${error.message}")
-            "[]"
+            throw error
         }
     }
 
@@ -374,11 +374,11 @@ internal class ProbeService(
             "unsuspend" -> changePackageState(listOf("pm", "unsuspend") + target, user, packageName) {
                 it.installed && it.suspended == false
             }
+            "restore" -> changePackageState(listOf("cmd", "package", "install-existing") + target, user, packageName) { it.installed }
+            // For this user only: the same app in a work profile or a second-space user stays.
             "remove" -> changePackageState(listOf("pm", "uninstall", "-k") + target, user, packageName, checkRunning = true) {
                 !it.installed
             }
-            "restore" -> changePackageState(listOf("cmd", "package", "install-existing") + target, user, packageName) { it.installed }
-            // For this user only: the same app in a work profile or a second-space user stays.
             "uninstall" -> runPm(listOf("pm", "uninstall") + target).let { (ok, output) -> manageResult(ok, output) }
             "reinstall" -> reinstall(user, packageName, backupIdentity).let { (ok, output) ->
                 val failure = if (ok) null else when {
