@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ybblab.jiumi.R
 import com.ybblab.jiumi.data.AppSummary
+import com.ybblab.jiumi.data.Evidence
 import com.ybblab.jiumi.data.GroupSummary
 import com.ybblab.jiumi.ui.icons.JiumiIcons
 import com.ybblab.jiumi.ui.theme.Ink
@@ -110,6 +111,7 @@ internal fun RankRow(
         extra = {
             ShareBar(value.toFloat() / top.coerceAtLeast(1), Modifier.padding(top = 8.dp))
             AppBadges(app, routine)
+            EvidenceBadge(Evidence.PARTIAL)
         },
         onClick = onClick
     ) {

@@ -8,6 +8,7 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,9 +44,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.ybblab.jiumi.ui.theme.Ink
 import com.ybblab.jiumi.R
 import com.ybblab.jiumi.data.AppKey
+import com.ybblab.jiumi.data.Evidence
+import com.ybblab.jiumi.data.evidence
 import com.ybblab.jiumi.data.LogEntry
 import com.ybblab.jiumi.data.ReportBuilder
 import com.ybblab.jiumi.data.Segments
@@ -54,6 +55,7 @@ import com.ybblab.jiumi.data.TimelineItem
 import com.ybblab.jiumi.ui.icons.JiumiIcons
 import com.ybblab.jiumi.ui.theme.AppIconSize
 import com.ybblab.jiumi.ui.theme.AppShapes
+import com.ybblab.jiumi.ui.theme.Ink
 import com.ybblab.jiumi.ui.theme.StatusWarning
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -103,7 +105,6 @@ fun isUnattended(item: TimelineItem): Boolean = when (val head = headOf(item)) {
     is TimelineItem.NetItem -> ReportBuilder.isUnattended(head.connection.state, head.connection.screen)
     else -> false
 }
-
 
 /**
  * Marked when it happened while the app was not in use or sent data then. What Android refused gave
@@ -221,6 +222,7 @@ fun LogRow(
                 }
             }
             RecordBadges(netView(item) ?: headOf(item), routine)
+            EvidenceBadge(item.evidence())
         }
         Icon(JiumiIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 6.dp, top = 13.dp).size(AppIconSize.Inline))

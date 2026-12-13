@@ -1039,4 +1039,8 @@
     <!-- The total, then the part in the background: one short line. -->
     <string name="notification_summary">%1$s total · %2$s bg</string>
     <string name="notification_started">Started %1$s</string>
+    <string name="evidence_reported">Said by the system</string>
+    <string name="evidence_inferred">Inferred</string>
+    <string name="evidence_partial">By time slot</string>
+    <string name="evidence_unobserved">Not recorded</string>
 </resources>

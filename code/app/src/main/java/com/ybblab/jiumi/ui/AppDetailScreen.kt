@@ -47,6 +47,7 @@ import com.ybblab.jiumi.data.AppDetail
 import com.ybblab.jiumi.data.AppKey
 import com.ybblab.jiumi.data.AppSource
 import com.ybblab.jiumi.data.Destination
+import com.ybblab.jiumi.data.Evidence
 import com.ybblab.jiumi.data.LogEntry
 import com.ybblab.jiumi.data.Management
 import com.ybblab.jiumi.data.Refusal
@@ -227,7 +228,11 @@ fun AppDetailScreen(
         // What Android itself counted, per kind of data: also days before monitoring and parts it can't watch.
         val systemCounts = detail?.systemCounts.orEmpty()
         if (systemCounts.isNotEmpty()) {
-            item { GroupTitle(stringResource(R.string.section_system_counts), Modifier.padding(top = 24.dp)) }
+            item {
+                GroupTitle(stringResource(R.string.section_system_counts), Modifier.padding(top = 24.dp)) {
+                    EvidenceBadge(Evidence.PARTIAL)
+                }
+            }
             item {
                 Card {
                     systemCounts.forEachIndexed { index, c ->
@@ -257,7 +262,11 @@ fun AppDetailScreen(
         val traffic = detail?.traffic
         val hasTraffic = traffic != null && traffic.total > 0
         if (destinations.isNotEmpty() || lookedUpOnly.isNotEmpty() || hasTraffic) {
-            item { GroupTitle(stringResource(R.string.section_network_activity), Modifier.padding(top = 24.dp)) }
+            item {
+                GroupTitle(stringResource(R.string.section_network_activity), Modifier.padding(top = 24.dp)) {
+                    EvidenceBadge(Evidence.INFERRED)
+                }
+            }
             item {
                 Card {
                     if (hasTraffic) {

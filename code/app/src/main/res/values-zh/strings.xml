@@ -1029,4 +1029,8 @@
     <string name="attention_slot_apps">%1$d 个应用</string>
     <string name="notification_summary">访问 %1$s 次 · 后台 %2$s 次</string>
     <string name="notification_started">%1$s 开始</string>
+    <string name="evidence_reported">系统记录</string>
+    <string name="evidence_inferred">推断</string>
+    <string name="evidence_partial">仅按时段</string>
+    <string name="evidence_unobserved">系统无记录</string>
 </resources>

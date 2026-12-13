@@ -22,3 +22,17 @@ enum class Evidence(val id: String, val meaning: String) {
     /** The system keeps no signal for it, so the record cannot show it: file reads, encrypted DNS. */
     UNOBSERVED("unobserved", "the system keeps no signal, so the record cannot show it")
 }
+
+/**
+ * Which tier a record stands on, by what it is: an AppOps note, an event log entry or a user action
+ * is the system's own word; a traced call is seen without its outcome; a connection's owner is put
+ * together from signals; a merged run stands on its first record.
+ */
+fun TimelineItem.evidence(): Evidence = when (this) {
+    is TimelineItem.AccessItem -> Evidence.REPORTED
+    is TimelineItem.CallItem -> Evidence.PARTIAL
+    is TimelineItem.ProcessItem -> Evidence.REPORTED
+    is TimelineItem.ActionItem -> Evidence.REPORTED
+    is TimelineItem.NetItem -> Evidence.INFERRED
+    is TimelineItem.Segment -> head.evidence()
+}
