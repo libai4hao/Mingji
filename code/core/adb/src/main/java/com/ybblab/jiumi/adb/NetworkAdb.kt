@@ -120,7 +120,8 @@ class NetworkAdb(
     private suspend fun discoverPort(): Int? {
         val found = CompletableDeferred<Int>()
         val discovery = AirMdnsDiscovery(context, scope, "_adb._tcp",
-            onResolved = { found.complete(it.first().port) }, loopbackOnly = true)
+            onResolved = { endpoints -> endpoints.firstOrNull()?.let { found.complete(it.port) } },
+            loopbackOnly = true)
         return try {
             discovery.start()
             withTimeoutOrNull(2_500) { found.await() }

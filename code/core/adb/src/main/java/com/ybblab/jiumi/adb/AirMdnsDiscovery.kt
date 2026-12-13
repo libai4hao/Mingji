@@ -170,6 +170,7 @@ internal class AirMdnsDiscovery(
     }
 
     private fun notifyResolved(current: Discovery, endpoints: List<InetSocketAddress>) {
+        if (endpoints.isEmpty()) return
         synchronized(this) {
             if (discovery !== current) return
             if (onLocalServiceLost == null) stop()
@@ -215,6 +216,9 @@ internal class AirMdnsDiscovery(
                             notifyResolved(current, ready)
                             return@launch
                         }
+                        // Only EADDRINUSE proves a listener; a refused bind (EACCES/EPERM) does not.
+                        // It is still offered as an endpoint, since some ROMs deny binding the Wi-Fi
+                        // address while adbd does listen there; check on a device before narrowing this.
                         val blocked = outcomes.filter { it.second == LocalPortProbe.BLOCKED }.map { it.first }
                         if (blocked.isNotEmpty()) {
                             onDiagnostic("endpoint_probe_blocked service=$serviceType port=$port")

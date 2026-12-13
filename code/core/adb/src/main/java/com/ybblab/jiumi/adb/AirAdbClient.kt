@@ -122,6 +122,9 @@ class AirAdbClient(
                 A_OKAY -> accepted = true
                 A_WRTE -> {
                     output.write(message.payload)
+                    // Every command here answers in a few kilobytes; a peer that keeps writing would
+                    // otherwise grow this until the process runs out of memory.
+                    check(output.size() <= MAX_REPLY_BYTES) { "ADB shell reply exceeded $MAX_REPLY_BYTES bytes" }
                     writeMessage(A_OKAY, localId, message.arg0, null)
                 }
                 A_CLSE -> {
@@ -226,6 +229,9 @@ class AirAdbClient(
         const val A_STLS = 0x534c5453
         const val A_VERSION = 0x01000000
         const val A_MAXDATA = 1024 * 1024
+        // A shell reply is echoed text: getprop, `ss -ltn`, `id -u`, an app-ops script. Eight megabytes
+        // leaves room for a very long one while keeping a runaway peer from exhausting the heap.
+        const val MAX_REPLY_BYTES = 8 * 1024 * 1024
         const val ADB_HEADER_LENGTH = 24
         const val ADB_AUTH_TOKEN = 1
         const val ADB_AUTH_SIGNATURE = 2
