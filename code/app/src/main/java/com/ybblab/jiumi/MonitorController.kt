@@ -1754,20 +1754,8 @@ class MonitorController(
         Coverage.compute(s.start, s.end, store.monitorEvents(s.start - Coverage.MAX_GAP_MS, s.end ?: now), now)
 
     /** The time the report covers: one session, or a span reaching back from now. */
-    private fun window(session: SessionView?, now: Long, range: Range = local.value.range): Pair<Long, Long> = when (range) {
-        Range.SESSION -> session?.let { it.session.start to (it.session.end ?: now) } ?: (now to now)
-        Range.TODAY -> daysEndingToday(now, 1) to now
-        Range.WEEK -> daysEndingToday(now, 7) to now
-        Range.MONTH -> daysEndingToday(now, KEPT_DAYS) to now
-    }
-
-    /** Local midnight [days] - 1 days before today's. */
-    private fun daysEndingToday(now: Long, days: Int): Long = java.util.Calendar.getInstance().apply {
-        timeInMillis = now
-        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-        add(java.util.Calendar.DAY_OF_YEAR, 1 - days)
-    }.timeInMillis
+    private fun window(session: SessionView?, now: Long, range: Range = local.value.range): Pair<Long, Long> =
+        reportWindow(range, session, now, KEPT_DAYS)
 
     /**
      * Writes the record of [range] (null: everything kept) to [uri] as a zip of CSV files; see
