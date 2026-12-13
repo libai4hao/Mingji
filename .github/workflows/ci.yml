@@ -41,4 +41,4 @@ jobs:
       - name: Unit tests, lint and builds
         # assembleRelease matters: R8 and shrinking only run there, so a green debug build can still
         # ship a release that crashes.
-        run: ./gradlew --no-daemon :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+        run: ./gradlew --no-daemon :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
