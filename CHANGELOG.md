@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The attempt at opening the ADB shell — which listener to try in which order, the key offered, the health and identity checks on the shell it opened, and the loopback port it reports — now lives in a file of its own with its own generation, apart from the pairing state machine. Behaviour is unchanged.
+
 ## [0.15.2] - 2026-12-14
 
 - The start-up and notification decisions, and the app page, the overview and the settings list, are kept in files of their own, covered by tests where they are pure. Behaviour is unchanged.

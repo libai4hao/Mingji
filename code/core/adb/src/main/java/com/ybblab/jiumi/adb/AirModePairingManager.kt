@@ -8,28 +8,22 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.os.Build
 import android.provider.Settings
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Wireless-debugging pairing and the on-demand ADB shell connection.
@@ -51,24 +45,12 @@ class AirModePairingManager(
     data class ActiveAirEndpoint(val host: String, val port: Int, val source: String)
 
     private companion object {
-        const val HEALTH_CHECK_MARKER = "jiumi_adb_ready"
-        const val HEALTH_CHECK_COMMAND = "echo $HEALTH_CHECK_MARKER"
-        const val LOCAL_ADB_HOST = "127.0.0.1"
-        const val TLS_CONNECT_SERVICE = "_adb-tls-connect._tcp"
         const val PAIRING_SERVICE_TIMEOUT_MS = 20_000L
         const val PAIRING_TIMEOUT_MS = 20_000L
-        const val PAIRING_KEY_SETTLE_MS = 1_000L
         const val EARLY_CONNECT_DISCOVERY_MS = 30_000L
-        const val EARLY_CONNECT_SOCKET_TIMEOUT_MS = 2_000
-        const val CONNECT_TIMEOUT_MS = 25_000L
-        const val CONNECT_GRACE_MS = 10_000L
-        const val CONNECT_GRACE_WHEN_REPORTED_OFF_MS = 3_000L
-        const val CONNECT_GRACE_BEFORE_RESTORE_MS = 5_000L
-        const val CONNECT_GRACE_AFTER_ENABLE_MS = 12_000L
         const val KEY_PAIRED = "adb_paired"
         const val KEY_PAIRING_REQUIRED = "adb_pairing_required"
         const val KEY_LAST_CONNECT_PORT = "adb_last_connect_port"
-        const val LOCAL_PORT_SOURCE = "loopback"
         const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
     }
 
@@ -175,17 +157,47 @@ class AirModePairingManager(
         wifiUnavailable = { wifiTransportAvailable == false },
         windowMs = EARLY_CONNECT_DISCOVERY_MS
     )
-    private var connectDiscovery: AirMdnsDiscovery? = null
-    private var connectScanJob: Job? = null
-    private var pendingConnection: AirAdbClient? = null
     private val connectionMutex = Mutex()
-    private val connectAttemptGeneration = AtomicLong()
+    /** The attempt being made to open the ADB shell, with the checks on the shell it opened. */
+    private val attempt: AdbConnectAttempt by lazy {
+        AdbConnectAttempt(
+            context = context,
+            appScope = appScope,
+            nsdResolver = nsdResolver,
+            log = log,
+            lock = this,
+            mutex = connectionMutex,
+            records = records,
+            loadKey = { loadOrCreateAdbKey() },
+            verifiedLocalPort = { records.verified()?.takeIf { _persistenceEnabled.value } },
+            wifiAvailable = { wifiTransportAvailable },
+            wirelessEnabled = { isWirelessDebuggingEnabled() },
+            wifiSettingsPort = { getAdbWifiPort() },
+            lastConnectPort = { trust.lastConnectPort },
+            persistenceEnabled = { _persistenceEnabled.value },
+            secureSettingsGranted = { hasSecureSettingsPermission() },
+            restoreWireless = { restoreWirelessDebugging() },
+            connecting = { _state.value == PairingState.CONNECTING },
+            wifiGeneration = { wifiNetworkGeneration },
+            activeConnection = { activeConnection },
+            blocked = { isConnectionBlockedByPairingRequirement() },
+            suspended = { automaticReconnectSuspended },
+            sink = object : AdbConnectAttempt.Sink {
+                override fun failed(generation: Long, failure: AirPairingFailure, diagnostic: String) =
+                    failConnection(generation, failure, diagnostic)
 
-    private class ConnectProgress {
-        @Volatile var stage = "connection_discovery"
-        @Volatile var endpointFound = false
+                override fun pairingRequired(generation: Long, diagnostic: String) =
+                    markPairingRequired(generation, diagnostic)
 
-        fun endpointFailure() = AirAdbConnectionFailurePolicy.endpointFailure(endpointFound)
+                override fun connected(
+                    generation: Long,
+                    connection: AirAdbClient,
+                    endpoint: ActiveAirEndpoint,
+                    uid: Int,
+                    connectPort: Int?
+                ): Boolean = onAttemptConnected(generation, connection, endpoint, uid, connectPort)
+            }
+        )
     }
 
     init {
@@ -645,17 +657,9 @@ class AirModePairingManager(
     private fun markPairingTrusted(connectPort: Int? = null) = trust.markTrusted(connectPort)
 
     private fun isCurrentConnectAttempt(generation: Long): Boolean =
-        isCurrentAttempt(generation, connectAttemptGeneration.get(), _state.value)
+        isCurrentAttempt(generation, attempt.currentGeneration, _state.value)
 
-    private fun stopConnectAttempt() {
-        connectAttemptGeneration.incrementAndGet()
-        connectScanJob?.cancel()
-        connectScanJob = null
-        pendingConnection?.abort()
-        pendingConnection = null
-        connectDiscovery?.stop()
-        connectDiscovery = null
-    }
+    private fun stopConnectAttempt() = attempt.stop()
 
     @Synchronized
     private fun markShellDown(message: String, connection: AirAdbClient? = activeConnection) {
@@ -672,253 +676,30 @@ class AirModePairingManager(
         log.event("shell down: ${message.take(200)}")
     }
 
-    private suspend fun doConnect(
-        host: String,
-        port: Int,
-        source: String,
-        generation: Long,
-        key: AirAdbKey,
-        allowLocalAuthorization: Boolean,
-        progress: ConnectProgress,
-        socketTimeoutMs: Int?
-    ): Boolean = connectionMutex.withLock {
-        val local = source == LOCAL_PORT_SOURCE
-        val connection = synchronized(this) {
-            if (!isCurrentConnectAttempt(generation)) return@withLock false
-            AirAdbClient(host, port, key, allowUserAuthorization = local && allowLocalAuthorization, requireTls = !local)
-                .also { client ->
-                    client.onConnectStage = { stage -> progress.stage = stage }
-                    client.probeSocketTimeoutMs = socketTimeoutMs
-                    pendingConnection = client
-                }
-        }
-        try {
-            connection.connect()
-            currentCoroutineContext().ensureActive()
-            progress.stage = "shell_health"
-            val healthOutput = runCatching { connection.shell(HEALTH_CHECK_COMMAND) }.getOrElse { error ->
-                if (!local) failConnection(generation, AirPairingFailure.ADB_HEALTH_CHECK_FAILED,
-                    "stage=shell_health error=${error::class.java.simpleName}")
-                return@withLock false
-            }
-            if (healthOutput.exitCode != 0 || healthOutput.output.lineSequence().none { it.trim() == HEALTH_CHECK_MARKER }) {
-                if (!local) failConnection(generation, AirPairingFailure.ADB_HEALTH_RESPONSE_MISSING, "stage=shell_health reason=missing_marker")
-                return@withLock false
-            }
-            progress.stage = "shell_identity"
-            val identityOutput = runCatching { connection.shell("id -u") }.getOrElse { error ->
-                if (!local) failConnection(generation, AirPairingFailure.ADB_IDENTITY_CHECK_FAILED,
-                    "stage=shell_identity error=${error::class.java.simpleName}")
-                return@withLock false
-            }
-            val uid = identityOutput.uid
-            if (uid != AdbShellResult.ANDROID_SHELL_UID) {
-                val failure = if (uid == null) AirPairingFailure.ADB_IDENTITY_RESPONSE_MISSING else AirPairingFailure.ADB_WRONG_IDENTITY
-                val diagnostic = "stage=shell_identity reason=unexpected_uid source=$source uid=$uid exit=${identityOutput.exitCode}"
-                if (local) records.forgetVerified()
-                if (!local || wifiTransportAvailable == false) failConnection(generation, failure, diagnostic)
-                else log.event(diagnostic)
-                return@withLock false
-            }
-            currentCoroutineContext().ensureActive()
-            val loopback = if (local || _persistenceEnabled.value) loopbackPort(connection) else null
-            synchronized(this) {
-                if (!isCurrentConnectAttempt(generation)) return@withLock false
-                if (local && loopback != port) {
-                    records.forgetVerified()
-                    return@withLock false
-                }
-                if (!local && _persistenceEnabled.value) {
-                    if (loopback == null) records.forgetVerified() else records.rememberVerified(loopback)
-                }
-                activeConnection = connection
-                activeEndpoint = ActiveAirEndpoint(host, port, source)
-                markPairingTrusted(connectPort = port.takeUnless { local })
-                _failure.value = null
-                log.pairingEvent("ADB shell connected source=$source uid=$uid")
-                runCatching { notificationController.showPairingSucceeded() }
-                _state.value = PairingState.CONNECTED
-                true
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            if (!local && AirAdbConnectionFailurePolicy.requiresPairing(error)) throw error
-            if (isCurrentConnectAttempt(generation)) {
-                log.pairingEvent(
-                    "stage=${progress.stage} source=$source port=$port error=${error.javaClass.simpleName}"
-                )
-            }
-            false
-        } finally {
-            synchronized(this) {
-                if (pendingConnection === connection) pendingConnection = null
-                if (activeConnection !== connection) connection.close()
-            }
-        }
-    }
-
     private fun startConnectDiscovery(
         restoreWirelessDebugging: Boolean,
         afterPairing: Boolean = false,
         earlyCandidates: EarlyConnectWatch.Candidates? = null
     ) {
-        if (isConnectionBlockedByPairingRequirement() || automaticReconnectSuspended) return
-        stopConnectAttempt()
-        val generation = connectAttemptGeneration.get()
-        val progress = ConnectProgress()
-        connectScanJob = appScope.launch(Dispatchers.IO) {
-            val deadline = launch {
-                delay(CONNECT_TIMEOUT_MS)
-                failConnection(generation, progress.endpointFailure(), "stage=${progress.stage} reason=timeout")
-            }
-            try {
-                // Android persists the newly authorized key after the pairing exchange completes.
-                if (afterPairing) delay(PAIRING_KEY_SETTLE_MS)
-                connectToAvailableEndpoint(generation, restoreWirelessDebugging, afterPairing, earlyCandidates, progress)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: InvalidAdbPrivateKeyException) {
-                markPairingRequired(generation, "stage=local_key reason=invalid")
-            } catch (error: Exception) {
-                failConnection(generation, AirPairingFailure.ADB_CONNECTION_FAILED,
-                    "stage=${progress.stage} error=${error.javaClass.simpleName}")
-            } finally {
-                deadline.cancel()
-                synchronized(this@AirModePairingManager) {
-                    if (generation == connectAttemptGeneration.get()) {
-                        connectDiscovery?.stop()
-                        connectDiscovery = null
-                        connectScanJob = null
-                    }
-                }
-            }
-        }
+        attempt.start(restoreWirelessDebugging, afterPairing, earlyCandidates)
     }
 
-    private suspend fun connectToAvailableEndpoint(
+    private fun onAttemptConnected(
         generation: Long,
-        restoreWirelessDebugging: Boolean,
-        afterPairing: Boolean,
-        earlyCandidates: EarlyConnectWatch.Candidates?,
-        progress: ConnectProgress
-    ) {
-        val key by lazy {
-            progress.stage = "local_key"
-            loadOrCreateAdbKey()
-        }
-        var retryNewAuthorization = afterPairing
-        var rejectionSource: String? = null
-        suspend fun tryEndpoint(
-            host: String,
-            port: Int,
-            source: String,
-            currentEndpoint: Boolean = false,
-            early: Boolean = false
-        ): Boolean {
-            if (currentEndpoint || early) progress.endpointFound = true
-            while (isCurrentConnectAttempt(generation)) {
-                currentCoroutineContext().ensureActive()
-                try {
-                    return doConnect(host, port, source, generation, key,
-                        allowLocalAuthorization = restoreWirelessDebugging, progress = progress,
-                        socketTimeoutMs = EARLY_CONNECT_SOCKET_TIMEOUT_MS.takeIf { early })
-                } catch (error: Exception) {
-                    if (!AirAdbConnectionFailurePolicy.requiresPairing(error)) throw error
-                    log.pairingEvent("stage=adb_authorization source=$source port=$port reason=rejected")
-                    if (!retryNewAuthorization || early) {
-                        if (currentEndpoint) rejectionSource = source
-                        return false
-                    }
-                    retryNewAuthorization = false
-                    log.pairingEvent("waiting for Android to register the newly paired key")
-                    delay(PAIRING_KEY_SETTLE_MS)
-                }
-            }
-            return false
-        }
-
-        val localPort = records.verified()?.takeIf { _persistenceEnabled.value }
-        if (localPort != null && tryEndpoint(LOCAL_ADB_HOST, localPort, LOCAL_PORT_SOURCE)) return
-        if (wifiTransportAvailable == false) {
-            val failure = if (localPort == null) AirPairingFailure.WIFI_UNAVAILABLE else AirPairingFailure.LOCAL_ADB_CONNECTION_FAILED
-            failConnection(generation, failure, "stage=wireless_transport reason=wifi_unavailable")
-            return
-        }
-        currentCoroutineContext().ensureActive()
-        val wirelessEnabled = isWirelessDebuggingEnabled()
-        var turnedOn = restoreWirelessDebugging && wirelessEnabled == false && restoreWirelessDebugging()
-        val settingsPort = getAdbWifiPort()
-        val ports = AirAdbPortPolicy.connectPorts(
-            lastPort = trust.lastConnectPort,
-            settingsPort = settingsPort
-        )
-        // A working saved loopback port needs neither mDNS nor a multicast lock.
-        for (port in ports) {
-            if (tryEndpoint(LOCAL_ADB_HOST, port, "known_port_loopback", currentEndpoint = port == settingsPort)) return
-        }
-        val advertised = Channel<List<InetSocketAddress>>(Channel.CONFLATED)
-        synchronized(this) {
-            if (!isCurrentConnectAttempt(generation)) return
-            connectDiscovery = AirMdnsDiscovery(
-                context = context, appScope = appScope, serviceType = TLS_CONNECT_SERVICE,
-                onResolved = { advertised.trySend(it) },
-                onLocalPortFound = { progress.endpointFound = true },
-                onDiagnostic = { detail -> log.pairingEvent("stage=connection_discovery $detail") },
-                resolver = nsdResolver
-            ).also { it.start() }
-        }
-        if (ports.isNotEmpty()) {
-            for (address in localWifiAddresses(context)) {
-                val host = address.hostAddress ?: continue
-                for (port in ports) {
-                    if (tryEndpoint(host, port, "known_port_wifi", currentEndpoint = port == settingsPort)) return
-                }
-            }
-        }
-        if (earlyCandidates != null) {
-            for (endpoint in earlyCandidates.endpoints) {
-                if (earlyCandidates.wifiGeneration != wifiNetworkGeneration) break
-                val host = endpoint.address.hostAddress ?: continue
-                val source = "pairing_mdns_${endpoint.address.localAdbAddressKind()}"
-                if (tryEndpoint(host, endpoint.port, source, early = true)) return
-            }
-        }
-        progress.stage = "connection_discovery"
-        val canRestoreIfUnknown = wirelessEnabled == null && restoreWirelessDebugging && hasSecureSettingsPermission()
-        val grace = when {
-            turnedOn -> CONNECT_GRACE_AFTER_ENABLE_MS
-            wirelessEnabled == false -> CONNECT_GRACE_WHEN_REPORTED_OFF_MS
-            canRestoreIfUnknown -> CONNECT_GRACE_BEFORE_RESTORE_MS
-            else -> CONNECT_GRACE_MS
-        }
-        var endpoints = withTimeoutOrNull(grace) { advertised.receive() }.orEmpty()
-        if (endpoints.isEmpty() && !progress.endpointFound && canRestoreIfUnknown && restoreWirelessDebugging()) {
-            turnedOn = true
-            endpoints = withTimeoutOrNull(CONNECT_GRACE_AFTER_ENABLE_MS) { advertised.receive() }.orEmpty()
-        }
-        // An advertised listener can become ready after a cached-port attempt.
-        for (endpoint in endpoints) {
-            // Use the numeric address already validated by discovery.
-            val host = endpoint.address.hostAddress ?: continue
-            val source = "mdns_${endpoint.address.localAdbAddressKind()}"
-            if (tryEndpoint(host, endpoint.port, source, currentEndpoint = true)) return
-        }
-        val rejected = rejectionSource
-        when (connectEnding(rejected, wirelessEnabled, turnedOn, progress.endpointFound)) {
-            ConnectEnding.PAIRING_REQUIRED -> markPairingRequired(
-                generation, "stage=adb_authorization reason=current_endpoint_rejected source=$rejected"
-            )
-            ConnectEnding.WIRELESS_DEBUGGING_OFF -> failConnection(
-                generation, AirPairingFailure.WIRELESS_DEBUGGING_OFF, "stage=wireless_transport reason=debugging_off"
-            )
-            ConnectEnding.ENDPOINTS_UNREACHABLE -> failConnection(
-                generation, progress.endpointFailure(), "stage=${progress.stage} reason=endpoints_failed"
-            )
-            ConnectEnding.ENDPOINT_NOT_FOUND -> failConnection(
-                generation, progress.endpointFailure(), "stage=${progress.stage} reason=no_endpoint"
-            )
-        }
+        connection: AirAdbClient,
+        endpoint: ActiveAirEndpoint,
+        uid: Int,
+        connectPort: Int?
+    ): Boolean {
+        if (!isCurrentConnectAttempt(generation)) return false
+        activeConnection = connection
+        activeEndpoint = endpoint
+        markPairingTrusted(connectPort = connectPort)
+        _failure.value = null
+        log.pairingEvent("ADB shell connected source=${endpoint.source} uid=$uid")
+        runCatching { notificationController.showPairingSucceeded() }
+        _state.value = PairingState.CONNECTED
+        return true
     }
 
     fun isUsbDebuggingEnabled(): Boolean? = readDebuggingFlag(Settings.Global.ADB_ENABLED)
@@ -928,14 +709,6 @@ class AirModePairingManager(
         _persistenceEnabled.value = on
         log.event("loopback reuse ${if (on) "enabled" else "disabled"}")
     }
-
-    private fun loopbackPort(connection: AirAdbClient): Int? = runCatching {
-        val addresses = connection.shell("getprop service.adb.listen_addrs")
-        val listeners = connection.shell("ss -ltn")
-        if (addresses.exitCode == 0 && listeners.exitCode == 0) {
-            LoopbackAdbPort.verified(addresses.output, listeners.output)
-        } else null
-    }.getOrNull()
 
     /**
      * Turns persistence off and closes the local port, by asking adbd to return to USB mode. The port
