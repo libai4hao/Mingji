@@ -10,6 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - The watch for freezes that lapsed, and the decision whether a resume trigger may start the monitor, are kept in files of their own with their own tests; the watch now also holds its own pace and writes its own records. Behaviour is unchanged.
 - The compatibility page now says what is known, and what is not, about a window whose AppOps history the system has cleared: there is no way to clear it from the app, so that path is recorded rather than claimed as verified.
 - When a session opens and ends is now decided in one place, which also counts both: a report begun before the change is still dropped. Behaviour is unchanged.
+- The search for the system's pairing dialog now keeps its own discovery, its rescan and its generation apart from the pairing flow, with the search's own rules under test. Behaviour is unchanged.
 
 ## [0.15.1] - 2026-12-13
 

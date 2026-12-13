@@ -54,11 +54,7 @@ class AirModePairingManager(
         const val HEALTH_CHECK_MARKER = "jiumi_adb_ready"
         const val HEALTH_CHECK_COMMAND = "echo $HEALTH_CHECK_MARKER"
         const val LOCAL_ADB_HOST = "127.0.0.1"
-        const val TLS_PAIRING_SERVICE = "_adb-tls-pairing._tcp"
         const val TLS_CONNECT_SERVICE = "_adb-tls-connect._tcp"
-        const val PAIRING_DISCOVERY_REFRESH_MS = 8_000L
-        const val PAIRING_DISCOVERY_RESTART_GAP_MS = 250L
-        const val PAIRING_DISCOVERY_RESTARTS = 2
         const val PAIRING_SERVICE_TIMEOUT_MS = 20_000L
         const val PAIRING_TIMEOUT_MS = 20_000L
         const val PAIRING_KEY_SETTLE_MS = 1_000L
@@ -133,9 +129,26 @@ class AirModePairingManager(
 
     // Serialize discovery callbacks, attempt completion, and cancellation on the manager.
     private val nsdResolver = AirNsdResolver()
-    private var pairingDiscovery: AirMdnsDiscovery? = null
-    private var pairingDiscoveryRefreshJob: Job? = null
-    private var pairingDiscoveryGeneration = 0L
+    /** The search for the system's pairing dialog: its instance, its rescan and its generation. */
+    private val search = PairingSearch(
+        context = context,
+        appScope = appScope,
+        nsdResolver = nsdResolver,
+        log = log,
+        lock = this,
+        state = { _state.value },
+        queuedCode = { queuedPairCode != null },
+        pendingEndpoints = { pendingPairingEndpoints.size },
+        onEndpoints = { endpoints ->
+            val queued = queuedPairCode
+            if (queued != null) {
+                doExecutePairing(endpoints, queued, rediscoverOnEndpointFailure = false)
+            } else {
+                pendingPairingEndpoints = endpoints
+                moveToAwaitingCode()
+            }
+        }
+    )
     private var pairingAttemptGeneration = 0L
     private var earlyConnectDiscovery: AirMdnsDiscovery? = null
     private var earlyConnectDiscoveryTimeout: Job? = null
@@ -201,7 +214,7 @@ class AirModePairingManager(
                 if (!showPairingCodeNotification(alert = false)) return false
                 pairingInput = input
             }
-            resumeIdleSearch()
+            search.resumeWhenQuiet()
             startEarlyConnectDiscovery()
             return true
         }
@@ -229,84 +242,9 @@ class AirModePairingManager(
             // Alert only after discovering the service opened by the system pairing-code dialog.
             return false
         }
-        startPairingDiscovery()
+        search.start()
         startEarlyConnectDiscovery()
         return true
-    }
-
-    /** A search that went quiet (see [startPairingDiscovery]) listens again; a running one carries on. */
-    private fun resumeIdleSearch() {
-        if (_state.value == PairingState.DISCOVERING && queuedPairCode == null &&
-            pairingDiscoveryRefreshJob?.isActive != true) startPairingDiscovery()
-    }
-
-    /** No endpoint yet: looking for the dialog, or holding a submitted code until the dialog appears. */
-    private fun isSearchingForPairingEndpoint(): Boolean =
-        pendingPairingEndpoints.isEmpty() && (_state.value == PairingState.DISCOVERING ||
-            (_state.value == PairingState.PAIRING && queuedPairCode != null))
-
-    private fun startPairingDiscovery() {
-        pairingDiscoveryRefreshJob?.cancel()
-        installPairingDiscovery()
-        pairingDiscoveryRefreshJob = appScope.launch {
-            repeat(PAIRING_DISCOVERY_RESTARTS) {
-                delay(PAIRING_DISCOVERY_REFRESH_MS)
-                synchronized(this@AirModePairingManager) {
-                    if (!isActive || !isSearchingForPairingEndpoint()) return@launch
-                    pairingDiscoveryGeneration++
-                    pairingDiscovery?.stop()
-                    pairingDiscovery = null
-                }
-                delay(PAIRING_DISCOVERY_RESTART_GAP_MS)
-                synchronized(this@AirModePairingManager) {
-                    if (!isActive || !isSearchingForPairingEndpoint()) return@launch
-                    installPairingDiscovery()
-                }
-            }
-            delay(PAIRING_DISCOVERY_REFRESH_MS)
-            synchronized(this@AirModePairingManager) {
-                // Stop listening and release the multicast lock. The state stays DISCOVERING, since the dialog
-                // was not found; opening Wireless debugging again or submitting a code listens again.
-                if (isActive && _state.value == PairingState.DISCOVERING && queuedPairCode == null) {
-                    stopPairingDiscovery()
-                    log.event("pairing discovery paused without an endpoint")
-                }
-            }
-        }
-    }
-
-    private fun installPairingDiscovery() {
-        val generation = ++pairingDiscoveryGeneration
-        pairingDiscovery?.stop()
-        pairingDiscovery = AirMdnsDiscovery(
-            context = context,
-            appScope = appScope,
-            serviceType = TLS_PAIRING_SERVICE,
-            onResolved = { endpoints ->
-                synchronized(this) {
-                    if (generation != pairingDiscoveryGeneration || !isSearchingForPairingEndpoint()) {
-                        return@AirMdnsDiscovery
-                    }
-                    val queued = queuedPairCode
-                    if (queued != null) {
-                        doExecutePairing(endpoints, queued, rediscoverOnEndpointFailure = false)
-                    } else {
-                        pendingPairingEndpoints = endpoints
-                        moveToAwaitingCode()
-                    }
-                }
-            },
-            onDiagnostic = { detail -> log.pairingEvent("stage=pairing_discovery $detail") },
-            resolver = nsdResolver
-        ).also { it.start() }
-    }
-
-    private fun stopPairingDiscovery() {
-        pairingDiscoveryGeneration++
-        pairingDiscoveryRefreshJob?.cancel()
-        pairingDiscoveryRefreshJob = null
-        pairingDiscovery?.stop()
-        pairingDiscovery = null
     }
 
     /** Observes the connection advertisement during pairing. Only the later connection phase opens TCP. */
@@ -368,7 +306,7 @@ class AirModePairingManager(
         if (pairingInput == PairingInput.NOTIFICATION && !showPairingCodeNotification(alert = false)) return
         pendingPairingEndpoints = emptyList()
         _state.value = PairingState.DISCOVERING
-        startPairingDiscovery()
+        search.start()
         startEarlyConnectDiscovery()
     }
 
@@ -401,7 +339,7 @@ class AirModePairingManager(
         discoveryTimeoutJob = null
         queuedPairCode = null
         pendingPairingEndpoints = emptyList()
-        stopPairingDiscovery()
+        search.stop()
     }
 
     /**
@@ -574,7 +512,7 @@ class AirModePairingManager(
         }
         // The code is in: show it as pairing while the dialog's endpoint is still being looked for.
         _state.value = PairingState.PAIRING
-        if (pairingDiscoveryRefreshJob?.isActive != true) startPairingDiscovery()
+        if (!search.isRunning) search.start()
         discoveryTimeoutJob?.cancel()
         discoveryTimeoutJob = appScope.launch {
             delay(PAIRING_SERVICE_TIMEOUT_MS)
@@ -593,7 +531,7 @@ class AirModePairingManager(
         // A new dialog was found: an earlier attempt's failure no longer applies.
         _failure.value = null
         if (pairingInput == PairingInput.NOTIFICATION && !showPairingCodeNotification(alert = true)) return
-        stopPairingDiscovery()
+        search.stop()
         _state.value = PairingState.AWAITING_CODE
     }
 
