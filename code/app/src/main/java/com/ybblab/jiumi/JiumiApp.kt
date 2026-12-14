@@ -71,7 +71,7 @@ class JiumiApp : Application(), AdbPairingHost {
             val started = android.os.SystemClock.elapsedRealtime()
             controller
             controllerBuiltMs = android.os.SystemClock.elapsedRealtime() - started
-            android.util.Log.i("JiumiApp", "controller built in $controllerBuiltMs ms")
+            android.util.Log.i(TAG, "controller built in $controllerBuiltMs ms")
         }
         ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -99,5 +99,9 @@ class JiumiApp : Application(), AdbPairingHost {
                 pairingManager.onWifiNetworkChanged("lost", wifiNetworks.isNotEmpty())
             }
         })
+    }
+
+    private companion object {
+        const val TAG = "JiumiApp"
     }
 }

@@ -1076,9 +1076,11 @@ class MonitorController(
         val shown = local.value
         appendLine("range=${shown.range} shown=${shown.shownRange} " +
             "window=${(shown.window.second - shown.window.first) / 60_000} min " +
-            "rebuild=${rebuildCostMs}ms live=${liveCostMs}ms rebuilds=$rebuilds " +
+            "rebuild=${if (rebuilds == 0) "none" else "${rebuildCostMs}ms"} live=${liveCostMs}ms rebuilds=$rebuilds " +
             "sinceRebuild=${if (rebuiltAt == 0L) "none" else "${(System.currentTimeMillis() - rebuiltAt) / 1000}s"}")
-        appendLine("controller built in ${(context.applicationContext as? JiumiApp)?.controllerBuiltMs ?: 0} ms")
+        // A build that has not finished says so, rather than reading as a fast one.
+        val built = (context.applicationContext as? JiumiApp)?.controllerBuiltMs ?: 0L
+        appendLine(if (built > 0L) "controller built in $built ms" else "controller not built yet")
         appendLine()
         appendLine("--- app")
         listOf("$MONITOR_LOG.1", MONITOR_LOG).map { java.io.File(context.filesDir, "logs/$it") }.filter { it.isFile }
@@ -1790,8 +1792,15 @@ class MonitorController(
         // The open session, for the running monitor's card: the same curve as the session range shows.
         val open = store.sessions().firstOrNull()?.takeIf { it.end == null }
         val live = when {
-            open == null -> null
-            MonitorRefreshRules.liveIsShown(true, range, selected) -> current
+            // Nothing was built apart this time: the figure says so, instead of keeping the last one.
+            open == null -> {
+                liveCostMs = 0L
+                null
+            }
+            MonitorRefreshRules.liveIsShown(true, range, selected) -> {
+                liveCostMs = 0L
+                current
+            }
             // A second, full report of the open session, kept only for the card's two figures and its
             // curve: timed apart from the range's own report, since it is the one that can be dropped.
             else -> {

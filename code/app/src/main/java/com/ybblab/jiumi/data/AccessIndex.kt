@@ -20,35 +20,42 @@ internal class AccessIndex(
     /** Starts by time, and the furthest end among the accesses up to each one. */
     private class Slots(val starts: LongArray, val ends: LongArray)
 
-    private val slots = HashMap<Pair<AppKey, String>, Slots>()
+    /** By app, then by kind: asked once per call, so the lookup makes nothing to look up with. */
+    private val slots = HashMap<AppKey, HashMap<String, Slots>>()
 
     init {
-        val byKind = HashMap<Pair<AppKey, String>, ArrayList<JiumiStore.Access>>()
+        val byKind = HashMap<AppKey, HashMap<String, ArrayList<JiumiStore.Access>>>()
         for ((access, category) in accesses) {
             val pkg = access.pkg ?: continue
             if (access.denied) continue
-            byKind.getOrPut(AppKey(access.uid, pkg) to category) { ArrayList() } += access
+            byKind.getOrPut(AppKey(access.uid, pkg)) { HashMap() }
+                .getOrPut(category) { ArrayList() } += access
         }
-        for ((key, list) in byKind) {
-            // Rows arrive by time already; the sort is for the few a held-back record displaces.
-            list.sortBy { it.t }
-            val starts = LongArray(list.size)
-            val ends = LongArray(list.size)
-            var furthest = Long.MIN_VALUE
-            list.forEachIndexed { i, access ->
-                val end = maxOf(access.end, access.t)
-                if (end > furthest) furthest = end
-                starts[i] = access.t
-                ends[i] = furthest
+        for ((key, kinds) in byKind) {
+            val perKind = HashMap<String, Slots>(kinds.size)
+            for ((category, list) in kinds) {
+                // Rows arrive by time already; the sort is for the few a held-back record displaces.
+                list.sortBy { it.t }
+                val starts = LongArray(list.size)
+                val ends = LongArray(list.size)
+                var furthest = Long.MIN_VALUE
+                list.forEachIndexed { i, access ->
+                    val end = maxOf(access.end, access.t)
+                    if (end > furthest) furthest = end
+                    starts[i] = access.t
+                    ends[i] = furthest
+                }
+                perKind[category] = Slots(starts, ends)
             }
-            slots[key] = Slots(starts, ends)
+            slots[key] = perKind
         }
     }
 
     /** Some access of [kinds] of [key] falls together with a call from [callStart] to [callEnd]. */
     fun any(key: AppKey, kinds: Set<String>, callStart: Long, callEnd: Long): Boolean {
+        val perKind = slots[key] ?: return false
         for (kind in kinds) {
-            val slots = slots[key to kind] ?: continue
+            val slots = perKind[kind] ?: continue
             var low = 0
             var high = slots.starts.size - 1
             var at = -1

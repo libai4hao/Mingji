@@ -3,7 +3,7 @@
 
 package com.ybblab.jiumi.data
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -17,9 +17,9 @@ class AccessIndexTest {
     private val key = AppKey(10_350, "com.example.app")
     private val other = AppKey(10_351, "com.example.other")
 
-    private fun access(t: Long, end: Long = t, categoryUid: Int = 10_350, pkg: String? = "com.example.app",
-                       result: Int = 0) =
-        JiumiStore.Access(t, end, "op", categoryUid, pkg, null, 1, "fg", true, result, false, "live")
+    private fun access(
+        t: Long, end: Long = t, uid: Int = 10_350, pkg: String? = "com.example.app", result: Int = 0
+    ) = JiumiStore.Access(t, end, "op", uid, pkg, null, 1, "fg", true, result, false, "live")
 
     private fun naive(
         accesses: List<Pair<JiumiStore.Access, String>>, key: AppKey, kinds: Set<String>,
@@ -37,16 +37,20 @@ class AccessIndexTest {
         assertTrue(index.any(key, setOf("location"), 1_000_000, 1_000_000))
         assertTrue(index.any(key, setOf("location"), 1_000_000 + slack, 1_000_000 + slack))
         assertTrue(index.any(key, setOf("location"), 1_000_000 - slack, 1_000_000))
-        assertEquals(false, index.any(key, setOf("location"), 1_000_000 + slack + 1, 1_000_000 + slack + 1))
-        assertEquals(false, index.any(key, setOf("location"), 1_000_000 - slack - 1, 1_000_000 - slack - 1))
+        assertFalse(index.any(key, setOf("location"), 1_000_000 + slack + 1, 1_000_000 + slack + 1))
+        assertFalse(index.any(key, setOf("location"), 1_000_000 - slack - 1, 1_000_000 - slack - 1))
     }
 
     @Test
     fun anAccessOfAnotherKindOrAppDoesNotCount() {
-        val rows = listOf(access(1_000_000) to "location", access(1_000_000, categoryUid = 10_351,
-            pkg = "com.example.other") to "contacts", access(1_000_000, result = 1) to "contacts")
+        val rows = listOf(
+            access(1_000_000) to "location",
+            access(1_000_000, uid = 10_351, pkg = "com.example.other") to "contacts",
+            access(1_000_000, result = 1) to "contacts"
+        )
         val index = AccessIndex(rows, slack)
-        assertEquals(false, index.any(key, setOf("contacts"), 1_000_000, 1_000_000))
+        assertFalse(index.any(key, setOf("contacts"), 1_000_000, 1_000_000))
+        assertFalse(index.any(key, setOf("messages"), 1_000_000, 1_000_000))
         assertTrue(index.any(other, setOf("contacts"), 1_000_000, 1_000_000))
     }
 
@@ -54,7 +58,7 @@ class AccessIndexTest {
     fun aRefusedOrUnnamedAccessNeverStandsForACall() {
         val rows = listOf(access(1_000_000, result = 1) to "contacts", access(1_000_000, pkg = null) to "contacts")
         val index = AccessIndex(rows, slack)
-        assertEquals(false, index.any(key, setOf("contacts"), 1_000_000, 1_000_000))
+        assertFalse(index.any(key, setOf("contacts"), 1_000_000, 1_000_000))
     }
 
     @Test
@@ -72,9 +76,11 @@ class AccessIndexTest {
             val rows = List(60) { i ->
                 val t = 1_000_000 + random.nextLong(0, 600_000)
                 val end = t + random.nextLong(0, if (round % 3 == 0) 120_000 else 5_000)
-                access(t, end, categoryUid = if (i % 7 == 0) 10_351 else 10_350,
+                access(
+                    t, end, uid = if (i % 7 == 0) 10_351 else 10_350,
                     pkg = if (i % 11 == 0) "com.example.other" else "com.example.app",
-                    result = if (i % 13 == 0) 1 else 0) to listOf("location", "contacts", "camera")[i % 3]
+                    result = if (i % 13 == 0) 1 else 0
+                ) to listOf("location", "contacts", "camera")[i % 3]
             }.shuffled(random)
             val index = AccessIndex(rows, slack)
             repeat(40) {
@@ -83,10 +89,11 @@ class AccessIndexTest {
                 val kinds = setOf("location", "contacts", "camera").filter { random.nextBoolean() }.toSet()
                 if (kinds.isEmpty()) return@repeat
                 for (k in listOf(key, other)) {
-                    assertEquals(
-                        "round $round at $start-$end for ${k.pkg}",
-                        naive(rows, k, kinds, start, end), index.any(k, kinds, start, end)
-                    )
+                    val expected = naive(rows, k, kinds, start, end)
+                    val answer = index.any(k, kinds, start, end)
+                    if (expected != answer) {
+                        throw AssertionError("round $round at $start-$end for ${k.pkg}: scan says $expected, index $answer")
+                    }
                 }
             }
         }
