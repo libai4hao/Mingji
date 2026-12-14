@@ -254,6 +254,12 @@ class ReportBuilder(
 
     internal fun clearGroupCache() = synchronized(groupedByWindow) { groupedByWindow.clear() }
 
+    /** What counts as the system's record of a kind of data: the same answer every time it is asked. */
+    private val recordedAsCache = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
+    private fun recordedAs(category: String): Set<String> =
+        recordedAsCache.getOrPut(category) { rules.recordedAs(category) }
+
     /** One sensitive access or call, for summaries. */
     private class Event(
         val category: String, val key: AppKey, val count: Int, val t: Long, val end: Long, val unattended: Boolean,
@@ -510,8 +516,9 @@ class ReportBuilder(
             .mapNotNull { row -> rules.categoryOf(row.op)?.let { row to it } }
             .filterNot { (a, c) -> a.proxied || a.attr in serving || c in locating && locationProviderOf(a.pkg) }
         // The privacy record shows only what went through.
-        val byApp = recordedAccesses.filter { (a, _) -> !a.denied && a.pkg != null }
-            .groupBy { (a, _) -> AppKey(a.uid, a.pkg) }
+        // Asked per call below; the index answers it by time instead of walking every access of the app.
+        // It keeps only what went through: a refused access, or one without a package name, never counts.
+        val near = AccessIndex(recordedAccesses, MATCH_MS)
         // A call the monitor could not tie to any caller tells nothing about anyone: left out.
         val traced = callRows.filter { it.uid != excludedUid && it.uid >= 0 }
             .map { if (persistentOf(ownerOf(it.uid, it.process))) it.copy(state = PERSISTENT) else it }.mapNotNull { call ->
@@ -522,10 +529,8 @@ class ReportBuilder(
             // not show around then may have returned nothing (a clipboard read from the background, a
             // media query for the app's own files, a last location not yet known): what it got cannot
             // be told, so it is left out.
-            val recordedAs = rules.recordedAs(category)
-            if (recordedAs.isNotEmpty() && byApp[key].orEmpty().none { (a, c) ->
-                    c in recordedAs && a.t - MATCH_MS <= call.end && call.t <= maxOf(a.end, a.t) + MATCH_MS
-                }) return@mapNotNull null
+            val recordedAs = recordedAs(category)
+            if (recordedAs.isNotEmpty() && !near.any(key, recordedAs, call.t, call.end)) return@mapNotNull null
             call to category
         }
         // A note the system also makes when it only checks an app's rights (usage access, asked while
@@ -538,7 +543,7 @@ class ReportBuilder(
             }
         }
         val overlap = Overlap.absorb(accesses.filterNot { it.first.denied }, traced,
-            ownerOf = { callKey(it).pkg }, recordedAs = rules::recordedAs)
+            ownerOf = { callKey(it).pkg }, recordedAs = ::recordedAs)
         return Classified(overlap.calls, accesses, overlap.absorbed)
     }
 

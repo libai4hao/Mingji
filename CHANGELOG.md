@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The report for a long range is built faster: whether the system's own note for a piece of data stood beside a traced call is now found by time instead of by reading every note of that app for each call. Over thirty days the build went from about two seconds to about one and a half. What the report counts is unchanged.
+
 - The exported diagnostics now carry two timings: how long the app's own controller took to build, and how long the report on screen took, with the open session's own report timed apart. A screen that feels slow can then be read as the cost of the report instead of guessed at.
 
 - Replacing the app's APK, or the supervisor bringing a crashed monitor back, no longer reads as an interruption in the session: a start is held to the same silence a late heartbeat gets, so one within seven and a half minutes of the previous note continues the stretch instead of breaking it. A start after a longer silence still counts.
