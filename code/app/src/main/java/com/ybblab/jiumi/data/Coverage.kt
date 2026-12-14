@@ -8,11 +8,13 @@ import com.ybblab.jiumi.probe.ProbeProtocol
 /**
  * How much of a monitoring session the monitor actually covered. The monitor notes "start" when it
  * launches, "alive" every few minutes and "stop" when it is stopped; two consecutive notes no more
- * than [MAX_GAP_MS] apart mean it ran in between. A longer silence, or a fresh start within the
- * session, is an interruption (a reboot, Wireless debugging turned off, a crash), unless the
- * heartbeat that ends the silence says the device slept through it: the monitor was alive, only its
- * notes were late. A note that the tracer broke ([ProbeProtocol.TRACE_GAP]) is neither: the monitor
- * kept running, only its calls are missing for that session, so it is counted on its own.
+ * than [MAX_GAP_MS] apart mean it ran in between. A longer silence is an interruption (a reboot,
+ * Wireless debugging turned off), unless the heartbeat that ends the silence says the device slept
+ * through it: the monitor was alive, only its notes were late. A start inside the session is held to
+ * the same silence, so the monitor ending by itself when its APK is replaced — and coming back at
+ * once — is a handover, not a break. A note that the tracer broke ([ProbeProtocol.TRACE_GAP]) is
+ * neither: the monitor kept running, only its calls are missing for that session, so it is counted
+ * on its own.
  */
 object Coverage {
     /** Heartbeats come every five minutes; one and a half periods of silence is a gap. */
@@ -58,7 +60,10 @@ object Coverage {
             val previous = last
             when {
                 previous == null -> if (e.t - start <= MAX_GAP_MS) run(start, e.t)
-                e.state == "start" -> interruptions++
+                // A start is a restart unless the silence before it is longer than any note gets: the
+                // monitor ends by itself when its APK is replaced and comes back at once, so the stop it
+                // wrote just before is part of that handover rather than an interruption.
+                e.state == "start" -> if (e.t - previous <= MAX_GAP_MS) run(previous, e.t) else interruptions++
                 stopped -> interruptions++
                 e.t - previous <= MAX_GAP_MS -> run(previous, e.t)
                 e.state == "alive" && e.reason == ProbeProtocol.ALIVE_AFTER_SLEEP -> run(previous, e.t)

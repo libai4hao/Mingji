@@ -64,15 +64,60 @@ class CoverageTest {
         assertEquals(1, r.interruptions)
     }
 
-    @Test fun aRestartWithinTheSessionIsAnInterruption() {
-        // The monitor is started again mid-session: what lies between the two is not watched.
+    @Test fun aRestartAfterASilenceLongerThanAHeartbeatIsAnInterruption() {
+        // The monitor is started again mid-session after more than the tolerance any note gets: what
+        // lies between the two is not watched.
         val r = compute(
-            0, 900_000, now = Long.MAX_VALUE,
-            note(0, "start"), note(300_000, "alive"), note(600_000, "start"), note(900_000, "alive")
+            0, 1_100_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(800_000, "start"), note(1_100_000, "alive")
         )
         assertEquals(600_000L, r.coveredMs)
         assertEquals(1, r.interruptions)
-        assertEquals(listOf(0L..300_000L, 600_000L..900_000L), r.spans)
+        assertEquals(listOf(0L..300_000L, 800_000L..1_100_000L), r.spans)
+    }
+
+    @Test fun aRestartInsideTheSilenceAHeartbeatGetsIsNotAnInterruption() {
+        // Replacing the APK under the app restarts the monitor a few seconds after the last heartbeat:
+        // the stretch is no more than a late heartbeat would be, so it neither breaks the session nor
+        // leaves a hole in the covered time.
+        val r = compute(
+            0, 700_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(302_000, "start"), note(700_000, "alive")
+        )
+        assertEquals(0, r.interruptions)
+        assertEquals(700_000L, r.coveredMs)
+        assertEquals(listOf(0L..700_000L), r.spans)
+        // The measured case: a reinstall four minutes after the last heartbeat.
+        val reinstall = compute(
+            0, 600_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(0, "alive"), note(240_000, "start"), note(600_000, "alive")
+        )
+        assertEquals(0, reinstall.interruptions)
+        // The tolerance has an edge, and past it the start is a break again.
+        val late = compute(
+            0, 1_000_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(760_000, "start"), note(1_000_000, "alive")
+        )
+        assertEquals(1, late.interruptions)
+    }
+
+    @Test fun theHandoverWhenTheApkIsReplacedIsNotAnInterruption() {
+        // What the phone does: on install -r the monitor writes stop / apk_changed and exits, and the
+        // app starts a new one a second later, inside the same session.
+        val r = compute(
+            0, 600_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(300_500, "stop", "apk_changed"),
+            note(301_000, "start"), note(600_000, "alive")
+        )
+        assertEquals(0, r.interruptions)
+        assertEquals(600_000L, r.coveredMs)
+        assertEquals(listOf(0L..600_000L), r.spans)
+        // A start that only comes after a long silence is still a break, whatever came before it.
+        val late = compute(
+            0, 900_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "stop", "apk_changed"), note(800_000, "start"), note(900_000, "alive")
+        )
+        assertEquals(1, late.interruptions)
     }
 
     @Test fun lostNotesAreCountedApartFromTheSpan() {
