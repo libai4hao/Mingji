@@ -61,7 +61,7 @@
     <string name="settings_usage_access">Usage access</string>
     <string name="usage_access_on">Granted</string>
     <string name="usage_access_off">Not granted</string>
-    <string name="settings_usage_access_desc">Pairing and connecting ask the system who holds the port at the other end, and refuse a port another app holds. That answer needs this access; without it the port is used as before.</string>
+    <string name="settings_usage_access_desc">Pairing and connecting ask the system who holds the port at the other end, and refuse a port another app holds. That answer needs this access, and the system does not give one for every port: for a port on this phone it may answer nothing, and the port is then used as before. Each attempt records the answer it got in the pairing diagnostics.</string>
     <string name="settings_records">Logs</string>
     <string name="settings_records_summary">Monitoring history, export and buffer limit</string>
     <string name="settings_management_summary">Sorting, network access, disabling and uninstalling apps</string>

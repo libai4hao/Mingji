@@ -70,7 +70,14 @@ class NetworkAdb(
             fun tryPort(candidate: Int): Result? {
                 if (!tried.add(candidate)) return null
                 val client = AirAdbClient("127.0.0.1", candidate, key, allowAuthorization, legacyOnly = true,
-                    heldByApp = { PortOwner.heldByApp(context, it) })
+                    heldByApp = { socket ->
+                        val owner = PortOwner.ownerUid(context, socket)
+                        // The check has to fail open, so its answer is recorded: an answer of "no answer"
+                        // otherwise reads the same as "the system" in the log and to whoever reports a problem.
+                        log.event("network ADB port $candidate owner " +
+                            (owner?.let { "uid=$it" } ?: "not answered by the system"))
+                        PortOwner.isAnotherApp(owner)
+                    })
                 client.use {
                     try {
                         it.connect()

@@ -61,7 +61,7 @@
     <string name="settings_usage_access">使用情况访问</string>
     <string name="usage_access_on">已允许</string>
     <string name="usage_access_off">未允许</string>
-    <string name="settings_usage_access_desc">配对与连接时会向系统询问端口对端由谁占用，并拒绝被其他应用占用的端口。这项判断需要本权限；未允许时仍按原有方式连接。</string>
+    <string name="settings_usage_access_desc">配对与连接时会向系统询问端口对端由谁占用，并拒绝被其他应用占用的端口。这项判断需要本权限；系统并非每个端口都答得上来，本机回环端口往往得不到答案，此时按原有方式连接。每次尝试得到的答案记在配对诊断里。</string>
     <string name="settings_records">日志</string>
     <string name="settings_records_summary">监测记录、导出与缓冲上限</string>
     <string name="settings_management_summary">应用排序、联网、停用与卸载</string>

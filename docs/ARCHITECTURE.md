@@ -85,7 +85,7 @@ JiumiStore（jiumi.db）
 - 探针只观察：不注入其他应用、不拦截或改写调用、不代理普通流量。
 - 探针 Binder 的交付要求调用方持有 `android.permission.DUMP`（即 shell），并通过 `EXTRA_UID` 与协议版本校验；`ProbeService` 的敏感接口另有调用 UID 校验（`enforceOwner`），只接受启动它的 App。
 - App 侧只信任“探针读到并报告的系统事实”，不根据返回值推断结果：应用管理操作在命令成功后仍会回读系统状态，回读失败按 `UNVERIFIED` 上报。
-- 配对与连接先向系统确认端口对端的属主（`PortOwner`，`ConnectivityManager.getConnectionOwnerUid`）：属主是 UID ≥ 10000 的应用时拒绝，不把配对码或调试通道交给它。这一步依赖“使用情况访问”（`GET_USAGE_STATS` app op），新装机默认未授予；系统答不出来时按原有逻辑继续，设置 › 连接 ›「端口校验」显示这项访问的状态并跳到系统页开启。
+- 配对与连接先向系统确认端口对端的属主（`PortOwner`，`ConnectivityManager.getConnectionOwnerUid`）：属主是 UID ≥ 10000 的应用时拒绝，不把配对码或调试通道交给它。这一步依赖“使用情况访问”（`GET_USAGE_STATS` app op），新装机默认未授予；系统答不出来时按原有逻辑继续，并把答案写进配对日志。**实测边界（Android 17 / OnePlus PKG110，权限已授予）**：本机回环连接一律得不到答案（以已知 UID 的监听为对照、两个参数方向各试一次，均返回无答案），只有经网卡路由的连接才会作答；因此在这类系统上本地端口不会被拒，这一层只是尽力而为，设置 › 连接 ›「端口校验」显示访问状态，文案不再承诺必然拒绝。
 - 记录只在本机：数据库随应用卸载删除，`allowBackup=false`；更新包另做大小、SHA-256、包名与签名校验。
 
 ## 6. 关键不变量
