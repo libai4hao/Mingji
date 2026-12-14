@@ -23,7 +23,7 @@
 | `dns` | 某应用对某域名的查询 | 无（按 `t`、`uid` 索引） |
 | `op_history` | 系统给出的分时段访问计数 | `(span_from, uid, pkg, op)` |
 | `session` | 一次监测：开始到停止 | 主键 `id` |
-| `monitor_event` | 探针的 start / alive / stop / lost / epoch | `(t, state)` |
+| `monitor_event` | 探针的 start / alive / stop / lost / epoch / trace | `(t, state)` |
 | `user_action` | 用户在本应用里对某应用做过的管理操作 | 无（按 `pkg`、`t` 索引） |
 | `package_event` | 从本应用冻结后又被系统恢复等事件 | 无（按 `pkg`、`t` 索引） |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
@@ -67,7 +67,8 @@
 ### session 与 monitor_event
 
 - `session` 从用户点“开始监测”到停止；期间探针重启、连接中断都不新开 session。
-- `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`、`epoch`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断。
+- `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`、`epoch`、`trace`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断。
+- `trace` 的 `reason` 记下失败的那一步（`trace start`、`trace read`、`trace kill`、`trace drain`、`trace write`）：那一段的调用没进记录，但探针仍在跑，所以不计中断、不扣监测时长，只单独计数。
 - `alive` 的 `reason` 为 `slept` 时，表示上一条通知以来的间隔里设备在休眠、探针仍存活，这段间隔计入监测时长，不算中断。
 - `lost` 的 `reason` 记录丢失的条数，来自事件缓冲的序号缺口；只有上一次读到的位置属于同一个缓冲（epoch 相同）时才计。
 - `epoch` 的 `reason` 为 `changed` 时，表示事件缓冲换了一个（缓冲文件被替换，或应用数据被清空）：此前的记录无法与它对照，所以记下这件事，不计丢失。

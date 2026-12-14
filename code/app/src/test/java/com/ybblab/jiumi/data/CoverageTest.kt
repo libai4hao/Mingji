@@ -143,6 +143,14 @@ class CoverageTest {
         assertEquals(listOf(0L..900_000L), r.spans)
         val quiet = compute(0, 300_000, now = Long.MAX_VALUE, note(0, "start"), note(300_000, "stop"))
         assertEquals(0, quiet.traceGaps)
+        // A break noted before the session opened belongs to the session that came before it.
+        val beforeStart = compute(
+            600_000, 900_000, now = Long.MAX_VALUE,
+            note(300_000, "start"), note(400_000, ProbeProtocol.TRACE_GAP, "trace read"),
+            note(600_000, "alive"), note(900_000, "stop")
+        )
+        assertEquals(0, beforeStart.traceGaps)
+        assertEquals(300_000L, beforeStart.coveredMs)
     }
 
     @Test fun aSessionWithNoNotesCoversNothing() {

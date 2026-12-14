@@ -46,14 +46,14 @@ object Coverage {
             if (e.t > until) continue
             // A note that the spool's epoch changed says nothing about the monitor running or not.
             if (e.state == EPOCH_CHANGED) continue
-            // A tracer break says the calls of one session are missing, not that the monitor was gone:
-            // it is counted apart and changes neither the covered time nor the interruptions.
-            if (e.state == ProbeProtocol.TRACE_GAP) { traceGaps++; continue }
             // The monitor usually starts just before the session opens: it was running at the start.
             if (e.t < start) {
                 if (start - e.t <= MAX_GAP_MS && e.state != "lost") { last = start; stopped = e.state == "stop" }
                 continue
             }
+            // A tracer break says the calls of one session are missing, not that the monitor was gone:
+            // it is counted apart and changes neither the covered time nor the interruptions.
+            if (e.state == ProbeProtocol.TRACE_GAP) { traceGaps++; continue }
             if (e.state == "lost") { lost += e.reason?.toLongOrNull() ?: 0L; continue }
             val previous = last
             when {
