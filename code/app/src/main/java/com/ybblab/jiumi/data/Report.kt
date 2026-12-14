@@ -260,11 +260,15 @@ class ReportBuilder(
     private fun recordedAs(category: String): Set<String> =
         recordedAsCache.getOrPut(category) { rules.recordedAs(category) }
 
-    /** One sensitive access or call, for summaries. */
-    private class Event(
-        val category: String, val key: AppKey, val count: Int, val t: Long, val end: Long, val unattended: Boolean,
-        val denied: Boolean = false
-    )
+    /** Running totals for one kind of data, so a long window is never held record by record. */
+    private class CategoryAcc {
+        var count = 0
+        var background = 0
+        var last = 0L
+
+        // Insertion-ordered, so per-app totals keep the order in which their first record appeared.
+        val byKey = LinkedHashMap<AppKey, Int>()
+    }
 
     /** Calls left to count on their own, accesses, and the calls each access absorbed as the same action. */
     private class Classified(
@@ -279,21 +283,7 @@ class ReportBuilder(
         val previous = if (reuseGroups) synchronized(groupedByWindow) { groupedByWindow[from] }.orEmpty() else emptyMap()
         val next = if (reuseGroups) HashMap<AppKey, GroupedRecords>() else null
         val data = classify(store.accesses(from, to), store.calls(from, to))
-        val keyedAccesses = data.accesses.map { AppKey(it.first.uid, it.first.pkg) to it }
-        val keyedCalls = data.calls.map { callKey(it.first) to it }
-
-        val events = data.accesses.map { (a, c) ->
-            // A refused attempt gave the app nothing, wherever it was.
-            Event(c, AppKey(a.uid, a.pkg), a.count, a.t, maxOf(a.t, a.end), !a.denied && isUnattended(a.state, a.screen), a.denied)
-        } + keyedCalls.map { (key, c) ->
-            Event(c.second, key, c.first.count, c.first.t, maxOf(c.first.t, c.first.end),
-                isUnattended(c.first.state, c.first.screen))
-        }
-        val eventsByKey = events.groupBy { it.key }
-        val categories = events.filter { !it.denied }.groupBy { it.category }.map { (id, list) ->
-            val byApp = list.groupBy({ it.key }, { it.count }).map { (k, v) -> k to v.sum() }.sortedByDescending { it.second }
-            CategorySummary(id, list.sumOf { it.count }, byApp, list.filter { it.unattended }.sumOf { it.count }, list.maxOf { it.end })
-        }.associateBy { it.id }
+        val categories = categorySummaries(data.accesses, data.calls, ::callKey)
         val groups = rules.groups.mapNotNull { g ->
             g.categories.mapNotNull { categories[it] }.sortedByDescending { it.count }.takeIf { it.isNotEmpty() }
                 ?.let { GroupSummary(g.id, it, g.icon) }
@@ -308,10 +298,9 @@ class ReportBuilder(
 
         val opCounts = store.opCounts(from, to).filter { it.uid != excludedUid }.groupBy { AppKey(it.uid, it.pkg) }
         val systemByKey = opCounts.mapValues { systemCounts(it.value, from, to) }.filterValues { it.isNotEmpty() }
-        val keys = (keyedAccesses.map { it.first } + keyedCalls.map { it.first } + connections.keys +
-            trafficByKey.keys + systemByKey.keys).toSet()
-        val accessesByKey = keyedAccesses.groupBy({ it.first }, { it.second })
-        val callsByKey = keyedCalls.groupBy({ it.first }, { it.second })
+        val accessesByKey = data.accesses.groupBy { AppKey(it.first.uid, it.first.pkg) }
+        val callsByKey = data.calls.groupBy { callKey(it.first) }
+        val keys = (accessesByKey.keys + callsByKey.keys + connections.keys + trafficByKey.keys + systemByKey.keys).toSet()
         val timeline = ArrayList<LogEntry>()
         val apps = keys.map { key ->
             val contacts = connections[key].orEmpty()
@@ -348,8 +337,8 @@ class ReportBuilder(
                 groups = (categoryWeights.entries.sortedByDescending { it.value }.map { it.key } +
                     systemByKey[key].orEmpty().filter { !it.vendor }.map { it.category }).mapNotNull { rules.groupOf(it)?.id }.distinct(),
                 systemCounts = systemByKey[key].orEmpty(),
-                frequent = attentionRules?.let { r -> peak(eventsByKey[key].orEmpty().filter { !it.denied }, r) },
-                frequentDenied = attentionRules?.let { r -> peak(eventsByKey[key].orEmpty().filter { it.denied }, r) }
+                frequent = attentionRules?.let { r -> peak(accesses, calls, denied = false, r) },
+                frequentDenied = attentionRules?.let { r -> peak(accesses, calls, denied = true, r) }
             )
         }.sortedWith(compareByDescending<AppSummary> { it.sentInBackground }
             .thenByDescending { it.background }
@@ -483,16 +472,6 @@ class ReportBuilder(
         }.sortedBy { it.t }
     }
 
-    /**
-     * The busiest 60 minutes of any category in [events] that reached its threshold, the one furthest
-     * past it; null when none did. The window slides over the records, so a burst across the hour
-     * counts in full. A record counts at its start.
-     */
-    private fun peak(events: List<Event>, rules: AttentionRules): Peak? =
-        events.groupBy { it.category }.mapNotNull { (category, list) ->
-            busiestHour(category, list.map { it.t to it.count })?.takeIf { it.count >= rules.thresholdFor(category) }
-        }.maxByOrNull { it.count.toDouble() / rules.thresholdFor(it.category) }
-
     private fun attention(apps: List<AppSummary>): List<Attention> = attentionRules?.items.orEmpty().mapNotNull { item ->
         val measure: (AppSummary) -> Int = when (item.id) {
             // The monitor's count, or the system's when it counted more (it also covers time the monitor
@@ -618,5 +597,62 @@ class ReportBuilder(
             return best
         }
         private val UNATTENDED_STATES = setOf("fgsvc", "bg", "cch", "gone")
+
+        /**
+         * Totals per category over one window, counted as the records are read rather than kept as one
+         * object per record: a long window holds hundreds of thousands of them, and nothing here needs
+         * them once counted. A refused attempt gave the app nothing, wherever it was, so it joins no
+         * category's totals (it is counted per app instead).
+         *
+         * [callKey] attributes a call to the app that made it, which its uid alone does not always say.
+         */
+        internal fun categorySummaries(
+            accesses: List<Pair<JiumiStore.Access, String>>,
+            calls: List<Pair<JiumiStore.Call, String>>,
+            callKey: (JiumiStore.Call) -> AppKey = { AppKey(it.uid, it.process) }
+        ): Map<String, CategorySummary> {
+            val accs = HashMap<String, CategoryAcc>()
+            fun add(category: String, key: AppKey, count: Int, end: Long, unattended: Boolean) {
+                val acc = accs.getOrPut(category) { CategoryAcc() }
+                acc.count += count
+                if (unattended) acc.background += count
+                acc.byKey.merge(key, count, Int::plus)
+                if (end > acc.last) acc.last = end
+            }
+            for ((access, category) in accesses) {
+                if (access.denied) continue
+                add(category, AppKey(access.uid, access.pkg), access.count, maxOf(access.t, access.end),
+                    isUnattended(access.state, access.screen))
+            }
+            for ((call, category) in calls) {
+                add(category, callKey(call), call.count, maxOf(call.t, call.end), isUnattended(call.state, call.screen))
+            }
+            return accs.mapValues { (id, acc) ->
+                CategorySummary(id, acc.count, acc.byKey.map { it.key to it.value }.sortedByDescending { it.second },
+                    acc.background, acc.last)
+            }
+        }
+
+        /**
+         * The busiest 60 minutes of any category among one app's records that reached its threshold, the
+         * one furthest past it; null when none did. [denied] picks refused attempts (accesses only, as a
+         * call is never refused).
+         */
+        internal fun peak(
+            accesses: List<Pair<JiumiStore.Access, String>>,
+            calls: List<Pair<JiumiStore.Call, String>>,
+            denied: Boolean,
+            rules: AttentionRules
+        ): Peak? {
+            val byCategory = LinkedHashMap<String, MutableList<Pair<Long, Int>>>()
+            for ((access, category) in accesses) {
+                if (access.denied != denied) continue
+                byCategory.getOrPut(category) { ArrayList() } += access.t to access.count
+            }
+            if (!denied) for ((call, category) in calls) byCategory.getOrPut(category) { ArrayList() } += call.t to call.count
+            return byCategory.mapNotNull { (category, list) ->
+                busiestHour(category, list)?.takeIf { it.count >= rules.thresholdFor(category) }
+            }.maxByOrNull { it.count.toDouble() / rules.thresholdFor(it.category) }
+        }
     }
 }
