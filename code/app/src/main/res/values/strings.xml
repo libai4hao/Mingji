@@ -688,9 +688,9 @@
     <string name="risk_background">This is a preinstalled component with no launcher icon, usually supporting a phone feature in the background. That feature may stop working.</string>
     <string name="risk_acknowledge">I understand the risk and want to continue</string>
     <string name="risk_note">The phone relies on this app; you will be warned before changing it.</string>
-    <string name="settings_allow_remove_desc">Applies only to the current user and keeps app data. Restore from Apps › Uninstalled.</string>
+    <string name="settings_allow_remove_desc">Also offers uninstalling one for every user, which cannot be undone on this phone. Uninstalling for this user only keeps app data and can be restored from Apps › Uninstalled.</string>
     <string name="remove_open_app_management">Open app management</string>
-    <string name="remove_setting_required">First turn on Allow uninstalling preinstalled apps in App management. Uninstalling apps that came with your phone may affect system features.</string>
+    <string name="remove_setting_required">First turn on Allow uninstalling preinstalled apps in App management. Uninstalling apps that came with your phone may affect system features; removing one for every user cannot be undone on this phone.</string>
     <string name="allow_remove_title">Allow uninstalling preinstalled apps?</string>
     <string name="allow_remove_body">You can uninstall apps that came with the phone for the current user only. The factory copy and app data stay on the phone. You can usually restore the app under Apps › Uninstalled. Uninstalling some apps may affect phone features, and you assume that risk.</string>
     <string name="allow_remove_confirm">Allow</string>

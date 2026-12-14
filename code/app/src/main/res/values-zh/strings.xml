@@ -680,9 +680,9 @@
     <string name="risk_background">这是没有桌面图标的预装组件，通常在后台支撑手机的某项功能。停用或卸载后，相关功能可能异常。</string>
     <string name="risk_acknowledge">我了解风险，仍要继续</string>
     <string name="risk_note">手机依赖它运行，改动前会先提示风险。</string>
-    <string name="settings_allow_remove_desc">仅影响当前用户，保留数据，可在「应用 › 已卸载」里恢复。</string>
+    <string name="settings_allow_remove_desc">打开后同时提供「对所有用户卸载」，那一条在本机无法撤销。仅为当前用户卸载时保留应用数据，可在「应用 › 已卸载」里恢复。</string>
     <string name="remove_open_app_management">前往应用管理</string>
-    <string name="remove_setting_required">请先在「应用管理」里打开「允许卸载预装应用」。卸载手机自带的应用可能影响系统功能。</string>
+    <string name="remove_setting_required">请先在「应用管理」里打开「允许卸载预装应用」。卸载手机自带的应用可能影响系统功能；其中「对所有用户卸载」在本机无法撤销。</string>
     <string name="allow_remove_title">允许卸载预装应用？</string>
     <string name="allow_remove_body">开启后，可以仅为当前用户卸载手机自带的应用。出厂安装包和应用数据会保留，通常可在「应用 › 已卸载」里恢复。卸载某些应用可能影响手机功能，风险由你自行承担。</string>
     <string name="allow_remove_confirm">允许</string>
