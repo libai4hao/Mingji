@@ -57,6 +57,11 @@
     <string name="settings_connection">连接</string>
     <string name="settings_connection_summary">无线调试、网络调试、Shizuku 与 Root</string>
     <string name="settings_adb_options">备用连接</string>
+    <string name="settings_port_check">端口校验</string>
+    <string name="settings_usage_access">使用情况访问</string>
+    <string name="usage_access_on">已允许</string>
+    <string name="usage_access_off">未允许</string>
+    <string name="settings_usage_access_desc">配对与连接时会向系统询问端口对端由谁占用，并拒绝被其他应用占用的端口。这项判断需要本权限；未允许时仍按原有方式连接。</string>
     <string name="settings_records">日志</string>
     <string name="settings_records_summary">监测记录、导出与缓冲上限</string>
     <string name="settings_management_summary">应用排序、联网、停用与卸载</string>
@@ -209,6 +214,9 @@
     </plurals>
     <plurals name="lost_records">
         <item quantity="other">丢失 %1$s 条记录</item>
+    </plurals>
+    <plurals name="trace_gaps">
+        <item quantity="other">调用记录中断 %1$s 次</item>
     </plurals>
     <string name="section_timeline">时间轴</string>
     <string name="service_unpaired">无线调试未配对</string>

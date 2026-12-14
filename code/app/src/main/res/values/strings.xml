@@ -57,6 +57,11 @@
     <string name="settings_connection">Connection</string>
     <string name="settings_connection_summary">Wireless debugging, network debugging, Shizuku and root</string>
     <string name="settings_adb_options">Backup connection</string>
+    <string name="settings_port_check">Port check</string>
+    <string name="settings_usage_access">Usage access</string>
+    <string name="usage_access_on">Granted</string>
+    <string name="usage_access_off">Not granted</string>
+    <string name="settings_usage_access_desc">Pairing and connecting ask the system who holds the port at the other end, and refuse a port another app holds. That answer needs this access; without it the port is used as before.</string>
     <string name="settings_records">Logs</string>
     <string name="settings_records_summary">Monitoring history, export and buffer limit</string>
     <string name="settings_management_summary">Sorting, network access, disabling and uninstalling apps</string>
@@ -213,6 +218,10 @@
     <plurals name="lost_records">
         <item quantity="one">%1$s record lost</item>
         <item quantity="other">%1$s records lost</item>
+    </plurals>
+    <plurals name="trace_gaps">
+        <item quantity="one">%1$s break in the call records</item>
+        <item quantity="other">%1$s breaks in the call records</item>
     </plurals>
     <string name="section_timeline">Timeline</string>
     <string name="service_unpaired">Wireless debugging not paired</string>

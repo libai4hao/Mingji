@@ -283,6 +283,30 @@ internal fun SettingsSectionScreen(
                         if (controller.localPortClosePending && !state.running) Card {
                             ListRow(stringResource(R.string.settings_close_legacy_adb), onClick = { controller.setAdbPersistence(false) })
                         }
+                        // Asking the system who holds the far end of a pairing or debugging port needs the
+                        // usage access toggle; without it the check cannot answer, and every port is let
+                        // through. The row says where that toggle stands and opens the page that sets it.
+                        var usageAccess by remember { mutableStateOf(hasUsageAccess(context)) }
+                        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                            usageAccess = hasUsageAccess(context)
+                            onPauseOrDispose {}
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        GroupTitle(stringResource(R.string.settings_port_check))
+                        Card {
+                            ListRow(
+                                stringResource(R.string.settings_usage_access),
+                                leading = { IconTile(JiumiIcons.Lock) },
+                                onClick = { openUsageAccess(context) }
+                            ) {
+                                TrailingValue(
+                                    stringResource(if (usageAccess) R.string.usage_access_on else R.string.usage_access_off),
+                                    color = if (usageAccess) MaterialTheme.colorScheme.onSurfaceVariant else StatusWarning
+                                )
+                                Chevron()
+                            }
+                        }
+                        GroupFooter(stringResource(R.string.settings_usage_access_desc), warning = !usageAccess)
                     }
                 }
                 SettingsSection.MONITORING -> {

@@ -6,6 +6,7 @@ package com.ybblab.jiumi.ui
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Process
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -114,6 +115,23 @@ private const val ACTION_LEGACY_DEVELOPMENT_SETTINGS = "com.android.settings.APP
 fun isDeveloperOptionsEnabled(context: Context): Boolean =
     runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1 }
         .getOrDefault(false)
+
+/**
+ * Whether this app may ask the system who owns a socket, which is what tells its debugging daemon
+ * from an app that holds a port (see PortOwner). Declared in the manifest, but granted by the user
+ * in the system's usage access list, so it is off until it is turned on there.
+ */
+fun hasUsageAccess(context: Context): Boolean = runCatching {
+    val ops = context.getSystemService(android.app.AppOpsManager::class.java) ?: return false
+    ops.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) ==
+        android.app.AppOpsManager.MODE_ALLOWED
+}.getOrDefault(false)
+
+/** Opens the system's usage access list, where this app's switch is; the list where that page is not one. */
+fun openUsageAccess(context: Context) {
+    if (startSettings(context, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))) return
+    startSettings(context, Intent(Settings.ACTION_SETTINGS))
+}
 
 fun openAboutPhone(context: Context): Boolean =
     startSettings(context, Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) ||
