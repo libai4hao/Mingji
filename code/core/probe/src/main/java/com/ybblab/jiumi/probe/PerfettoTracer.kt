@@ -31,7 +31,10 @@ internal class PerfettoTracer(
     private val packetSourceRegistered: Boolean by lazy {
         runCatching { Shell.run(listOf("perfetto", "--query")).output.contains(PACKET_SOURCE) }.getOrDefault(false)
     }
-    private val enabled get() = callsOn || packetsOn
+    /** What a configuration asked for; a thread that has ended cannot serve it any more. */
+    val enabled: Boolean get() = callsOn || packetsOn
+    /** False once the thread has ended or been told to: no configuration can make it trace again. */
+    val canRecord: Boolean get() = isAlive && !finishing
     @Volatile private var methods: Set<String> = emptySet()
     @Volatile private var interfaces: Set<String> = emptySet()
     /** Processes hosting content providers named in the rules, and IContentProvider transaction codes. */
@@ -112,20 +115,33 @@ internal class PerfettoTracer(
         }
     }
 
+    /**
+     * Ends the tracing within [DRAIN_TIMEOUT_MS] plus [REAP_TIMEOUT_MS], well inside the wait the app
+     * gives a stop. However this ends, the tracer is left switched off: its thread does not run again,
+     * so a later configuration must not find it still tracing.
+     */
     fun finishRecording(): Boolean {
         synchronized(lock) {
             finishing = true
             lock.notifyAll()
         }
-        join(SESSION_MS + 10_000L)
-        if (isAlive) {
-            // A perfetto that will not drain used to fail the whole stop, leaving the monitor
-            // unstoppable. Kill the one being drained and report the trace incomplete; what was
-            // recorded stands. The next session's process is left alone: it is still being written.
-            runCatching { (draining ?: active)?.destroy() }.onFailure { markIncomplete("trace kill", it) }
-            markIncomplete("trace drain", IllegalStateException("Perfetto did not drain in time"))
-            // Give the reader a moment to reap it, so its file and registration go away before this ends.
-            join(5_000L)
+        try {
+            join(DRAIN_TIMEOUT_MS)
+            if (isAlive) {
+                // A perfetto that will not drain used to fail the whole stop, leaving the monitor
+                // unstoppable. Kill the one being drained and report the trace incomplete; what was
+                // recorded stands. The next session's process is left alone: it is still being written.
+                runCatching { (draining ?: active)?.destroy() }.onFailure { markIncomplete("trace kill", it) }
+                markIncomplete("trace drain", IllegalStateException("Perfetto did not drain in time"))
+                // Give the reader a moment to reap it, so its file and registration go away before this ends.
+                join(REAP_TIMEOUT_MS)
+            }
+        } finally {
+            synchronized(lock) {
+                callsOn = false
+                packetsOn = false
+                connections.countingBytes = false
+            }
         }
         return incomplete
     }
@@ -281,6 +297,10 @@ internal class PerfettoTracer(
         const val PROVIDER_PREFIX = "ContentProvider@"
         const val TRACE_DIRECTORY = "/data/misc/perfetto-traces"
         const val SESSION_MS = 30_000L
+        /** How long a stop waits for a session to end by itself; the app waits 30 s for the whole stop. */
+        const val DRAIN_TIMEOUT_MS = 15_000L
+        /** How long the killed session gets to be reaped, so its file and registration go away. */
+        const val REAP_TIMEOUT_MS = 5_000L
         const val OVERLAP_MS = 2_000L
         const val RETRY_MS = 300_000L
         const val BUFFER_KB = 6_144

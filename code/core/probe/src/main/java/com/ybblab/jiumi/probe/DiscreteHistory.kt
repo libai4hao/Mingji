@@ -82,8 +82,8 @@ internal object DiscreteHistory {
         var pkg: String? = null
         var op: String? = null
         var attribution: String? = null
-        val withMillis = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
-        val withoutMillis = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        val withMillis = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).apply { isLenient = false }
+        val withoutMillis = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { isLenient = false }
         for (raw in section.lineSequence()) {
             val line = DumpText.normalize(raw)
             when {
@@ -97,7 +97,10 @@ internal object DiscreteHistory {
                     val name = op ?: continue
                     if (name !in ops || uid < 0) continue
                     val stamp = match.groupValues[3]
-                    val t = (if ('.' in stamp) withMillis else withoutMillis).parse(stamp)?.time ?: continue
+                    // An access whose time is not the one the dump printed is left out rather than
+                    // recorded at some other time.
+                    val t = runCatching { (if ('.' in stamp) withMillis else withoutMillis).parse(stamp)?.time }
+                        .getOrNull() ?: continue
                     if (t < fromTime) continue
                     val duration = match.groupValues[4].toLongOrNull() ?: 0L
                     if (exclusions.blocks(uid, pkg, t, t + duration)) continue

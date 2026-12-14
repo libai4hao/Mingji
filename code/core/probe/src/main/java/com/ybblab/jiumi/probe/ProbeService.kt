@@ -59,12 +59,16 @@ internal class ProbeService(
     @Synchronized
     override fun configure(config: String) {
         enforceOwner()
-        if (stopping) return
+        // A monitor that stopped on request is on its way out, so a configuration that reaches it
+        // then is a late one. One whose stop failed cannot be made to record again: it leaves the
+        // configuration for a monitor the supervisor starts.
+        if (stopping && !stopFailed) return
         val parsed = JSONObject(config)
         val temp = File(configFile.parentFile, ".config.json")
         temp.writeText(parsed.toString())
         java.nio.file.Files.move(temp.toPath(), configFile.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
             java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        if (stopping) ProbeMain.exit(1, "stop failed; a new monitor takes over")
         apply(parsed)
     }
 
@@ -96,11 +100,31 @@ internal class ProbeService(
             }.orEmpty(),
             packets = network?.optBoolean("enabled") == true && network.optBoolean("packets")
         )
+        // The tracer's thread does not start again once it has ended. A monitor asked to trace with
+        // one that is gone would record nothing and stay that way, so the supervisor starts one that
+        // can, and it restores the configuration just written.
+        if (tracer.enabled && !tracer.canRecord) ProbeMain.exit(1, "tracer can no longer record")
     }
 
     override fun readEvents(epoch: Long, afterSeq: Long, max: Int): String {
         enforceOwner()
-        return spool.read(epoch, afterSeq, max.coerceIn(1, MAX_EVENTS_PER_READ)).toString()
+        val page = spool.read(epoch, afterSeq, max.coerceIn(1, MAX_EVENTS_PER_READ))
+        val events = page.getJSONArray("events")
+        // The events left out are read with the next request, which "more" says; a page cut short is
+        // still one the app continues from. The first event goes in whatever its size.
+        val kept = JSONArray()
+        var chars = 0
+        for (i in 0 until events.length()) {
+            val event = events.getJSONObject(i)
+            val size = event.toString().length + 1
+            if (kept.length() > 0 && chars + size > MAX_PAGE_CHARS) {
+                page.put("more", true)
+                break
+            }
+            chars += size
+            kept.put(event)
+        }
+        return page.put("events", kept).toString()
     }
 
     private data class DiscreteSnapshot(val from: Long, val rows: List<JSONObject>)
@@ -163,8 +187,19 @@ internal class ProbeService(
                 }
                 val page = org.json.JSONArray()
                 val end = minOf(slots.length(), skip + max.coerceIn(1, MAX_HISTORY_SLOTS))
-                for (i in skip until end) page.put(slots.get(i))
-                val more = end < slots.length()
+                // The slots left out follow in the next page, which "more" says. The first slot goes
+                // in whatever its size.
+                var chars = 0
+                var next = skip
+                while (next < end) {
+                    val slot = slots.get(next)
+                    val size = slot.toString().length + 1
+                    if (page.length() > 0 && chars + size > MAX_PAGE_CHARS) break
+                    chars += size
+                    page.put(slot)
+                    next++
+                }
+                val more = next < slots.length()
                 if (!more) historySnapshot = null
                 countsPage(page, more)
             }
@@ -279,6 +314,8 @@ internal class ProbeService(
 
     private var stopPartial: Boolean? = null
     @Volatile private var stopping = false
+    /** A collector would not finish, so this monitor could not complete its stop. */
+    @Volatile private var stopFailed = false
     val isRecording get() = !stopping
     var finishEventLog: () -> Unit = {}
 
@@ -287,14 +324,27 @@ internal class ProbeService(
         enforceOwner()
         stopPartial?.let { return it }
         stopping = true
-        accessWatcher.finishRecording()
-        val traceIncomplete = tracer.finishRecording()
-        val connectionsIncomplete = connectionWatcher.finishRecording()
-        finishEventLog()
-        val partial = traceIncomplete || connectionsIncomplete
+        val partial = try {
+            accessWatcher.finishRecording()
+            val traceIncomplete = tracer.finishRecording()
+            val connectionsIncomplete = connectionWatcher.finishRecording()
+            finishEventLog()
+            traceIncomplete || connectionsIncomplete
+        } catch (error: Exception) {
+            // A collector that would not finish must not leave a monitor that stays alive, records
+            // nothing and takes no configuration: the stop is answered as incomplete, and it goes.
+            stopFailed = true
+            ProbeMain.log("stop failed: ${error.javaClass.simpleName}: ${error.message}")
+            // A collector that failed before the tracer was told to end leaves it tracing; it ends
+            // here too, so nothing is left claiming to record.
+            if (tracer.canRecord) runCatching { tracer.finishRecording() }
+            true
+        }
         val reason = if (partial) ProbeProtocol.STOP_PARTIAL_TRACE else "requested"
-        spool.append(JSONObject().put("kind", "monitor").put("state", "stop").put("reason", reason)
-            .put("t", System.currentTimeMillis()))
+        runCatching {
+            spool.append(JSONObject().put("kind", "monitor").put("state", "stop").put("reason", reason)
+                .put("t", System.currentTimeMillis()))
+        }.onFailure { ProbeMain.log("stop event not written: ${it.javaClass.simpleName}") }
         stopPartial = partial
         // The app follows with shutdown once it has read the rest. A monitor left stopped would look
         // running to the app while recording nothing, so it goes on its own when none follows.
@@ -753,6 +803,11 @@ internal class ProbeService(
         const val MAX_EVENTS_PER_READ = 500
         const val MAX_HISTORY_PER_READ = 2_000
         const val MAX_HISTORY_SLOTS = 8
+        /**
+         * A page stops short of half the binder transaction's limit, counted in characters: a string
+         * takes up to two bytes for each of them there, so this many stay within 512 KB.
+         */
+        const val MAX_PAGE_CHARS = 256 * 1024
         const val FIRST_MAKER_OP = 1_000
         const val PER_USER_RANGE = 100_000
         const val MAX_OUTPUT = 2_000

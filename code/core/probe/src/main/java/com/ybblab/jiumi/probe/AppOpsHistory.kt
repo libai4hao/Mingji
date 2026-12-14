@@ -83,7 +83,7 @@ internal object AppOpsHistory {
         val rows = AppOpsHistoryTable.read(dump, AppOpsHistoryTable.AGGREGATED) +
             AppOpsHistoryTable.read(discreteDump, AppOpsHistoryTable.DISCRETE)
         for (row in rows) {
-            if (row.time !in 0..now || row.via.endsWith('d')) continue
+            if (row.time !in 0..now) continue
             val name = nameOf(row.op) ?: continue
             val from = row.time / interval * interval
             val to = minOf(from + interval, now + 1)
@@ -108,8 +108,8 @@ internal object AppOpsHistory {
     ): List<Slot> {
         val section = dump.substringAfter(SECTION, missingDelimiterValue = "")
         val slots = ArrayList<Slot>()
-        val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
-        val formatSeconds = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).apply { isLenient = false }
+        val formatSeconds = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { isLenient = false }
         var begin: Long? = null
         var endRead = true
         var current: Slot? = null
@@ -132,7 +132,10 @@ internal object AppOpsHistory {
                 stamp.find(line) != null -> {
                     val m = stamp.find(line)!!
                     val text = m.groupValues[2]
-                    val t = (if ('.' in text) format else formatSeconds).parse(text)?.time ?: continue
+                    // A time that is not the one the dump printed fails the read rather than being
+                    // taken for some other time.
+                    val t = runCatching { (if ('.' in text) format else formatSeconds).parse(text)?.time }
+                        .getOrNull() ?: throw IllegalStateException("Malformed AppOps snapshot time")
                     if (m.groupValues[1] == "begin") begin = t
                     else {
                         val start = checkNotNull(begin) { "Missing AppOps snapshot start" }
@@ -152,7 +155,7 @@ internal object AppOpsHistory {
                     if (exclusions.hides(uid, owner) || exclusions.blocks(uid, owner, slot.from, slot.to - 1)) continue
                     val m = counts.find(line) ?: continue
                     val name = nameOf(op ?: continue) ?: continue
-                    if (uid < 0 || m.groupValues[2].endsWith("d")) continue
+                    if (uid < 0) continue
                     val totals = slot.ops.getOrPut(Triple(uid, owner, name)) { Totals() }
                     val background = DumpText.state(m.groupValues[1]) in UNATTENDED
                     for (part in m.groupValues[3].split(", ")) {

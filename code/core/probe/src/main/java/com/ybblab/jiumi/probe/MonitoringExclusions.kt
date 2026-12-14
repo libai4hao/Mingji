@@ -9,7 +9,8 @@ import org.json.JSONObject
 /** A snapshot of the user's exclusions, including closed intervals for system history imports. */
 class MonitoringExclusions(val rules: List<Rule> = emptyList()) {
     data class Rule(val pkg: String, val uid: Int, val from: Long, val until: Long? = null) {
-        fun matches(uid: Int, pkg: String?): Boolean = if (pkg == null) uid < 0 || this.uid == uid
+        // A uid the monitor could not resolve names no app, so no rule about one covers what it recorded.
+        fun matches(uid: Int, pkg: String?): Boolean = if (pkg == null) this.uid == uid
             else uid >= 0 && this.uid / PER_USER_RANGE == uid / PER_USER_RANGE && this.pkg == pkg
     }
 
@@ -18,7 +19,7 @@ class MonitoringExclusions(val rules: List<Rule> = emptyList()) {
     private val byPackage = rules.groupBy { it.pkg }
 
     private fun matching(uid: Int, pkg: String?): List<Rule> = when {
-        uid < 0 && pkg == null -> rules
+        uid < 0 -> emptyList()
         pkg == null -> byUid[uid].orEmpty()
         else -> byPackage[pkg].orEmpty()
     }

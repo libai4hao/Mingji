@@ -133,6 +133,11 @@ object ProbeMain {
                         recordState("stop", "apk_changed")
                         exit(0, "APK changed or removed")
                     }
+                    // A tracer that can no longer trace leaves this monitor recording calls nowhere,
+                    // and nothing here brings it back: the supervisor starts one that can.
+                    if (service.isRecording && tracer.enabled && !tracer.canRecord) {
+                        exit(1, "tracer can no longer record")
+                    }
                     handler.postDelayed(this, PACKAGE_CHECK_INTERVAL_MS)
                 }
             }, PACKAGE_CHECK_INTERVAL_MS)

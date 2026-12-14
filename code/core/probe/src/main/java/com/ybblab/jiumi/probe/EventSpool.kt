@@ -57,7 +57,9 @@ internal class EventSpool(
 
     @Synchronized
     fun append(event: JSONObject) {
-        if (exclusions.blocksEvent(event)) return
+        // A uid the monitor could not resolve names no app, so no rule about one blocks what it recorded.
+        val resolved = !event.has("uid") || event.getInt("uid") >= 0
+        if (resolved && exclusions.blocksEvent(event)) return
         // A copy, so the caller keeps its own object: the sequence number is the spool's, not theirs.
         val row = JSONObject(event.toString()).put("seq", ++seq)
         val rotating = rotateAfterWriteFailure || current.length() >= segmentBytes
