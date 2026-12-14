@@ -1,0 +1,7 @@
+# The wrapper is a shell script: a checkout that turns its lines into CRLF makes the kernel read the
+# shebang as /bin/sh\r, and ./gradlew fails to start on Linux and in WSL. A .bat reads them the other
+# way: cmd.exe wants CRLF and runs a bare-LF batch file unreliably.
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
