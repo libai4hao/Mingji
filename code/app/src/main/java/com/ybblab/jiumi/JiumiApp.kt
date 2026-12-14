@@ -58,6 +58,9 @@ class JiumiApp : Application(), AdbPairingHost {
         super.onCreate()
         preferences.applyTheme()
         probeClient.register()
+        // The first screen asks for the controller as soon as it is laid out. Building it here, off the
+        // main thread, leaves that to wait only for what is left of the work.
+        appScope.launch(Dispatchers.IO) { controller }
         ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.data?.schemeSpecificPart in monitoring.exclusions.value.active) {

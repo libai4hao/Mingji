@@ -24,7 +24,8 @@ import java.nio.file.StandardCopyOption
 class AppBackups(private val context: Context) {
     data class Backup(val pkg: String, val label: String, val uid: Int, val t: Long, val bytes: Long, val dir: File)
 
-    private val root: File? = context.getExternalFilesDir(null)?.let { File(it, "backups") }
+    // Asked of the system when a backup is first used, not when this is built.
+    private val root: File? by lazy { context.getExternalFilesDir(null)?.let { File(it, "backups") } }
     // The authoritative manifest stays in app-private storage; the shell-side Probe receives it
     // over the owner-UID-checked Binder call when a restore is requested.
     private val identities = File(context.filesDir, "backup-identities")

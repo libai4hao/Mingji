@@ -217,9 +217,7 @@ class MonitorController(
     private val appKinds = AppKinds(context.packageManager)
 
     /** The apps the system has bound as its location providers, as the monitor last read them; kept across restarts. */
-    @Volatile private var locationProviders: Set<String> = readLocationProviders(
-        runCatching { java.io.File(context.filesDir, LOCATION_PROVIDERS_FILE).readText() }.getOrNull()
-    )
+    @Volatile private var locationProviders: Set<String> = emptySet()
     @Volatile private var providersReadAt = 0L
 
     /** Reads the location providers again when the last read is old; a read that fails leaves them as they were. */
@@ -274,7 +272,8 @@ class MonitorController(
     ))
 
     private val packageFacts = PackageFactsSource(context)
-    private val manageRules = ManageRules.load(context)
+    // Read when a change is first considered, which is off the main thread, rather than at startup.
+    private val manageRules by lazy { ManageRules.load(context) }
     private val backups = AppBackups(context)
 
     /**
@@ -953,6 +952,12 @@ class MonitorController(
      * and it read a session book that did not exist yet.
      */
     private fun startCollectors() {
+        scope.launch(Dispatchers.IO) {
+            // What the last run left of the location providers, read off the main thread; it does not
+            // replace a read the monitor has already answered.
+            runCatching { java.io.File(context.filesDir, LOCATION_PROVIDERS_FILE).readText() }.getOrNull()
+                ?.takeIf { providersReadAt == 0L }?.let { locationProviders = readLocationProviders(it) }
+        }
         // A fresh pairing connects automatically; continue straight into starting the monitor.
         scope.launch {
             pairing.state.collect { s ->
