@@ -15,7 +15,9 @@ import org.json.JSONObject
 
 /** What the user may do to an app; [id] is what the monitor and the action log call it. */
 enum class ManageAction(val id: String) {
-    DISABLE("disable"), ENABLE("enable"), UNSUSPEND("unsuspend"), UNINSTALL("uninstall"), REMOVE("remove"), RESTORE("restore"),
+    DISABLE("disable"), ENABLE("enable"), UNSUSPEND("unsuspend"), UNINSTALL("uninstall"), REMOVE("remove"),
+    /** Takes a preinstalled app off the whole phone, every user and work profile alike. */
+    REMOVE_SYSTEM("removeSystem"), RESTORE("restore"),
     /** Installs a deleted app again from its backup. */
     REINSTALL("reinstall");
 
@@ -56,6 +58,8 @@ data class PackageFacts(
      * app the user added, but came with the phone: first installed at the first boot, with the system.
      */
     val factoryPreload: Boolean = false,
+    /** The system app carries an update of its own, which a whole-phone removal can roll back first. */
+    val updatedSystemApp: Boolean = false,
     /** A shell suspension can still be lifted after upgrading from an older monitor. */
     val suspendedByShell: Boolean = false,
     val installedAt: Long? = null
@@ -130,7 +134,8 @@ object Management {
 
     /**
      * A removed preinstalled app can only be restored. A suspended or disabled app can be brought back.
-     * Preinstalled apps are removed for this user only, and only when [allowRemove].
+     * Preinstalled apps are removed for this user only, and only when [allowRemove]; the same setting
+     * also offers taking one off the whole phone, which keeps data only as far as the installer does.
      */
     fun actions(f: PackageFacts, allowRemove: Boolean): List<ManageAction> = when {
         f.hasCode != true || f.uid < 0 || !isPackageName(f.pkg) -> emptyList()
@@ -140,7 +145,9 @@ object Management {
             f.disabled -> ManageAction.ENABLE
             else -> ManageAction.DISABLE
         },
-            if (!f.preinstalled) ManageAction.UNINSTALL else ManageAction.REMOVE.takeIf { allowRemove })
+            if (!f.preinstalled) ManageAction.UNINSTALL else ManageAction.REMOVE.takeIf { allowRemove },
+            // A persistent app is part of how the phone boots; nothing takes it away, here or elsewhere.
+            ManageAction.REMOVE_SYSTEM.takeIf { f.preinstalled && allowRemove && !f.persistent })
     }
 
     /**
@@ -348,6 +355,7 @@ class PackageFactsSource(private val context: Context) {
             roles = roles[pkg].orEmpty(),
             installer = runCatching { pm.getInstallSourceInfo(pkg).installingPackageName }.getOrNull(),
             factoryPreload = !system && firstBoot != null && Management.isFactoryTime(info.firstInstallTime, firstBoot),
+            updatedSystemApp = app.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0,
             installedAt = info.firstInstallTime.takeIf { it > 0 }
         )
     }

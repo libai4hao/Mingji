@@ -461,5 +461,6 @@ fun actionLabel(action: ManageAction): Int = when (action) {
     ManageAction.UNSUSPEND -> R.string.manage_action_unsuspend
     ManageAction.UNINSTALL -> R.string.manage_action_uninstall
     ManageAction.REMOVE -> R.string.manage_action_remove
+    ManageAction.REMOVE_SYSTEM -> R.string.manage_action_remove_system
     ManageAction.RESTORE, ManageAction.REINSTALL -> R.string.manage_action_restore
 }

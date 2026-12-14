@@ -524,6 +524,7 @@
     <string name="manage_action_unsuspend">Lift suspension</string>
     <string name="manage_action_uninstall">Uninstall</string>
     <string name="manage_action_remove">Uninstall for this user</string>
+    <string name="manage_action_remove_system">Uninstall for all users…</string>
     <string name="manage_action_restore">Restore</string>
     <string name="manage_done_disable">Disable the app</string>
     <string name="manage_done_enable">Enable the app</string>
@@ -545,6 +546,11 @@
     <string name="confirm_remove_body">This applies only to the current user. The factory copy and app data stay on the phone. You can restore the app under Apps › Uninstalled.</string>
     <string name="confirm_uninstall_title">Uninstall “%1$s”?</string>
     <string name="confirm_uninstall_body">Jiumi backs up the APKs. Reinstall from Apps › Uninstalled. App data is cleared permanently. Enter the package name to confirm.</string>
+    <string name="confirm_remove_system_title">Uninstall “%1$s” for all users?</string>
+    <string name="confirm_remove_system_body">This takes the app off the whole phone: this user, work profiles and second-space users alike. Its data is cleared for every one of them, and the copy Jiumi backs up covers this user only — it cannot bring the app back. Only the phone maker’s system image, a factory reset or a matching system update can restore it. Enter the package name to confirm.</string>
+    <string name="confirm_remove_system_reset_body">This first removes the app’s updates for every user, putting it back to the factory version, and then takes it off the whole phone. This user, work profiles and second-space users all lose the app and its data, the update included; the copy Jiumi backs up covers this user only and cannot bring any of it back. Only the phone maker’s system image, a factory reset or a matching system update can restore it. Enter the package name to confirm.</string>
+    <string name="confirm_remove_system_reset">Remove updates for all users first</string>
+    <string name="confirm_remove_system_ack">I understand this cannot be undone on this phone</string>
     <string name="manage_failed">The operation failed</string>
     <string name="manage_failed_explanation">The phone could not complete the action. Check which actions are available for the app.</string>
     <string name="manage_vendor_evidence">System log: %1$s</string>
@@ -562,6 +568,12 @@
     <string name="manage_lapsed_explanation">Jiumi found that this app was enabled again after being disabled. You can disable it again. The timeline shows when Jiumi detected the change.</string>
     <string name="manage_suspended_explanation">Android restricts the app from opening its screens or showing notifications. It may still have background activity.</string>
     <string name="manage_preinstalled_deleted_explanation">This app was uninstalled for the current user. The factory copy and app data are still on the phone. Tap Restore to reinstall it.</string>
+    <string name="manage_removed_everywhere_explanation">This app was uninstalled for every user from here. The factory copy is gone, so Restore has nothing to install from; only a system update or factory reset brings it back.</string>
+    <string name="manage_reset_only">Updates were removed; the app is still installed</string>
+    <string name="manage_reset_only_explanation">Android rolled the app back to its factory version for every user, but Jiumi could not confirm that the app itself was removed. Its data was cleared by the rollback. Check the installed version on this page.</string>
+    <string name="manage_vendor_blocked">The phone maker blocks changes to this app</string>
+    <string name="manage_vendor_blocked_explanation">The phone’s own log records a refusal for this app, quoted below. Jiumi cannot carry the change out; nothing was done.</string>
+    <string name="manage_policy_blocked_explanation">The installer reports the change blocked by the phone’s policy. No refusal from the phone maker was found in the system log, so Jiumi does not name a reason.</string>
     <string name="manage_backup_deleted_explanation">Tap Restore to reinstall the app from its backup. The original app data was cleared.</string>
     <string name="manage_process_stopped">No process associated with this app was running when the action finished.</string>
     <string name="manage_process_running">A process associated with this app was still running when the action finished.</string>

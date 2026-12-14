@@ -73,13 +73,15 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
     var outcome by rememberSaveable(m.pkg, stateSaver = manageResultSaver) { mutableStateOf<ManageResult?>(null) }
     var working by remember(m.pkg) { mutableStateOf(false) }
     // The buttons always answer; a monitor that is not running is started on the way.
-    val run = { action: ManageAction ->
+    val run = { action: ManageAction, resetUpdates: Boolean ->
         asking = null
         working = true
         outcome = null
         scope.launch {
             try {
-                outcome = controller.manage(m.pkg, action)
+                // Removing an app from the whole phone drops its data; removing it for this user keeps it.
+                outcome = controller.manage(m.pkg, action, keepData = action != ManageAction.REMOVE_SYSTEM,
+                    resetUpdates = resetUpdates)
                 onChanged()
             } finally {
                 working = false
@@ -89,7 +91,9 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
     }
     // A deleted app's backup can also be thrown away.
     val discard = m.backup != null && m.facts == null
-    val actions = if (m.removable) m.actions + ManageAction.REMOVE else m.actions
+    val actions = (if (m.removable) m.actions + ManageAction.REMOVE else m.actions).filter { it != ManageAction.REMOVE_SYSTEM }
+    // Taking a preinstalled app off every user is said apart from the row, and asks twice.
+    val wholePhone = m.actions.contains(ManageAction.REMOVE_SYSTEM)
     Column(Modifier.padding(top = 20.dp)) {
         if (actions.isNotEmpty() || discard) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,13 +101,21 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
                     val label = if (action == ManageAction.REMOVE) R.string.manage_action_uninstall else actionLabel(action)
                     ManageButton(stringResource(label), actionIcon(action), actionTone(action), enabled = !working,
                         Modifier.weight(1f)) {
-                        if (Management.isUndo(action)) run(action) else asking = action.id
+                        if (Management.isUndo(action)) run(action, false) else asking = action.id
                     }
                 }
                 if (discard) ManageButton(stringResource(R.string.manage_action_discard), JiumiIcons.Trash, Tone.DANGER,
                     enabled = !working, Modifier.weight(1f)) {
                     asking = DISCARD
                 }
+            }
+        }
+        if (wholePhone) {
+            // Said in words rather than as a third tile: it reaches past this user and cannot be undone here.
+            TextButton(onClick = { asking = ManageAction.REMOVE_SYSTEM.id }, enabled = !working,
+                modifier = Modifier.padding(top = 2.dp)) {
+                Text(stringResource(R.string.manage_action_remove_system), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
             }
         }
         val status = outcome?.status
@@ -115,6 +127,9 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
             ManageStatus.UNVERIFIED -> R.string.manage_unverified_explanation
             ManageStatus.BACKUP_UNAVAILABLE -> R.string.manage_backup_unavailable_explanation
             ManageStatus.BACKUP_NOT_CREATED -> R.string.manage_backup_not_created_explanation
+            ManageStatus.RESET_ONLY -> R.string.manage_reset_only_explanation
+            ManageStatus.VENDOR_BLOCKED -> R.string.manage_vendor_blocked_explanation
+            ManageStatus.POLICY_BLOCKED -> R.string.manage_policy_blocked_explanation
             ManageStatus.FAILED -> R.string.manage_failed_explanation
             else -> null
         }
@@ -122,6 +137,8 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
             status == ManageStatus.UNVERIFIED -> R.string.manage_unverified
             status == ManageStatus.BACKUP_UNAVAILABLE -> R.string.manage_backup_unavailable
             status == ManageStatus.BACKUP_NOT_CREATED -> R.string.manage_backup_not_created
+            status == ManageStatus.VENDOR_BLOCKED -> R.string.manage_vendor_blocked
+            status == ManageStatus.RESET_ONLY -> R.string.manage_reset_only
             explanation != null -> R.string.manage_failed
             else -> null
         }
@@ -153,6 +170,8 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
             else -> null
         }
         when {
+            facts?.installed == false && m.removedEverywhere ->
+                ManageNotice(R.string.state_deleted, R.string.manage_removed_everywhere_explanation, warning = true)
             facts?.installed == false && facts.preinstalled ->
                 ManageNotice(R.string.state_deleted, R.string.manage_preinstalled_deleted_explanation, process, warning = outcome?.running == true)
             discard -> ManageNotice(R.string.state_deleted, R.string.manage_backup_deleted_explanation)
@@ -192,7 +211,8 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
                     }
                 )
                 action in m.actions -> ConfirmManage(action, name, m.pkg, m.risk,
-                    onConfirm = { run(action) }, onDismiss = { asking = null })
+                    allowReset = m.facts?.updatedSystemApp == true,
+                    onConfirm = { resetUpdates -> run(action, resetUpdates) }, onDismiss = { asking = null })
                 else -> Unit
             }
         }
@@ -253,6 +273,7 @@ private enum class Tone { NEUTRAL, DANGER }
 
 private fun actionTone(action: ManageAction) = when (action) {
     ManageAction.UNINSTALL, ManageAction.REMOVE -> Tone.DANGER
+    ManageAction.REMOVE_SYSTEM -> Tone.DANGER
     else -> Tone.NEUTRAL
 }
 
@@ -261,6 +282,7 @@ private fun actionIcon(action: ManageAction) = when (action) {
     ManageAction.RESTORE, ManageAction.REINSTALL -> JiumiIcons.Undo
     ManageAction.DISABLE -> JiumiIcons.Ban
     ManageAction.UNINSTALL, ManageAction.REMOVE -> JiumiIcons.Trash
+    ManageAction.REMOVE_SYSTEM -> JiumiIcons.Trash
 }
 
 /** A tile sharing the row evenly: its symbol over its word, as iOS lays out a contact's actions. */
@@ -303,17 +325,28 @@ private fun ConfirmDiscard(name: String, onConfirm: () -> Unit, onDismiss: () ->
 /**
  * Asks before a change that is not simply undone; deleting needs the package name typed out. An app
  * the phone leans on ([risk]) says so first, and nothing goes ahead until the risk is acknowledged.
+ * Taking an app off the whole phone says what it clears, and offers the rollback only when the phone
+ * reports an update to roll back ([allowReset]).
  */
 @Composable
-private fun ConfirmManage(action: ManageAction, name: String, pkg: String, risk: Risk?, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun ConfirmManage(
+    action: ManageAction, name: String, pkg: String, risk: Risk?, allowReset: Boolean = false,
+    onConfirm: (resetUpdates: Boolean) -> Unit, onDismiss: () -> Unit
+) {
     var typed by rememberSaveable(pkg, action) { mutableStateOf("") }
     var acknowledged by rememberSaveable(pkg, action) { mutableStateOf(false) }
+    var resetUpdates by rememberSaveable(pkg, action, allowReset) { mutableStateOf(false) }
+    val reset = action == ManageAction.REMOVE_SYSTEM && allowReset && resetUpdates
     val (title, body) = when (action) {
         ManageAction.UNINSTALL -> R.string.confirm_uninstall_title to R.string.confirm_uninstall_body
         ManageAction.REMOVE -> R.string.confirm_remove_title to R.string.confirm_remove_body
+        ManageAction.REMOVE_SYSTEM -> R.string.confirm_remove_system_title to
+            (if (reset) R.string.confirm_remove_system_reset_body else R.string.confirm_remove_system_body)
         else -> R.string.confirm_disable_title to R.string.confirm_disable_body
     }
-    val typedOut = (action != ManageAction.UNINSTALL || typed.trim() == pkg) && (risk == null || acknowledged)
+    val typesName = action == ManageAction.UNINSTALL || action == ManageAction.REMOVE_SYSTEM
+    val needsAck = risk != null || action == ManageAction.REMOVE_SYSTEM
+    val typedOut = (!typesName || typed.trim() == pkg) && (!needsAck || acknowledged)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -322,25 +355,16 @@ private fun ConfirmManage(action: ManageAction, name: String, pkg: String, risk:
             Column {
                 if (risk != null) RiskWarning(risk, Modifier.padding(bottom = 12.dp))
                 Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (risk != null) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 10.dp).clip(com.ybblab.jiumi.ui.theme.AppShapes.Control)
-                            .clickable { acknowledged = !acknowledged }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        androidx.compose.material3.Checkbox(
-                            checked = acknowledged, onCheckedChange = { acknowledged = it },
-                            colors = androidx.compose.material3.CheckboxDefaults.colors(
-                                checkedColor = MaterialTheme.colorScheme.onSurface,
-                                checkmarkColor = MaterialTheme.colorScheme.surface,
-                                uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                        Text(stringResource(R.string.risk_acknowledge), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface)
-                    }
+                if (action == ManageAction.REMOVE_SYSTEM && allowReset) {
+                    CheckRow(R.string.confirm_remove_system_reset, reset) { resetUpdates = it }
                 }
-                if (action == ManageAction.UNINSTALL) {
+                if (needsAck) {
+                    CheckRow(
+                        if (action == ManageAction.REMOVE_SYSTEM) R.string.confirm_remove_system_ack else R.string.risk_acknowledge,
+                        acknowledged
+                    ) { acknowledged = it }
+                }
+                if (typesName) {
                     Text(pkg, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 10.dp))
                     OutlinedTextField(
@@ -353,8 +377,9 @@ private fun ConfirmManage(action: ManageAction, name: String, pkg: String, risk:
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = typedOut) {
-                Text(stringResource(actionLabel(action)), fontWeight = FontWeight.SemiBold,
+            TextButton(onClick = { onConfirm(reset) }, enabled = typedOut) {
+                Text(stringResource(if (action == ManageAction.REMOVE_SYSTEM) R.string.manage_action_remove_system else actionLabel(action)),
+                    fontWeight = FontWeight.SemiBold,
                     color = when {
                         !typedOut -> MaterialTheme.colorScheme.onSurfaceVariant
                         action == ManageAction.DISABLE -> MaterialTheme.colorScheme.onSurface
@@ -368,6 +393,26 @@ private fun ConfirmManage(action: ManageAction, name: String, pkg: String, risk:
             }
         }
     )
+}
+
+/** A line the user ticks before a change that reaches further than one user, or that may cost the phone. */
+@Composable
+private fun CheckRow(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp).clip(com.ybblab.jiumi.ui.theme.AppShapes.Control)
+            .clickable { onChange(!checked) }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.Checkbox(
+            checked = checked, onCheckedChange = onChange,
+            colors = androidx.compose.material3.CheckboxDefaults.colors(
+                checkedColor = MaterialTheme.colorScheme.onSurface,
+                checkmarkColor = MaterialTheme.colorScheme.surface,
+                uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        )
+        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+    }
 }
 
 /** An amber panel: what the phone may lose if this app is turned off or removed. */

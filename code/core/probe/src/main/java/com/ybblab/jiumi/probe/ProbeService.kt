@@ -361,14 +361,18 @@ internal class ProbeService(
         }
     }
 
-    override fun managePackage(action: String, packageName: String, backupIdentity: String): String {
+    override fun managePackage(
+        action: String, packageName: String, backupIdentity: String, keepData: Boolean, resetUpdates: Boolean
+    ): String {
         enforceOwner()
         // The app decides what may be changed; the monitor only refuses what is never a target.
         require(PACKAGE_NAME.matches(packageName)) { "not a package name" }
         require(packageName != this.packageName) { "the monitor does not change its own app" }
+        require(!resetUpdates || (action == REMOVE_SYSTEM && !keepData)) { "only a whole-phone removal resets updates" }
         val user = Binder.getCallingUid() / PER_USER_RANGE
         val target = listOf("--user", "$user", packageName)
-        return when (action) {
+        val started = System.currentTimeMillis()
+        val response = when (action) {
             "disable" -> changeEnabled(listOf("pm", "disable-user") + target, user, packageName,
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER)
             "enable" -> changeEnabled(listOf("pm", "enable") + target, user, packageName,
@@ -378,7 +382,11 @@ internal class ProbeService(
             }
             "restore" -> changePackageState(listOf("cmd", "package", "install-existing") + target, user, packageName) { it.installed }
             // For this user only: the same app in a work profile or a second-space user stays.
-            "remove" -> changePackageAbsence(listOf("pm", "uninstall", "-k") + target, user, packageName, checkRunning = true)
+            "remove" -> changePackageAbsence(
+                listOf("pm", "uninstall") + (if (keepData) listOf("-k") else emptyList()) + target,
+                user, packageName, checkRunning = true
+            )
+            REMOVE_SYSTEM -> changeWholePackage(packageName, user, keepData, resetUpdates)
             "uninstall" -> changePackageAbsence(listOf("pm", "uninstall") + target, user, packageName)
             "reinstall" -> reinstall(user, packageName, backupIdentity).let { (ok, output) ->
                 val failure = if (ok) null else when {
@@ -397,6 +405,51 @@ internal class ProbeService(
             }
             else -> throw IllegalArgumentException("unknown action $action")
         }
+        // A refusal the phone wrote down itself is quoted as such; anything else keeps its own reason.
+        if (action != "remove" && action != REMOVE_SYSTEM) return response
+        val result = JSONObject(response)
+        val failure = result.optString("failure")
+        if (failure !in setOf(
+                PackageChangeFailure.NOT_APPLIED.name, PackageChangeFailure.RESET_ONLY.name,
+                PackageChangeFailure.POLICY_BLOCKED.name, PackageChangeFailure.PERMISSION_DENIED.name
+            )
+        ) return response
+        val evidence = PackageProtection.query(packageName, disable = false, started) ?: return response
+        // A rollback that did happen is reported as one, evidence or not.
+        if (failure != PackageChangeFailure.RESET_ONLY.name) result.put("failure", PackageChangeFailure.VENDOR_BLOCKED.name)
+        return result.put("output", evidence).toString()
+    }
+
+    /**
+     * Removes a preinstalled app from the whole phone through the framework's installer, which is the
+     * only way to take a system app away for every user; [resetUpdates] first puts every user back on
+     * the factory version, which clears their data. Phones whose interfaces differ fall back to the
+     * shell's own command for this user, and only when nothing dangerous was asked for.
+     */
+    private fun changeWholePackage(pkg: String, user: Int, keepData: Boolean, resetUpdates: Boolean): String {
+        fun installed() = runCatching { readPackageDump(pkg, user)?.userStates?.get(pkg)?.installed }.getOrNull()
+        val token = Binder.clearCallingIdentity()
+        val installer = try {
+            SystemInstaller(pkg, user)
+        } catch (error: Exception) {
+            if (resetUpdates) return manageResult(false, error.toString(), PackageChangeFailure.UNVERIFIED)
+            return changePackageAbsence(
+                listOf("pm", "uninstall") + (if (keepData) listOf("-k") else emptyList()) + listOf("--user", "$user", pkg),
+                user, pkg, checkRunning = true
+            )
+        }
+        val removal = try {
+            removeSystemApp(keepData, resetUpdates, installer::target, ::installed, installer::uninstall)
+        } catch (error: Exception) {
+            RemovalResult(PackageChangeFailure.UNVERIFIED, error.toString())
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+        if (removal.failure != null) ProbeMain.log("Whole-package removal of $pkg: ${removal.failure} ${removal.detail}")
+        return manageResult(
+            removal.failure == null, removal.detail, removal.failure,
+            running = if (removal.failure == null) packageProcessRunning(pkg, user) else null, path = "installer"
+        )
     }
 
     private fun manageResult(
@@ -704,6 +757,8 @@ internal class ProbeService(
         const val NOT_APPLIED_PREFIX = "NOT_APPLIED: "
         /** Well past the app's own wait for a stop (30 s) between finishRecording and shutdown. */
         const val STOPPED_EXIT_MS = 60_000L
+        /** Takes a preinstalled app off the whole phone, which "remove" never does. */
+        const val REMOVE_SYSTEM = "removeSystem"
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }
 }

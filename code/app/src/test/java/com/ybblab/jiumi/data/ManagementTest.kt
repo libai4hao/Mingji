@@ -41,7 +41,7 @@ class ManagementTest {
         factoryPreload: Boolean = false,
         suspendedByShell: Boolean = false
     ) = PackageFacts(pkg, uid, preinstalled, persistent, sharedUser, installed, disabled, hasCode, launchable,
-        roles, installer, factoryPreload, suspendedByShell)
+        roles, installer, factoryPreload, suspendedByShell = suspendedByShell)
 
     @Test fun theAppItselfIsNeverTouched() {
         assertEquals(Refusal.Reason.SELF, Management.refusal(app(pkg = SELF), rules, SELF)?.reason)
@@ -95,8 +95,11 @@ class ManagementTest {
         assertEquals(listOf(ManageAction.UNSUSPEND, ManageAction.UNINSTALL),
             Management.actions(app(suspendedByShell = true, disabled = true), allowRemove = true))
         assertEquals(listOf(ManageAction.DISABLE), Management.actions(app(preinstalled = true), allowRemove = false))
-        assertEquals(listOf(ManageAction.DISABLE, ManageAction.REMOVE),
+        assertEquals(listOf(ManageAction.DISABLE, ManageAction.REMOVE, ManageAction.REMOVE_SYSTEM),
             Management.actions(app(preinstalled = true), allowRemove = true))
+        // A persistent app is how the phone boots; taking it off the whole phone is not offered.
+        assertEquals(listOf(ManageAction.DISABLE, ManageAction.REMOVE),
+            Management.actions(app(preinstalled = true, persistent = true), allowRemove = true))
         assertEquals(listOf(ManageAction.RESTORE),
             Management.actions(app(preinstalled = true, installed = false), allowRemove = true))
     }

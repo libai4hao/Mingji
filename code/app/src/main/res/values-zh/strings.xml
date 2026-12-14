@@ -517,6 +517,7 @@
     <string name="manage_action_unsuspend">解除挂起</string>
     <string name="manage_action_uninstall">卸载</string>
     <string name="manage_action_remove">仅为当前用户卸载</string>
+    <string name="manage_action_remove_system">对所有用户卸载…</string>
     <string name="manage_action_restore">恢复</string>
     <string name="manage_done_disable">停用应用</string>
     <string name="manage_done_enable">启用应用</string>
@@ -538,6 +539,11 @@
     <string name="confirm_remove_body">此操作仅影响当前用户。出厂安装包和应用数据都会保留，你可以在「应用 › 已卸载」里恢复。</string>
     <string name="confirm_uninstall_title">卸载「%1$s」？</string>
     <string name="confirm_uninstall_body">卸载前会备份安装包。你可以在「应用 › 已卸载」里重新安装。聊天记录、登录状态等应用数据会被清除，无法从备份恢复。请输入包名确认。</string>
+    <string name="confirm_remove_system_title">对所有用户卸载「%1$s」？</string>
+    <string name="confirm_remove_system_body">这会把应用从整台手机上删除：当前用户、工作资料、第二空间用户都会失去它，各自的应用数据一并清除。Jiumi 的备份只覆盖当前用户，无法把它装回来——只有厂商的系统镜像、恢复出厂设置或对应的系统更新能恢复。请输入包名确认。</string>
+    <string name="confirm_remove_system_reset_body">这会先为所有用户移除该应用的更新（回退出厂版本），再把应用从整台手机上删除。当前用户、工作资料、第二空间用户都会失去应用、数据以及已装的更新；Jiumi 的备份只覆盖当前用户，无法恢复其中任何一项。只有厂商的系统镜像、恢复出厂设置或对应的系统更新能恢复。请输入包名确认。</string>
+    <string name="confirm_remove_system_reset">先为所有用户移除更新</string>
+    <string name="confirm_remove_system_ack">我明白这在本机无法撤销</string>
     <string name="manage_failed">操作失败</string>
     <string name="manage_failed_explanation">手机系统未能完成操作。你可以查看应用的当前状态和可用操作。</string>
     <string name="manage_vendor_evidence">系统日志：%1$s</string>
@@ -555,6 +561,12 @@
     <string name="manage_lapsed_explanation">揪咪发现之前停用的应用又被启用了。你可以再次停用，时间线里有发现时间。</string>
     <string name="manage_suspended_explanation">Android 限制了应用打开界面和显示通知，后台仍可能有活动。</string>
     <string name="manage_preinstalled_deleted_explanation">此应用仅为当前用户卸载，出厂安装包和应用数据仍在手机上。点「恢复」可重新安装。</string>
+    <string name="manage_removed_everywhere_explanation">此应用已从这里对所有用户卸载，出厂安装包不再存在，「恢复」没有可安装的来源；只有系统更新或恢复出厂设置能把它装回来。</string>
+    <string name="manage_reset_only">已移除更新，应用仍在</string>
+    <string name="manage_reset_only_explanation">Android 已为所有用户把应用回退出厂版本，但 Jiumi 无法确认应用本身已卸载。回退已清除其数据。请在本页核对当前安装版本。</string>
+    <string name="manage_vendor_blocked">手机厂商阻止了对该应用的更改</string>
+    <string name="manage_vendor_blocked_explanation">手机自己的日志里记录了针对该应用的拒绝，原文见下。Jiumi 无法完成这次更改，也没有执行任何改动。</string>
+    <string name="manage_policy_blocked_explanation">安装器报告这次更改被手机的策略阻止，但系统日志里没有厂商的拒绝原文，因此 Jiumi 不替它给出原因。</string>
     <string name="manage_backup_deleted_explanation">点「恢复」可从备份重新安装。原应用数据已清除。</string>
     <string name="manage_process_stopped">操作完成时，未发现与此应用关联的运行进程。</string>
     <string name="manage_process_running">操作完成时，仍发现与此应用关联的运行进程。</string>

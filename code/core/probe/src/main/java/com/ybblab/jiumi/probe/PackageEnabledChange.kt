@@ -45,11 +45,12 @@ private fun enabledFailure(command: PackageCommand, state: Int?, target: Int): P
 
 /** Uses the framework proxy for this OS version. The caller already runs as Android shell. */
 internal object PackageEnabledBinder {
-    private class Service(val remote: Any, val type: Class<*>) {
+    /** The package service as this OS version declares it; shared with the installer proxy. */
+    internal class Service(val remote: Any, val type: Class<*>) {
         fun method(name: String, vararg parameters: Class<*>): Method = type.getMethod(name, *parameters)
     }
 
-    private fun connect(): Service {
+    internal fun connect(): Service {
         val serviceManager = Class.forName("android.os.ServiceManager")
         val binder = serviceManager.getMethod("getService", String::class.java).invoke(null, "package") as IBinder
         check(binder.isBinderAlive) { "Package service is unavailable" }

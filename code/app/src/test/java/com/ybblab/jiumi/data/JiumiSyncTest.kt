@@ -149,7 +149,9 @@ class JiumiSyncTest {
         override fun diagnostics(): String = "{}"
         override fun finishRecording(): Boolean = false
         override fun shutdown() = Unit
-        override fun managePackage(action: String, packageName: String, backupIdentity: String): String = "{}"
+        override fun managePackage(
+            action: String, packageName: String, backupIdentity: String, keepData: Boolean, resetUpdates: Boolean
+        ): String = "{}"
         override fun packageApks(packageName: String, uid: Int): String = "{}"
         override fun openPackageApk(packageName: String, uid: Int, index: Int, token: String): android.os.ParcelFileDescriptor =
             throw UnsupportedOperationException("no APK to open in this test")

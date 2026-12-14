@@ -287,7 +287,9 @@ class MonitorController(
                        /** A core component left alone now that expert mode would let through. */
                        val expertUnlocks: Boolean = false,
                        /** Frozen from here, then found turned on again at this time, and not dealt with since. */
-                       val lapsedAt: Long? = null)
+                       val lapsedAt: Long? = null,
+                       /** Taken off the whole phone from here: no factory copy is left to restore. */
+                       val removedEverywhere: Boolean = false)
 
     /** Where an app stands in the Apps tab. */
     enum class AppState { ACTIVE, DISABLED, SUSPENDED, DELETED, HISTORICAL }
@@ -318,16 +320,20 @@ class MonitorController(
         if (facts == null) return backup?.let { Managed(pkg, null, null, listOf(ManageAction.REINSTALL), it) }
         val expert = local.value.expertMode
         val refusal = Management.refusal(facts, manageRules, context.packageName, expert)
+        // Taken off the whole phone, there is no factory copy left to bring back: no Restore to offer.
+        val removedEverywhere = !facts.installed && facts.preinstalled &&
+            store.userActions(0, Long.MAX_VALUE, pkg).lastOrNull()?.action == ManageAction.REMOVE_SYSTEM.id
         val actions = Management.actions(facts, local.value.allowRemovePreinstalled)
             .takeUnless { refusal?.reason == Refusal.Reason.SELF }.orEmpty()
             .filter { refusal == null || Management.isUndo(it) }
+            .takeUnless { removedEverywhere }.orEmpty()
         val risk = if (refusal == null) Management.risk(facts, manageRules) else null
         val removable = refusal == null && facts.hasCode == true && facts.uid >= 0 && Management.isPackageName(facts.pkg) &&
             facts.preinstalled && facts.installed && !local.value.allowRemovePreinstalled
         val unlocks = facts.hasCode == true && !expert && Management.expertUnlocks(facts, manageRules, context.packageName)
         val lapsedAt = if (facts.installed && !facts.disabled && !facts.suspendedByShell)
             Freezes.lapsedSince(store.userActions(0, Long.MAX_VALUE, pkg))[pkg] else null
-        return Managed(pkg, facts, refusal, actions, backup, risk, removable, unlocks, lapsedAt)
+        return Managed(pkg, facts, refusal, actions, backup, risk, removable, unlocks, lapsedAt, removedEverywhere)
     }
 
     /** The current user's packages and backups, along with the device's system modules. */
@@ -511,7 +517,13 @@ class MonitorController(
         /** Nothing was installed: the backup has no trusted manifest or its APKs no longer match it. */
         BACKUP_UNAVAILABLE,
         /** Nothing was changed: a verifiable backup of the app could not be made. */
-        BACKUP_NOT_CREATED
+        BACKUP_NOT_CREATED,
+        /** The updates were taken off for every user; whether the app went too could not be confirmed. */
+        RESET_ONLY,
+        /** The phone maker refuses to change this app; its own sentence is quoted as evidence. */
+        VENDOR_BLOCKED,
+        /** The phone's policy blocked the change without naming the app as protected. */
+        POLICY_BLOCKED
     }
 
     /** [asRoot]: the change was tried as root, not by the monitor as the shell. [vendor]: the phone
@@ -541,10 +553,16 @@ class MonitorController(
      * records it. A monitor that is not running is started first, continuing the open session as
      * resuming would. An app deleted from here is first backed up, so it can be installed again.
      */
-    suspend fun manage(pkg: String, action: ManageAction): ManageResult = withContext(Dispatchers.IO) {
+    suspend fun manage(
+        pkg: String, action: ManageAction, keepData: Boolean = true, resetUpdates: Boolean = false
+    ): ManageResult = withContext(Dispatchers.IO) {
         // Starting the monitor goes through manageLock too (startOverShizuku), so it has to happen
         // before this lock is taken: inside, the start would wait on this very coroutine and time out.
         if (managedNow(pkg)?.let { action in it.actions } != true) return@withContext ManageResult(ManageStatus.FAILED)
+        // Rolling back updates clears every user's data and only fits a whole-phone removal.
+        if (resetUpdates && (keepData || action != ManageAction.REMOVE_SYSTEM ||
+                managedNow(pkg)?.facts?.updatedSystemApp != true)
+        ) return@withContext ManageResult(ManageStatus.FAILED)
         val service = ensureMonitor() ?: return@withContext ManageResult(ManageStatus.NO_MONITOR)
         manageLock.withLock {
             val failed = ManageResult(ManageStatus.FAILED)
@@ -563,7 +581,7 @@ class MonitorController(
             val backupIdentity = if (action == ManageAction.REINSTALL) {
                 backups.identity(pkg) ?: return@withLock ManageResult(ManageStatus.BACKUP_UNAVAILABLE)
             } else ""
-            val response = changePackage(service, pkg, action, backupIdentity)
+            val response = changePackage(service, pkg, action, backupIdentity, keepData, resetUpdates)
             val ok = response?.optBoolean("ok") == true
             val stillInstalled = if (action == ManageAction.UNINSTALL && !ok) runCatching {
                 JSONObject(service.packageState(pkg, false)).opt("installed") as? Boolean
@@ -575,9 +593,12 @@ class MonitorController(
                 PackageChangeFailure.NOT_APPLIED.name -> ManageStatus.NOT_APPLIED
                 PackageChangeFailure.UNVERIFIED.name -> ManageStatus.UNVERIFIED
                 PackageChangeFailure.BACKUP_UNVERIFIED.name -> ManageStatus.BACKUP_UNAVAILABLE
+                PackageChangeFailure.RESET_ONLY.name -> ManageStatus.RESET_ONLY
+                PackageChangeFailure.VENDOR_BLOCKED.name -> ManageStatus.VENDOR_BLOCKED
+                PackageChangeFailure.POLICY_BLOCKED.name -> ManageStatus.POLICY_BLOCKED
                 else -> if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) ManageStatus.UNVERIFIED else ManageStatus.FAILED
             }
-            if (ok || status == ManageStatus.UNVERIFIED) runCatching { shellPackages() }
+            if (ok || status == ManageStatus.UNVERIFIED || status == ManageStatus.RESET_ONLY) runCatching { shellPackages() }
             if (ok) store.insertUserAction(JiumiStore.UserAction(System.currentTimeMillis(), m.facts?.uid ?: m.backup?.uid ?: -1, pkg, action.id))
             appsChanged()
             refresh()
@@ -603,10 +624,13 @@ class MonitorController(
      * The answer has the monitor's shape: {"ok","output","failure"?,"running"?}.
      */
     private fun changePackage(
-        service: com.ybblab.jiumi.probe.IProbeService, pkg: String, action: ManageAction, backupIdentity: String = ""
+        service: com.ybblab.jiumi.probe.IProbeService, pkg: String, action: ManageAction, backupIdentity: String = "",
+        keepData: Boolean = true, resetUpdates: Boolean = false
     ): JSONObject? {
         val result = changeAsRoot(service, pkg, action)
-            ?: runCatching { JSONObject(service.managePackage(action.id, pkg, backupIdentity)) }.getOrNull()
+            ?: runCatching {
+                JSONObject(service.managePackage(action.id, pkg, backupIdentity, keepData, resetUpdates))
+            }.getOrNull()
         if (result != null) return result
         // A disconnected probe may have already sent the change. Do not start another attempt.
         return if (action == ManageAction.DISABLE || action == ManageAction.ENABLE) {

@@ -7,6 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 - The running card's app count now includes an app the system alone counted, so it agrees with the "accesses" figure beside it instead of reading "0 apps, 1 access".
+- A preinstalled app can now be taken off the whole phone, every user and work profile alike, from a link under its actions instead of only for this user; the confirmation says that the copy Jiumi keeps covers this user alone and cannot bring it back, and asks for the package name. Where the app carries an update, the same confirmation offers removing that update for every user first, which puts the app back on its factory version and clears its data. The change goes through the framework's installer, each step read back rather than trusted: a rollback that happened without the removal is reported as exactly that, and a refusal the phone maker wrote into its system log is shown as the phone blocking the change (probe protocol 35).
 
 ## [0.15.5] - 2026-12-14
 

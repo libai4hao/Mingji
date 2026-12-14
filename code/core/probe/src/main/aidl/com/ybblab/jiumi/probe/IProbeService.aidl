@@ -41,17 +41,25 @@ interface IProbeService {
     void shutdown();
     /**
      * Changes a package for the calling user: action "disable", "enable", "unsuspend", "uninstall"
-     * (removes it and its data for this user; other users keep theirs), "remove" (a preinstalled app, for this user only), "restore"
+     * (removes it and its data for this user; other users keep theirs), "remove" (a preinstalled app, for this user only,
+     * keeping its data when keepData), "removeSystem" (a preinstalled app for the whole phone, for every user: the
+     * shared APK is gone and only the phone's own image can bring it back), "restore"
      * (brings a removed preinstalled app back) or "reinstall" (installs the APKs the app backed up
      * under its external files, backups/<packageName>/). For reinstall, backupIdentity is the
      * authenticated manifest supplied from app-private storage; other actions pass an empty string.
+     * keepData applies to "remove" and "removeSystem". resetUpdates applies to "removeSystem" alone,
+     * never together with keepData: it first puts every user back on the factory version, which clears
+     * their data, and then removes the app.
      * Returns JSON {"ok":bool,"output":text}.
      * "failure", when known, is "PERMISSION_DENIED", "NOT_APPLIED" (the observed state differs from
-     * the requested state), or "UNVERIFIED" (the state could not be read after the command).
+     * the requested state), "UNVERIFIED" (the state could not be read after the command),
+     * "RESET_ONLY" (the updates were taken off for every user and the app is still installed) or
+     * "VENDOR_BLOCKED" (the phone maker's own refusal was found in its system log, quoted in "vendor").
      * "running", when available after a verified disable or removal, reports the observed process state.
-     * For disable and enable, "path" lists the attempted shell command and, when used, framework Binder.
+     * For disable and enable, "path" lists the attempted shell command and, when used, framework Binder;
+     * for "removeSystem" it names the installer that was asked.
      */
-    String managePackage(String action, String packageName, String backupIdentity);
+    String managePackage(String action, String packageName, String backupIdentity, boolean keepData, boolean resetUpdates);
     /**
      * The installation files of a third-party app owned by [uid] in the calling user: JSON
      * {"pkg","uid","versionCode","token","names":[…],"sizes":[…]}. The paths stay in the monitor;
