@@ -51,6 +51,20 @@ class JiumiStoreTest {
         assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
     }
 
+    @Test fun aRowWhoseUidIsUnknownIsNotHiddenByARule() {
+        val db = store.writableDatabase
+        store.insertAccess(db, access(uid = -1, pkg = null))
+        store.insertCall(db, JiumiStore.Call(NOW, NOW, -1, 1, null, "iface", "method", 1, "top", true))
+        store.insertConnection(db, JiumiStore.Connection(NOW, NOW, -1, "tcp", "1.2.3.4", 443, 1, "top", true))
+        store.insertProcess(db, JiumiStore.ProcessStart(NOW, 1, -1, "?", "provider", ""))
+        policy.value = MonitoringExclusions(listOf(MonitoringExclusions.Rule(PKG, UID, 0)))
+        // A uid the monitor could not resolve names no app, so no rule about an app can hide its rows.
+        assertEquals(1, store.accesses(NOW - MINUTE, NOW + MINUTE).size)
+        assertEquals(1, store.calls(NOW - MINUTE, NOW + MINUTE).size)
+        assertEquals(1, store.connections(NOW - MINUTE, NOW + MINUTE).size)
+        assertEquals(1, store.processStarts(NOW - MINUTE, NOW + MINUTE).size)
+    }
+
     @Test fun closingASessionEndsTheNewestOpenRow() {
         val db = store.writableDatabase
         assertTrue(store.insertAccess(db, access(source = "active")))
@@ -145,8 +159,8 @@ class JiumiStoreTest {
         answers = listOf("93.184.216.34", "2606:2800::1"), rcode = 0, count = 2
     )
 
-    private fun access(t: Long = NOW, source: String = "live") = JiumiStore.Access(
-        t = t, end = t, op = OP, uid = UID, pkg = PKG, attr = null, count = 1,
+    private fun access(t: Long = NOW, source: String = "live", uid: Int = UID, pkg: String? = PKG) = JiumiStore.Access(
+        t = t, end = t, op = OP, uid = uid, pkg = pkg, attr = null, count = 1,
         state = "top", screen = true, result = 0, proxied = false, source = source
     )
 

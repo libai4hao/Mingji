@@ -21,7 +21,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Copying the monitor's spool into the store: a page of events is stored and its cursor moves, and
- * events the monitor no longer holds are recorded as lost rather than vanishing.
+ * events the monitor no longer holds after a position read from the same spool are recorded as lost
+ * rather than vanishing.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -46,23 +47,83 @@ class JiumiSyncTest {
         assertTrue(store.monitorEvents(0, Long.MAX_VALUE).isEmpty())
     }
 
-    @Test fun aGapBeforeTheFirstEventIsRecordedAsLost() {
-        // The spool starts at 5, so 1 to 4 were dropped before this read.
+    @Test fun aGapAfterAPositionReadFromTheSameSpoolIsRecordedAsLost() {
+        // This record read up to 2, and the same spool now holds 5 onward: 3 and 4 were dropped.
+        knownPosition(seq = 2)
         val probe = FakeProbe(page(last = 5, events = listOf(accessEvent(5))))
         // The access, and the marker that says events are missing.
         assertEquals(2, sync.pullEvents(probe))
         val lost = store.monitorEvents(0, Long.MAX_VALUE).single()
         assertEquals("lost", lost.state)
-        assertEquals("4", lost.reason)
+        assertEquals("2", lost.reason)
         assertEquals(NOW, lost.t)
         assertEquals(5L, store.meta("event_seq"))
     }
 
     @Test fun eventsPastTheEndOfTheLastPageAreCountedAndTheCursorMoves() {
-        val probe = FakeProbe(page(last = 3, events = listOf(accessEvent(1))))
+        knownPosition(seq = 1)
+        val probe = FakeProbe(page(last = 4, events = listOf(accessEvent(2))))
         assertEquals(2, sync.pullEvents(probe))
         assertEquals("2", store.monitorEvents(0, Long.MAX_VALUE).single().reason)
-        assertEquals(3L, store.meta("event_seq"))
+        assertEquals(4L, store.meta("event_seq"))
+    }
+
+    @Test fun eventsBeforeAnUnknownPositionAreNotCalledLost() {
+        // The app's data was cleared while the spool kept going: the events before the first one read
+        // may be the ones the record that is gone already held.
+        val probe = FakeProbe(page(last = 60, events = listOf(accessEvent(50))))
+        assertEquals(1, sync.pullEvents(probe))
+        assertTrue(store.monitorEvents(0, Long.MAX_VALUE).isEmpty())
+        assertEquals(60L, store.meta("event_seq"))
+    }
+
+    @Test fun aSpoolOfAnotherEpochIsNotedAndNothingIsCalledLost() {
+        // The events-epoch file went missing and the spool answered under another epoch: what comes
+        // before this read cannot be told from what this record already holds.
+        knownPosition(epoch = EPOCH, seq = 40)
+        val probe = FakeProbe(page(epoch = EPOCH + 1, last = 45, events = listOf(accessEvent(45))))
+        assertEquals(2, sync.pullEvents(probe))
+        val note = store.monitorEvents(0, Long.MAX_VALUE).single()
+        assertEquals(EPOCH_CHANGED, note.state)
+        assertEquals("changed", note.reason)
+        assertEquals(EPOCH + 1, store.meta("event_epoch"))
+        assertEquals(45L, store.meta("event_seq"))
+    }
+
+    @Test fun aPageTooLargeForTheBinderIsAFailedReadNotData() {
+        knownPosition(seq = 1)
+        val probe = FakeProbe(page(last = 2, events = listOf(accessEvent(2))))
+        probe.broken = android.os.TransactionTooLargeException()
+        assertEquals(0, sync.pullEvents(probe))
+        assertEquals(1L, store.meta("event_seq"))
+        assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+        // The page is still there for the next sync, which reads it from the cursor that did not move.
+        probe.broken = null
+        assertEquals(1, sync.pullEvents(probe))
+        assertEquals(2L, store.meta("event_seq"))
+    }
+
+    @Test fun aMonitorThatDiedMidReadIsAFailedReadNotData() {
+        knownPosition(seq = 1)
+        val probe = FakeProbe(page(last = 2, events = listOf(accessEvent(2))))
+        probe.broken = android.os.RemoteException("monitor went away")
+        var reported: String? = null
+        val reporting = JiumiSync(store, AccessRules(listOf(AccessRules.Category("contacts", listOf(OP), emptyList(), emptyList())))) { what, _ ->
+            reported = what
+        }
+        assertEquals(0, reporting.pullEvents(probe))
+        assertEquals("monitor events not read", reported)
+        assertEquals(1L, store.meta("event_seq"))
+        assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+    }
+
+    @Test fun anEventWhoseUidIsUnknownIsKeptEvenWhenRulesExist() {
+        policy.value = MonitoringExclusions(listOf(MonitoringExclusions.Rule(PKG, UID, 0)))
+        // A caller the monitor could not resolve names no app, so no rule about one can hide it.
+        val probe = FakeProbe(page(last = 2, events = listOf(accessEvent(1, uid = -1, pkg = null), callEvent(2, uid = -1))))
+        assertEquals(2, sync.pullEvents(probe))
+        assertEquals(-1, store.accesses(NOW - MINUTE, NOW + MINUTE).single().uid)
+        assertEquals(1, store.calls(NOW - MINUTE, NOW + MINUTE).size)
     }
 
     @Test fun anExcludedAppIsNotCopied() {
@@ -155,20 +216,36 @@ class JiumiSyncTest {
             buildList { while (c.moveToNext()) add(c.getString(0)) }
         }
 
-    private fun accessEvent(seq: Long, t: Long = NOW) = JSONObject()
-        .put("seq", seq).put("t", t).put("kind", "access").put("op", OP).put("uid", UID).put("pkg", PKG)
+    private fun accessEvent(seq: Long, t: Long = NOW, uid: Int = UID, pkg: String? = PKG) = JSONObject()
+        .put("seq", seq).put("t", t).put("kind", "access").put("op", OP).put("uid", uid).put("pkg", pkg ?: JSONObject.NULL)
         .put("count", 1).put("state", "top").put("screen", true).put("result", 0).put("flags", 0)
 
-    private fun page(last: Long, events: List<JSONObject>, more: Boolean = false) = JSONObject()
-        .put("epoch", EPOCH).put("first", 1L).put("last", last).put("more", more)
+    private fun callEvent(seq: Long, t: Long = NOW, uid: Int = UID, process: String? = PKG) = JSONObject()
+        .put("seq", seq).put("t", t).put("kind", "call").put("uid", uid).put("pid", 1).put("process", process ?: JSONObject.NULL)
+        .put("iface", "IClipboardService").put("method", "getPrimaryClip").put("count", 1).put("state", "top")
+        .put("screen", true).put("thread", "main")
+
+    private fun page(last: Long, events: List<JSONObject>, more: Boolean = false, epoch: Long = EPOCH) = JSONObject()
+        .put("epoch", epoch).put("first", 1L).put("last", last).put("more", more)
         .put("events", JSONArray(events)).toString()
+
+    /** Puts the store where a previous read of the spool that answers with [epoch] left it. */
+    private fun knownPosition(epoch: Long = EPOCH, seq: Long = 2L) {
+        val db = store.writableDatabase
+        store.setMeta(db, "event_epoch", epoch)
+        store.setMeta(db, "event_seq", seq)
+    }
 
     /** The monitor, answering with pages in the order they are handed over and nothing else. */
     private class FakeProbe(vararg pages: String) : IProbeService.Stub() {
         private val pages = pages.toMutableList()
         var counts: (Int) -> String = { "{\"slots\":[],\"more\":false}" }
-        override fun readEvents(epoch: Long, afterSeq: Long, max: Int): String =
-            if (pages.isEmpty()) emptyPage(epoch, afterSeq) else pages.removeAt(0)
+        /** Thrown by every read of the spool instead of an answer. */
+        var broken: Throwable? = null
+        override fun readEvents(epoch: Long, afterSeq: Long, max: Int): String {
+            broken?.let { throw it }
+            return if (pages.isEmpty()) emptyPage(epoch, afterSeq) else pages.removeAt(0)
+        }
 
         override fun readDiscreteHistory(fromTime: Long, offset: Int, max: Int): String =
             JSONObject().put("events", JSONArray()).put("next", 0).put("more", false).toString()

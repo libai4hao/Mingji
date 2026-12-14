@@ -72,11 +72,18 @@ class AccessRules(
             val list = root.getJSONArray("categories")
             fun JSONObject.strings(key: String) = optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
             val groups = root.optJSONArray("groups") ?: JSONArray()
+            val categories = (0 until list.length()).map { i ->
+                val item = list.getJSONObject(i)
+                val category = Category(item.getString("id"), item.strings("ops"), item.strings("calls"), item.strings("recordedAs"))
+                // A category that tracks neither an operation nor a call would silently match nothing.
+                require(category.ops.isNotEmpty() || category.calls.isNotEmpty()) {
+                    "access_categories.json: ${item.getString("id")} tracks nothing"
+                }
+                category
+            }
+            require(categories.isNotEmpty()) { "access_categories.json: no categories" }
             return AccessRules(
-                (0 until list.length()).map { i ->
-                    val item = list.getJSONObject(i)
-                    Category(item.getString("id"), item.strings("ops"), item.strings("calls"), item.strings("recordedAs"))
-                },
+                categories,
                 (0 until groups.length()).map { i ->
                     val item = groups.getJSONObject(i)
                     Group(item.getString("id"), item.strings("categories"), item.optString("icon"))

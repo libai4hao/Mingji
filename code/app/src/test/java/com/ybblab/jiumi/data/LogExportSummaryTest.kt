@@ -84,6 +84,25 @@ class LogExportSummaryTest {
     }
 
     @Test
+    fun aKindWithAPipeIsEscapedSoTheTableKeepsItsColumns() {
+        val text = LogExport.summary(
+            Report(from = 0, groups = emptyList(), apps = listOf(summary()),
+                timeline = listOf(LogEntry(key, access(1_000, "cat|contacts"))),
+                groupOf = mapOf("cat|contacts" to "group|personal")),
+            0, 60_000, { "微信" }, only = key)
+
+        assertTrue(text.contains("| group\\|personal | cat\\|contacts | 1 | 0 |"))
+    }
+
+    @Test
+    fun aReasonWithAPipeOrALineBreakIsEscapedSoTheStartsTableKeepsItsColumns() {
+        val text = LogExport.summary(report(summary()), 0, 60_000, { "微信|Beta" }, only = key,
+            starts = listOf(start(1_000, reason = "broadcast|x", component = "com.tencent.mm/.B\ny")))
+
+        assertTrue(text.contains("| 微信\\|Beta | broadcast\\|x | com.tencent.mm/.B y | 1 |"))
+    }
+
+    @Test
     fun theAboutLinesCarryTheFiguresTheSystemReports() {
         val profile = AppProfile(
             pkg = "com.tencent.mm", versionName = "8.0.80", versionCode = 3220, targetSdk = 34, minSdk = 24,

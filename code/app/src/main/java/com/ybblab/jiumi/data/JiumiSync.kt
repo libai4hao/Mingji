@@ -136,16 +136,25 @@ class JiumiSync(
         var epoch = store.meta(KEY_EVENT_EPOCH)
         var after = store.meta(KEY_EVENT_SEQ)
         while (true) {
-            val page = JSONObject(service.readEvents(epoch, after, PAGE))
+            val page = try {
+                JSONObject(service.readEvents(epoch, after, PAGE))
+            } catch (error: android.os.RemoteException) {
+                // The page did not arrive. What was stored stays, the cursor with it, and the next
+                // sync asks for the same page again.
+                android.util.Log.w(TAG, "monitor events not read", error)
+                onFailure("monitor events not read", error)
+                return stored
+            }
             val pageEpoch = page.getLong("epoch")
             val last = page.getLong("last")
             val more = page.getBoolean("more")
             val events = page.getJSONArray("events")
+            // The spool answers from its start unless the cursor is one of its own epoch, inside its
+            // sequence. Only a cursor it honoured says which events were dropped before this read:
+            // with another epoch, or a record that never read this spool, the events before the first
+            // one read may have been read already, so nothing among them is called lost.
             val cursorValid = pageEpoch == epoch && after in 0..last
-            if (!cursorValid) {
-                // A pre-epoch database already acknowledged the old spool's missing prefix.
-                after = if (epoch == 0L && after > 0) (page.getLong("first") - 1).coerceIn(0L, last) else 0L
-            }
+            if (!cursorValid) after = 0L
             if (events.length() == 0 && after == last && cursorValid) break
             check(!more || events.length() > 0) { "Empty event page with more rows" }
             val db = store.writableDatabase
@@ -157,22 +166,31 @@ class JiumiSync(
                     val event = events.getJSONObject(i)
                     val sequence = event.getLong("seq")
                     check(sequence > after && sequence <= last) { "Invalid event sequence" }
-                    if (sequence - after > 1L) {
+                    if (cursorValid && sequence - after > 1L) {
                         lost += sequence - after - 1
                         if (lossTime == 0L) lossTime = event.getLong("t")
                     }
-                    if (!exclusions.blocksEvent(event)) {
+                    // A uid the monitor could not resolve names no app, so no rule about one can
+                    // block what it recorded.
+                    val resolved = !event.has("uid") || event.getInt("uid") >= 0
+                    if (!resolved || !exclusions.blocksEvent(event)) {
                         apply(db, event)
                         stored++
                     }
                     after = sequence
                 }
                 if (!more && last > after) {
-                    lost += last - after
+                    if (cursorValid) lost += last - after
                     after = last
                     if (lossTime == 0L) lossTime = System.currentTimeMillis()
                 }
                 if (lost > 0) store.insertMonitorEvent(db, JiumiStore.MonitorEvent(lossTime, "lost", lost.toString()))
+                if (pageEpoch != epoch && epoch != 0L) {
+                    // The spool is not the one this record was read from: the events before this read
+                    // cannot be told from the ones it already holds, so the record says so instead.
+                    store.insertMonitorEvent(db, JiumiStore.MonitorEvent(System.currentTimeMillis(), EPOCH_CHANGED, "changed"))
+                    stored++
+                }
                 epoch = pageEpoch
                 store.setMeta(db, KEY_EVENT_EPOCH, epoch)
                 store.setMeta(db, KEY_EVENT_SEQ, after)

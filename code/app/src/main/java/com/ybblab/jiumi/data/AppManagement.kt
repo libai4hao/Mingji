@@ -101,8 +101,13 @@ class ManageRules(
         fun parse(text: String): ManageRules {
             val root = JSONObject(text)
             fun strings(name: String) = root.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()
-            return ManageRules(strings("sharedUsers"), strings("protectedPackages"), strings("cautionPackages"),
+            val rules = ManageRules(strings("sharedUsers"), strings("protectedPackages"), strings("cautionPackages"),
                 strings("cautionPrefixes").toList(), strings("corePackages"))
+            // A list that is missing or empty would leave what it protects open to the expert mode:
+            // the rules are refused rather than read as protecting nothing.
+            require(listOf("sharedUsers", "protectedPackages", "cautionPackages", "cautionPrefixes", "corePackages")
+                .all { strings(it).isNotEmpty() }) { "manage.json: a list is missing or empty" }
+            return rules
         }
     }
 }

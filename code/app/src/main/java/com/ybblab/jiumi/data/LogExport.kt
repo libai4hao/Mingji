@@ -54,55 +54,63 @@ class LogExport(
                 zip.write(content.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
-            fun csv(path: String, header: List<String>, rows: Sequence<List<Any?>>) {
+            // [rows] hands each row over as it is read, so a table of the whole window is never held.
+            fun csv(path: String, header: List<String>, rows: (emit: (List<Any?>) -> Unit) -> Unit) {
                 zip.putNextEntry(ZipEntry(path))
                 val writer = zip.bufferedWriter(Charsets.UTF_8)
                 writer.write(BOM)
                 writer.write(Csv.row(header))
-                rows.forEach { writer.write(Csv.row(it)) }
+                rows { writer.write(Csv.row(it)) }
                 writer.flush()
                 zip.closeEntry()
             }
 
             text("README.txt", if (only == null) readme else readme + "\n" + only.pkg + " " + label(only) + "\n")
-            val starts = store.processStarts(from, to, uid).filter { only == null || it.appKey == only }
-            text("summary.md", summary(shown, from, to, label, only, about(profile), starts))
+            val starts = store.processStarts(from, to, uid)
+            text("summary.md", summary(shown, from, to, label, only, about(profile), starts.filter { only == null || it.appKey == only }))
             profile?.let { text("app/profile.json", it.toJson().toString(2)) }
-            csv("timeline.csv", TIMELINE_HEADER, timelineRows(shown, label, name))
-            csv("sessions.csv", listOf("id", "start", "end", "covered_minutes", "interruptions", "lost_records", "last_seen"),
-                sessions.asSequence().map { s ->
-                    listOf(s.session.id, Csv.time(s.session.start), Csv.time(s.session.end), s.coverage.coveredMs / 60_000,
-                        s.coverage.interruptions, s.coverage.lostEvents, Csv.time(s.coverage.lastSeen))
-                })
+            csv("timeline.csv", TIMELINE_HEADER) { emit -> timelineRows(shown, label, name).forEach(emit) }
+            csv("sessions.csv", listOf("id", "start", "end", "covered_minutes", "interruptions", "lost_records", "last_seen")) { emit ->
+                sessions.forEach { s ->
+                    emit(listOf(s.session.id, Csv.time(s.session.start), Csv.time(s.session.end), s.coverage.coveredMs / 60_000,
+                        s.coverage.interruptions, s.coverage.lostEvents, Csv.time(s.coverage.lastSeen)))
+                }
+            }
             csv("raw/accesses.csv", listOf("time", "time_ms", "end_time", "op", "uid", "package", "attribution", "count", "state",
-                "screen_on", "result", "proxied", "source"),
-                store.accesses(from, to, uid).asSequence().map { a ->
-                    listOf(Csv.time(a.t), a.t, Csv.time(a.end), a.op, a.uid, a.pkg, a.attr, a.count, a.state, a.screen, a.result,
-                        a.proxied, a.source)
-                })
+                "screen_on", "result", "proxied", "source")) { emit ->
+                store.forEachAccess(from, to, uid) { a ->
+                    emit(listOf(Csv.time(a.t), a.t, Csv.time(a.end), a.op, a.uid, a.pkg, a.attr, a.count, a.state, a.screen, a.result,
+                        a.proxied, a.source))
+                }
+            }
             csv("raw/calls.csv", listOf("time", "time_ms", "end_time", "uid", "pid", "process", "thread", "interface", "method",
-                "count", "state", "screen_on"),
-                store.calls(from, to, uid).asSequence().map { c ->
-                    listOf(Csv.time(c.t), c.t, Csv.time(c.end), c.uid, c.pid, c.process, c.thread, c.iface, c.method, c.count,
-                        c.state, c.screen)
-                })
+                "count", "state", "screen_on")) { emit ->
+                store.forEachCall(from, to, uid) { c ->
+                    emit(listOf(Csv.time(c.t), c.t, Csv.time(c.end), c.uid, c.pid, c.process, c.thread, c.iface, c.method, c.count,
+                        c.state, c.screen))
+                }
+            }
             csv("raw/connections.csv", listOf("time", "time_ms", "end_time", "uid", "protocol", "address", "port", "sockets",
-                "state", "screen_on", "sent_bytes", "received_bytes", "sent_in_background_bytes"),
-                store.connections(from, to, uid).asSequence().map { c ->
-                    listOf(Csv.time(c.t), c.t, Csv.time(c.end), c.uid, c.proto, c.addr, c.port, c.count, c.state, c.screen,
-                        c.sent, c.received, c.sentUnattended)
-                })
-            csv("raw/dns.csv", listOf("time", "time_ms", "end_time", "uid", "domain", "query_type", "answers", "result", "lookups"),
-                store.lookups(from, to, uid).asSequence().map { l ->
-                    listOf(Csv.time(l.t), l.t, Csv.time(l.end), l.uid, l.domain, l.type, l.answers.joinToString(";").ifEmpty { null },
-                        l.rcode, l.count)
-                })
-            csv("raw/process_starts.csv", listOf("time", "time_ms", "pid", "uid", "process", "reason", "component"),
-                store.processStarts(from, to, uid).asSequence().map { p ->
-                    listOf(Csv.time(p.t), p.t, p.pid, p.uid, p.process, p.reason, p.component)
-                })
-            csv("raw/monitor_events.csv", listOf("time", "time_ms", "state", "reason"),
-                store.monitorEvents(from, to).asSequence().map { e -> listOf(Csv.time(e.t), e.t, e.state, e.reason) })
+                "state", "screen_on", "sent_bytes", "received_bytes", "sent_in_background_bytes")) { emit ->
+                store.forEachConnection(from, to, uid) { c ->
+                    emit(listOf(Csv.time(c.t), c.t, Csv.time(c.end), c.uid, c.proto, c.addr, c.port, c.count, c.state, c.screen,
+                        c.sent, c.received, c.sentUnattended))
+                }
+            }
+            csv("raw/dns.csv", listOf("time", "time_ms", "end_time", "uid", "domain", "query_type", "answers", "result", "lookups")) { emit ->
+                store.forEachLookup(from, to, uid) { l ->
+                    emit(listOf(Csv.time(l.t), l.t, Csv.time(l.end), l.uid, l.domain, l.type, l.answers.joinToString(";").ifEmpty { null },
+                        l.rcode, l.count))
+                }
+            }
+            csv("raw/process_starts.csv", listOf("time", "time_ms", "pid", "uid", "process", "reason", "component")) { emit ->
+                starts.forEach { p ->
+                    emit(listOf(Csv.time(p.t), p.t, p.pid, p.uid, p.process, p.reason, p.component))
+                }
+            }
+            csv("raw/monitor_events.csv", listOf("time", "time_ms", "state", "reason")) { emit ->
+                store.forEachMonitorEvent(from, to) { e -> emit(listOf(Csv.time(e.t), e.t, e.state, e.reason)) }
+            }
             diagnostics.forEach { (path, bytes) ->
                 zip.putNextEntry(ZipEntry("diagnostics/$path"))
                 zip.write(bytes)
@@ -196,7 +204,7 @@ class LogExport(
                 val cells = listOf(label(a.key), a.key.pkg.orEmpty(), a.key.uid, a.kind.id, a.accesses, a.calls, a.denied,
                     a.background, startsByKey[a.key].orEmpty().size, a.destinations, a.traffic?.tx ?: "", a.traffic?.rx ?: "",
                     a.categories.joinToString(", ") { kind -> report.groupOf[kind]?.let { "$it/$kind" } ?: kind })
-                appendLine(cells.joinToString(" | ", "| ", " |") { it.toString().replace("|", "\\|").replace("\n", " ") })
+                appendLine(cells.joinToString(" | ", "| ", " |") { cell(it) })
             }
             if (about.isNotEmpty()) {
                 appendLine()
@@ -214,7 +222,7 @@ class LogExport(
                 appendLine("| group | kind_of_data | times | refused | first | last |")
                 appendLine("|---|---|---|---|---|---|")
                 rows.forEach { (kind, t) ->
-                    appendLine("| ${report.groupOf[kind] ?: "-"} | $kind | ${t.count} | ${t.refused} | " +
+                    appendLine("| ${cell(report.groupOf[kind] ?: "-")} | ${cell(kind)} | ${t.count} | ${t.refused} | " +
                         "${Csv.time(t.first) ?: "-"} | ${Csv.time(t.last) ?: "-"} |")
                 }
             }
@@ -230,10 +238,13 @@ class LogExport(
                     .sortedWith(compareByDescending<Map.Entry<Triple<AppKey, String, String>, Int>> { it.value }
                         .thenBy { it.key.second })
                     .take(MAX_STARTS).forEach { (k, count) ->
-                        appendLine("| ${label(k.first)} | ${k.second.ifEmpty { "-" }} | ${k.third.ifEmpty { "-" }} | $count |")
+                        appendLine("| ${cell(label(k.first))} | ${cell(k.second.ifEmpty { "-" })} | ${cell(k.third.ifEmpty { "-" })} | $count |")
                     }
             }
         }
+
+        /** A cell of a Markdown table: a pipe would end it, and a line break would end the row. */
+        private fun cell(value: Any?): String = value.toString().replace("|", "\\|").replace("\n", " ")
 
         /** What a window read per kind of data: how often, how much was refused, and when. */
         private class KindTotals {

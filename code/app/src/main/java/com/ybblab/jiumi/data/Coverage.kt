@@ -40,6 +40,8 @@ object Coverage {
         }
         for (e in events.sortedBy { it.t }) {
             if (e.t > until) continue
+            // A note that the spool's epoch changed says nothing about the monitor running or not.
+            if (e.state == EPOCH_CHANGED) continue
             // The monitor usually starts just before the session opens: it was running at the start.
             if (e.t < start) {
                 if (start - e.t <= MAX_GAP_MS && e.state != "lost") { last = start; stopped = e.state == "stop" }

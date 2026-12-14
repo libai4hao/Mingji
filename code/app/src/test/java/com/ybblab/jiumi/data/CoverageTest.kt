@@ -88,6 +88,19 @@ class CoverageTest {
         assertEquals(0L, unreadable.lostEvents)
     }
 
+    @Test fun aNoteThatTheSpoolChangedIsNeitherAHeartbeatNorALoss() {
+        // The note says the record could not tell what came before a read; it does not say the monitor
+        // was or was not running, so it covers nothing and breaks nothing.
+        val r = compute(
+            0, 900_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(600_000, EPOCH_CHANGED, "changed")
+        )
+        assertEquals(300_000L, r.coveredMs)
+        assertEquals(0, r.interruptions)
+        assertEquals(0L, r.lostEvents)
+        assertEquals(300_000L, r.lastSeen)
+    }
+
     @Test fun aMonitorStartedJustBeforeTheSessionCountsFromItsStart() {
         val r = compute(
             600_000, 900_000, now = Long.MAX_VALUE,
