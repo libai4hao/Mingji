@@ -241,6 +241,10 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         val rcode: Int, val count: Int
     )
 
+    /**
+     * Writes a batch of lookups as one transaction: all of them or none. A row that cannot be written
+     * raises, so the caller keeps what it passed instead of taking a failed write for a stored one.
+     */
     fun insertLookups(lookups: List<Lookup>) {
         if (lookups.isEmpty()) return
         val db = writableDatabase
@@ -249,10 +253,13 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
             val policy = exclusions
             for (l in lookups) {
                 if (policy.blocks(l.uid, null, l.t, l.end)) continue
-                db.insert("dns", null, ContentValues().apply {
+                // insertOrThrow rather than insert, which turns a failure into -1 and logs it: a row that
+                // did not reach the disk must raise here, or the caller takes it for written and drops it.
+                val row = db.insertOrThrow("dns", null, ContentValues().apply {
                     put("t", l.t); put("end_t", l.end); put("uid", l.uid); put("domain", l.domain); put("qtype", l.type)
                     put("answers", l.answers.joinToString(",")); put("rcode", l.rcode); put("count", l.count)
                 })
+                check(row != -1L) { "a lookup was not written" }
             }
             db.setTransactionSuccessful()
         } finally {

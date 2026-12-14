@@ -119,6 +119,32 @@ class JiumiStoreTest {
         assertEquals(listOf(PKG), storedOpPackages())
     }
 
+    @Test fun aLookupIsWrittenAndReadBack() {
+        store.insertLookups(listOf(lookup()))
+        val row = store.lookups(NOW - MINUTE, NOW + MINUTE).single()
+        assertEquals("example.com", row.domain)
+        assertEquals(UID, row.uid)
+        assertEquals(2, row.count)
+        assertEquals(0, row.rcode)
+        assertEquals(listOf("93.184.216.34", "2606:2800::1"), row.answers)
+    }
+
+    @Test fun aLookupOfAnExcludedAppIsNotWritten() {
+        policy.value = MonitoringExclusions(listOf(MonitoringExclusions.Rule(PKG, UID, 0)))
+        store.insertLookups(listOf(lookup()))
+        assertTrue(store.lookups(0).isEmpty())
+    }
+
+    @Test fun lookupsOfOneAppCanBeReadBackOnTheirOwn() {
+        store.insertLookups(listOf(lookup(), lookup(uid = OTHER_UID, domain = "example.net")))
+        assertEquals(listOf("example.net"), store.lookups(0, uid = OTHER_UID).map { it.domain })
+    }
+
+    private fun lookup(t: Long = NOW, uid: Int = UID, domain: String = "example.com") = JiumiStore.Lookup(
+        t = t, end = t + 500, uid = uid, domain = domain, type = 1,
+        answers = listOf("93.184.216.34", "2606:2800::1"), rcode = 0, count = 2
+    )
+
     private fun access(t: Long = NOW, source: String = "live") = JiumiStore.Access(
         t = t, end = t, op = OP, uid = UID, pkg = PKG, attr = null, count = 1,
         state = "top", screen = true, result = 0, proxied = false, source = source

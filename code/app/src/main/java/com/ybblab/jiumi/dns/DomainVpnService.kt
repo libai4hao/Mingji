@@ -102,7 +102,7 @@ class DomainVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         connectivity = getSystemService(ConnectivityManager::class.java)
-        recorder = DomainRecorder((application as JiumiApp).store)
+        recorder = DomainRecorder { (application as JiumiApp).store.insertLookups(it) }
         connectivity.registerNetworkCallback(NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), networkCallback)
@@ -179,7 +179,8 @@ class DomainVpnService : VpnService() {
         tcpEndpoint = tcp
         reader = Thread({ readLoop(input, tcp) }, "dns-vpn").apply { start() }
         flusher = Executors.newSingleThreadScheduledExecutor().apply {
-            scheduleWithFixedDelay({ runCatching { recorder.flush() } }, FLUSH_S, FLUSH_S, TimeUnit.SECONDS)
+            scheduleWithFixedDelay({ runCatching { recorder.flush() } }, DomainRecorder.FLUSH_MS, DomainRecorder.FLUSH_MS,
+                TimeUnit.MILLISECONDS)
             scheduleWithFixedDelay(tcp::tick, 250, 250, TimeUnit.MILLISECONDS)
         }
         _running.value = true
@@ -341,7 +342,8 @@ class DomainVpnService : VpnService() {
         flusher?.shutdownNow(); flusher = null
         runCatching { tun?.close() }; tun = null; output = null
         tcpEndpoint?.clear(); tcpEndpoint = null
-        runCatching { recorder.flush() }
+        // The last chance to write what the store refused earlier; it waits for no retry interval.
+        runCatching { recorder.flush(force = true) }
         _running.value = false
     }
 
@@ -361,7 +363,6 @@ class DomainVpnService : VpnService() {
         private const val RESEND_MS = 1_000L
         private const val TCP_TIMEOUT_MS = 3_000
         private const val MAX_IN_FLIGHT = 64
-        private const val FLUSH_S = 5L
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running.asStateFlow()
@@ -398,9 +399,18 @@ class DomainVpnService : VpnService() {
 /**
  * Lookups waiting to be stored: repeats of one name by one app within a flush are kept as one row
  * with a count, as an app asks the same name again and again.
+ *
+ * A batch leaves [pending] only once [write] has taken it. A store that cannot — a full disk, a lock
+ * held elsewhere, a transaction that fails — hands it back to be merged with what came in meanwhile,
+ * rather than losing what this phone observed; a store that keeps failing is asked again at growing
+ * intervals instead of on every flush.
  */
-class DomainRecorder(private val store: JiumiStore) {
+class DomainRecorder(private val write: (List<JiumiStore.Lookup>) -> Unit) {
     private val pending = LinkedHashMap<Triple<Int, String, Int>, JiumiStore.Lookup>()
+    private var failures = 0
+    private var nextAttempt = 0L
+    /** Lookups dropped because [pending] was full while the store stayed unwritable. */
+    private var dropped = 0
 
     fun add(t: Long, uid: Int, name: String, type: Int, answers: List<String>, rcode: Int) {
         // Reverse lookups name an address, not a place an app goes.
@@ -408,18 +418,53 @@ class DomainRecorder(private val store: JiumiStore) {
         val key = Triple(uid, name, type)
         synchronized(pending) {
             val seen = pending[key]
-            pending[key] = if (seen == null) JiumiStore.Lookup(t, t, uid, name, type, answers.take(MAX_ANSWERS), rcode, 1)
-            else seen.copy(end = maxOf(seen.end, t), answers = (seen.answers + answers).distinct().take(MAX_ANSWERS),
-                rcode = rcode, count = seen.count + 1)
+            if (seen != null) {
+                pending[key] = seen.copy(end = maxOf(seen.end, t), answers = (seen.answers + answers).distinct().take(MAX_ANSWERS),
+                    rcode = rcode, count = seen.count + 1)
+            } else {
+                // A store unwritable for hours must not grow this map without end: the oldest name goes,
+                // counted, and the newest stay.
+                if (pending.size >= MAX_PENDING) { pending.remove(pending.keys.first()); dropped++ }
+                pending[key] = JiumiStore.Lookup(t, t, uid, name, type, answers.take(MAX_ANSWERS), rcode, 1)
+            }
         }
     }
 
-    fun flush() {
+    /**
+     * Writes what is waiting. [now] is the caller's clock; [force] ignores the wait after a failure,
+     * which the last flush as the service shuts down has no next attempt to spend it on.
+     */
+    fun flush(now: Long = System.currentTimeMillis(), force: Boolean = false) {
+        if (!force && now < nextAttempt) return
         val batch = synchronized(pending) { pending.values.toList().also { pending.clear() } }
-        store.insertLookups(batch)
+        if (batch.isEmpty()) return
+        runCatching { write(batch) }
+            .onSuccess { failures = 0; nextAttempt = 0; dropped = 0 }
+            .onFailure { e ->
+                synchronized(pending) { for (l in batch) requeue(l) }
+                failures++
+                nextAttempt = now + minOf(RETRY_MAX_MS, FLUSH_MS shl failures.coerceIn(1, 4))
+                Log.w(TAG, "${batch.size} lookups not written, kept for another try" +
+                    (if (dropped > 0) "; $dropped dropped while the queue was full" else ""), e)
+            }
     }
 
-    private companion object {
+    /** Puts a batch the store would not take back, merged by name with what came in meanwhile. */
+    private fun requeue(l: JiumiStore.Lookup) {
+        val key = Triple(l.uid, l.domain, l.type)
+        val seen = pending[key]
+        if (seen == null) { pending[key] = l; return }
+        pending[key] = seen.copy(t = l.t, end = maxOf(seen.end, l.end), count = seen.count + l.count,
+            answers = (l.answers + seen.answers).distinct().take(MAX_ANSWERS))
+    }
+
+    internal companion object {
         const val MAX_ANSWERS = 16
+        /** How often the service flushes, and so how long the first wait after a failure is. */
+        const val FLUSH_MS = 5_000L
+        const val RETRY_MAX_MS = 60_000L
+        /** What is held while the store refuses to write, one entry per name one app asked. */
+        const val MAX_PENDING = 4_096
+        const val TAG = "DomainRecorder"
     }
 }
