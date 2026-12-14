@@ -74,7 +74,7 @@ JiumiStore（jiumi.db）
 
 同一处也不再为每条记录造对象：各类数据的总数、后台占比与最后时间在读到记录时累加（`ReportBuilder.categorySummaries`），不再先铺一张“每条记录一个 Event”的表，也不再为每条记录造 `AppKey to 记录` 的中间列表——30 天窗口约 42 万条，这几处原本各复制一遍。
 
-窗口也不再整个读进内存：报告先问窗口里有哪些 uid（`JiumiStore.uids`），一次只查一个 uid 的记录并逐片累加。跨行判定本来只在同一个 uid 内发生（`AccessIndex` 按 `AppKey` 分桶、`Overlap.absorb` 的候选键是调用方自己的 `AppKey`），所以逐片的结果与整窗相同；30 天窗口的系统报告峰值从约 130 MB 降到约 100 MB，代价是构建慢约 0.3 秒（179 个 uid 各读一次，而原先整窗一次）。
+窗口也不再整个读进内存：报告先问窗口里有哪些 uid（`JiumiStore.uids`），一次只查一个 uid 的记录并逐片累加。跨行判定本来只在同一个 uid 内发生（`AccessIndex` 按 `AppKey` 分桶、`Overlap.absorb` 的候选键是调用方自己的 `AppKey`），所以逐片的结果与整窗相同；30 天窗口冷启动后首次构建的系统报告峰值从 129 MB 降到 71 MB，七天的视图也从 105 MB 降到 88 MB，代价是构建慢约 0.15 秒（179 个 uid 各读一次，而原先整窗一次）。
 
 另有两条“系统自己的记录”，由 `JiumiSync` 定期读取并写入同一数据库：
 
