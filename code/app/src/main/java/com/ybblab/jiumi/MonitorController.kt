@@ -1220,7 +1220,7 @@ class MonitorController(
                 if (!pairing.isShellReady) return Problem.CONNECT
             }
             val grants = pairing.shell(ownPermissionsCommand()) ?: return Problem.CONNECT
-            if (grants.exitCode != 0) android.util.Log.w(TAG, "Wireless ADB optional grants exited with ${grants.exitCode}")
+            if (grants.exitCode != 0) android.util.Log.w(TAG, "Wireless ADB optional grants not all applied (exit ${grants.exitCode})")
             val start = pairing.shell(probe.startCommand(probeConfiguration())) ?: return Problem.CONNECT
             if (start.exitCode != 0) {
                 android.util.Log.w(TAG, "Wireless ADB probe launch exited with ${start.exitCode}")
@@ -1240,7 +1240,7 @@ class MonitorController(
         val result = try {
             networkAdb.use { shell ->
                 val grants = shell.shell(ownPermissionsCommand())
-                if (grants.exitCode != 0) android.util.Log.w(TAG, "Network ADB optional grants exited with ${grants.exitCode}")
+                if (grants.exitCode != 0) android.util.Log.w(TAG, "Network ADB optional grants not all applied (exit ${grants.exitCode})")
                 launchExitCode = shell.shell(probe.startCommand(probeConfiguration())).exitCode
             }
         } catch (error: CancellationException) {
@@ -1897,7 +1897,11 @@ class MonitorController(
         }
     }
 
-    /** These grants change only this app: restoring Wireless debugging later and reading per-app traffic. */
+    /**
+     * These grants change only this app: restoring Wireless debugging later and reading per-app traffic.
+     * Any of them can be refused where the phone keeps the shell from granting it, and the monitor starts
+     * either way; the code only says that not all of them were applied.
+     */
     private fun ownPermissionsCommand(): String {
         val pkg = context.packageName
         return "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS; " +

@@ -34,6 +34,7 @@ App 侧负责启动的类与入口：
 - `access/AccessMethod`、`RootShell`、`ShizukuShell`：按所选方式启动探针。
 - `AirModePairingManager`（`core/adb`）：无线调试的配对、发现与重连编排；配对状态与本地 ADB 密钥保存在 App 私有目录，一次连接尝试的细节（候选端点顺序、密钥、健康与身份校验、回环端口核对）在 `AdbConnectAttempt`。
 - `ProbeLaunch`：探针启动参数（包名、协议版本、APK 路径）与启动前的前置检查。
+- 包名形状由 `ProbeProtocol.isPackageName` 一处判定，启动侧与探针侧各查一次：`ProbeLaunch` 拼 shell 命令前查，`ProbeMain` 在把包名拼成 spool 路径、查包之前再查，所以一条不是包名的参数既进不了命令，也说不出探针往哪写。
 
 协议版本 `ProbeProtocol.VERSION` 在连接建立时校验，只允许与 App 同版本的探针接入。
 

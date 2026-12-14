@@ -61,6 +61,9 @@ object ProbeMain {
             if (Process.myUid() != ProbeProtocol.SHELL_UID) exit(0, "refusing to run as uid ${Process.myUid()}")
             if (args.size != 3 || args[1].toIntOrNull() != ProbeProtocol.VERSION) exit(0, "unexpected arguments")
             val packageName = args[0]
+            // Before this name is turned into the directory the monitor writes into, or used to look the
+            // package up: only a real package name gets past here.
+            if (!ProbeProtocol.isPackageName(packageName)) exit(0, "argument is not a package name")
             val apkPath = args[2]
             if (!acquireLock(packageName)) exit(0, "another monitor is already running; asked it to offer again")
             // A signal ends app_process without cleanup and orphans its watcher; the supervisor's

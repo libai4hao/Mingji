@@ -80,6 +80,18 @@ class ProbeLaunchCommandTest {
     }
 
     @Test
+    fun theMonitorRefusesANameThatWouldSayWhereItWrites() {
+        // The monitor builds its directory from this name before it looks the package up, so the shape
+        // of the name is the check, not the lookup that follows it.
+        for (name in listOf("", "jiumi", "com..x", "com.x/../y", "../data/local/tmp", "com.x y", "com.x\ny")) {
+            assertFalse(name, ProbeProtocol.isPackageName(name))
+        }
+        for (name in listOf("com.ybblab.jiumi", "a.b", "com.x_1.y2")) {
+            assertTrue(name, ProbeProtocol.isPackageName(name))
+        }
+    }
+
+    @Test
     fun aQuoteInAPathSurvivesTheShell() {
         assertEquals("'a'\\''b'", ProbeLaunch.quote("a'b"))
     }

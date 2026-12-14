@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The monitor now checks the package name it is started with before it uses it: a name that is not a package name is refused where it is launched and again where it arrives, so a name carrying a slash or a pair of dots can no longer decide where the monitor writes its records.
 - A change whose answer from the monitor was lost is now read back from the system for every action, not only for freezing, enabling and uninstalling: a state that could not be read, and one that already stands as asked, are reported as unconfirmed instead of failed; a package left exactly as it was is reported as failed, and one the phone put into another state as not applied. Taking a preinstalled app off the whole phone is the action this mattered for most, since that step cannot be undone.
 - Started through root, or through Shizuku started with root, the monitor is restarted after a crash again when developer options are off; before, the first crash ended the monitoring for good.
 - A change no longer waits for good behind another one that holds the management lock while its monitor has stopped answering: it gives up after two minutes and reports that the monitor could not be reached, and stopping the session waits no longer than its own thirty seconds for that lock.

@@ -8,7 +8,6 @@ package com.ybblab.jiumi.probe
  * the shell user and is detached from the ADB session, so it keeps running after ADB closes.
  */
 object ProbeLaunch {
-    private val packagePattern = Regex("[A-Za-z0-9_.]+")
     private const val LOG_ROTATE_BYTES = 262_144
     private const val RESTART_DELAY_SECONDS = 5
     /** The ADB shell's SELinux context. */
@@ -25,7 +24,7 @@ object ProbeLaunch {
         config: String,
         stopWhenDeveloperOff: Boolean = true
     ): String {
-        require(packagePattern.matches(packageName)) { "invalid package" }
+        require(ProbeProtocol.isPackageName(packageName)) { "invalid package" }
         val dir = ProbeProtocol.dataDirectory(packageName)
         val log = "$dir/probe.log"
         // Started through a root manager, the shell keeps the manager's SELinux context, which the system

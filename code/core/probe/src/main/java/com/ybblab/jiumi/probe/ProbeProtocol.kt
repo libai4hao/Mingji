@@ -28,6 +28,15 @@ object ProbeProtocol {
     const val EXTRA_UPDATED_AT = "probe_updated_at"
 
     fun dataDirectory(packageName: String): String = "/data/local/tmp/$packageName"
+
+    /**
+     * A package name as the system writes one: at least two segments of letters, digits and underscores.
+     * Everything the monitor writes goes under a path built from this name, so a name that is not one —
+     * with a slash, a pair of dots, a space — must not get as far as building that path.
+     */
+    private val PACKAGE_NAME = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")
+
+    fun isPackageName(name: String): Boolean = PACKAGE_NAME.matches(name)
 }
 
 /** Machine-readable reasons returned by package management commands. */
