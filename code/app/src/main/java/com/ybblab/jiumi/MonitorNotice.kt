@@ -90,6 +90,9 @@ object MonitorNotice {
     /** Posts the persistent notification again with new content; its service keeps it in the foreground. */
     fun update(context: Context, running: Running) = post(context, null, RUNNING_ID, running(context, running))
 
+    /** Takes down the running notice; for when it is not held by the foreground service. */
+    fun cancelRunning(context: Context) = NotificationManagerCompat.from(context).cancel(RUNNING_ID)
+
     /** The monitor stopped while the session it was shown running for is still open. */
     fun postInterrupted(context: Context, message: Int = R.string.notification_interrupted_text): Boolean {
         val text = ContextCompat.getContextForLanguage(context)

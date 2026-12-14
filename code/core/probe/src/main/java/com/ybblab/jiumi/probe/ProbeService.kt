@@ -148,7 +148,7 @@ internal class ProbeService(
         enforceOwner()
         return try {
             // Android 11's regular dump exposes access timestamps, but no historical counts.
-            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !appOpsDumpOptions.hasHistory) "[]"
+            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !appOpsDumpOptions.hasHistory) countsPage(org.json.JSONArray(), false)
             else synchronized(historyLock) {
                 val slots = if (skip == 0) {
                     historySnapshot = null
@@ -164,8 +164,9 @@ internal class ProbeService(
                 val page = org.json.JSONArray()
                 val end = minOf(slots.length(), skip + max.coerceIn(1, MAX_HISTORY_SLOTS))
                 for (i in skip until end) page.put(slots.get(i))
-                if (end == slots.length() && page.length() < max) historySnapshot = null
-                page.toString()
+                val more = end < slots.length()
+                if (!more) historySnapshot = null
+                countsPage(page, more)
             }
         } catch (error: RuntimeException) {
             // A failed dump is not an empty history: the app replaces the whole window with what a
@@ -175,6 +176,10 @@ internal class ProbeService(
             throw error
         }
     }
+
+    /** A page of slots and whether more follow: the app ends the read on that, not on the page's length. */
+    private fun countsPage(slots: org.json.JSONArray, more: Boolean): String =
+        org.json.JSONObject().put("slots", slots).put("more", more).toString()
 
     private val historyLock = Any()
 
@@ -576,9 +581,12 @@ internal class ProbeService(
 
     override fun locationProviders(): String {
         enforceOwner()
-        val dump = Shell.run(listOf("dumpsys", "location"), timeoutMs = 30_000).output
+        val result = Shell.run(listOf("dumpsys", "location"), timeoutMs = 30_000)
+        // A failed or cut-off dump is not "no provider bound": the app would keep the empty answer in
+        // place of what it had. It is reported, and the app keeps what it has.
+        check(result.exitCode == 0 && !result.truncated) { "location dump unavailable" }
         // Android 11 names a provider's package without its uid.
-        return LocationProviders.parse(dump) { pkg ->
+        return LocationProviders.parse(result.output) { pkg ->
             runCatching { context.packageManager.getPackageUid(pkg, 0) }.getOrNull()
         }.toString()
     }

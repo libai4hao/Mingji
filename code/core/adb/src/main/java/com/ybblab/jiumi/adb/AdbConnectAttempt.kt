@@ -281,7 +281,8 @@ internal class AdbConnectAttempt(
         val local = source == LOCAL_PORT_SOURCE
         val connection = synchronized(lock) {
             if (!isCurrent(attemptGeneration)) return@withLock false
-            AirAdbClient(host, port, key, allowUserAuthorization = local && allowLocalAuthorization, requireTls = !local)
+            AirAdbClient(host, port, key, allowUserAuthorization = local && allowLocalAuthorization, requireTls = !local,
+                heldByApp = { PortOwner.heldByApp(context, it) })
                 .also { client ->
                     client.onConnectStage = { stage -> progress.stage = stage }
                     client.probeSocketTimeoutMs = socketTimeoutMs

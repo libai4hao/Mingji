@@ -7,6 +7,8 @@ package com.ybblab.jiumi.probe
 object ProbeProtocol {
     const val VERSION = 35
     const val STOP_PARTIAL_TRACE = "partial_trace"
+    /** On an alive note: the device slept since the previous note, so the gap is not an interruption. */
+    const val ALIVE_AFTER_SLEEP = "slept"
     const val SHELL_UID = 2000
     const val MAIN_CLASS = "com.ybblab.jiumi.probe.ProbeMain"
     const val PROCESS_NAME = "jiumi_probe"

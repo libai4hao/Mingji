@@ -28,11 +28,26 @@ class MonitorNotificationService : Service() {
         }
         val running = shown ?: MonitorNotice.Running(System.currentTimeMillis(), SystemClock.elapsedRealtime(), null)
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        ServiceCompat.startForeground(this, MonitorNotice.RUNNING_ID, MonitorNotice.running(this, running), type)
+        // From the background the system may refuse the foreground service. The notice is then shown
+        // as a plain one, which keeps the stop button, rather than taking the app down with it.
+        val foreground = runCatching {
+            ServiceCompat.startForeground(this, MonitorNotice.RUNNING_ID, MonitorNotice.running(this, running), type)
+        }.isSuccess
+        foregroundShown = foreground
+        if (!foreground) {
+            MonitorNotice.update(this, running)
+            stopSelf()
+        }
         return START_NOT_STICKY
     }
 
+    override fun onDestroy() {
+        foregroundShown = false
+        super.onDestroy()
+    }
+
     private fun stop() {
+        foregroundShown = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -40,13 +55,25 @@ class MonitorNotificationService : Service() {
     companion object {
         /** What the notification shows now; null while it is not shown. */
         @Volatile private var shown: MonitorNotice.Running? = null
+        /** Whether the foreground service holds the notice, rather than it being a plain one. */
+        @Volatile private var foregroundShown = false
         private val lock = Any()
+
+        /** Whether the notice is held by the foreground service rather than shown as a plain one. */
+        fun isForeground(): Boolean = foregroundShown
 
         /** Shows the notification for [running]; refused while the app is in the background. */
         fun show(context: Context, running: MonitorNotice.Running): Boolean = synchronized(lock) {
             shown = running
             runCatching { context.startForegroundService(Intent(context, MonitorNotificationService::class.java)) }
                 .onFailure { shown = null }.isSuccess
+        }
+
+        /** Shows the notification for [running] as a plain one, for when the foreground service is refused. */
+        fun showPlain(context: Context, running: MonitorNotice.Running) = synchronized(lock) {
+            shown = running
+            foregroundShown = false
+            MonitorNotice.update(context, running)
         }
 
         /** Changes what the shown notification says; nothing when it is not shown for the same session. */
@@ -59,8 +86,12 @@ class MonitorNotificationService : Service() {
         }
 
         fun hide(context: Context) = synchronized(lock) {
+            // A plain notice is not held by the service, so it is taken down here.
+            val plain = shown != null && !foregroundShown
             shown = null
+            foregroundShown = false
             context.stopService(Intent(context, MonitorNotificationService::class.java))
+            if (plain) MonitorNotice.cancelRunning(context)
         }
     }
 }

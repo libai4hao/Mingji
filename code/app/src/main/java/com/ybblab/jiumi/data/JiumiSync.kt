@@ -94,9 +94,13 @@ class JiumiSync(
         val slots = ArrayList<LongRange>()
         var skip = 0
         while (true) {
-            val page = JSONArray(service.readHistoricalOps(since, skip, PAGE_SLOTS))
-            for (i in 0 until page.length()) {
-                val slot = page.getJSONObject(i)
+            val page = JSONObject(service.readHistoricalOps(since, skip, PAGE_SLOTS))
+            // The page says itself whether more follow. A page without that mark is not read as the
+            // last one, and neither is one that says more follow while holding nothing.
+            val slotsPage = page.getJSONArray("slots")
+            val more = page.getBoolean("more")
+            for (i in 0 until slotsPage.length()) {
+                val slot = slotsPage.getJSONObject(i)
                 val from = slot.getLong("from")
                 val to = slot.getLong("to")
                 slots += from..maxOf(from, to - 1)
@@ -115,13 +119,14 @@ class JiumiSync(
                         o.optLong("durationMs"))
                 }
             }
-            if (page.length() < PAGE_SLOTS) break
-            skip += page.length()
+            if (!more) break
+            check(slotsPage.length() > 0) { "an empty page of counts that says more follow" }
+            skip += slotsPage.length()
         }
-        // A read that reached the last page is the whole report: an empty one says the system keeps
-        // no counts for the window any more, so what stands is replaced as well. A read that fails
-        // throws before here (the monitor reports it instead of answering empty), which leaves the
-        // counts already stored until the next read succeeds.
+        // A read that reached the page marked as the last is the whole report: an empty one says the
+        // system keeps no counts for the window any more, so what stands is replaced as well. A read
+        // that fails throws before here (the monitor reports it instead of answering empty), which
+        // leaves the counts already stored until the next read succeeds.
         return store.replaceOpCounts(counts, since, slots)
     }
 

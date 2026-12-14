@@ -13,7 +13,12 @@ internal fun reportWindow(
     range: MonitorController.Range, session: MonitorController.SessionView?, now: Long, keptDays: Int
 ): Pair<Long, Long> = when (range) {
     // A session that has just been opened covers nothing yet; it is shown as running from its start.
-    MonitorController.Range.SESSION -> session?.let { it.session.start to (it.session.end ?: now) } ?: (now to now)
+    // Records are kept for keptDays: a session that began earlier is shown from the oldest day still
+    // kept, so its overview agrees with the records, the ranking and the export.
+    MonitorController.Range.SESSION -> session?.let {
+        val end = it.session.end ?: now
+        minOf(maxOf(it.session.start, daysEndingToday(now, keptDays)), end) to end
+    } ?: (now to now)
     MonitorController.Range.TODAY -> daysEndingToday(now, 1) to now
     MonitorController.Range.WEEK -> daysEndingToday(now, 7) to now
     MonitorController.Range.MONTH -> daysEndingToday(now, keptDays) to now

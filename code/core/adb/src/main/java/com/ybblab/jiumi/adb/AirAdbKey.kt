@@ -70,7 +70,7 @@ class AirAdbKey private constructor(
      * accept this app, by the key it allowed when pairing (or the user allows on the local port), and
      * its own certificate is self-signed and made anew, so there is no authority to check it against;
      * Shizuku and the adb tool accept it the same way. Connections only ever go to this phone itself,
-     * over loopback or its own Wi-Fi address.
+     * over loopback or its own Wi-Fi address; that the other end is the system's own service, and not an app that holds the port, is checked by [PortOwner].
      */
     @android.annotation.SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
     internal fun createSslContext(provider: Provider? = null): SSLContext {

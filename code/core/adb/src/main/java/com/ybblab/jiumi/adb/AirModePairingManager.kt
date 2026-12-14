@@ -575,7 +575,7 @@ class AirModePairingManager(
                 for ((index, endpoint) in endpoints.withIndex()) {
                     val client = synchronized(this@AirModePairingManager) {
                         if (pairingAttemptGeneration != attemptGeneration) return@launch
-                        AirPairingClient(endpoint, code, key) { step ->
+                        AirPairingClient(endpoint, code, key, heldByApp = { PortOwner.heldByApp(context, it) }) { step ->
                             stage = step
                             log.pairingEvent("pairing stage=$step address=${endpoint.address.localAdbAddressKind()} port=${endpoint.port}")
                         }.also { pairingClient = it }
@@ -732,7 +732,8 @@ class AirModePairingManager(
             records.forgetSaved()
             return@withLock true
         }
-        val connection = activeConnection ?: AirAdbClient(LOCAL_ADB_HOST, port, loadOrCreateAdbKey(), allowUserAuthorization = true)
+        val connection = activeConnection ?: AirAdbClient(LOCAL_ADB_HOST, port, loadOrCreateAdbKey(), allowUserAuthorization = true,
+            heldByApp = { PortOwner.heldByApp(context, it) })
         val closed = runCatching {
             if (connection !== activeConnection) connection.connect()
             val legacyPort = connection.shell("getprop service.adb.tcp.port")

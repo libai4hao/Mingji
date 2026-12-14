@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
@@ -28,6 +29,14 @@ object ProbeMain {
     private const val LOCK_WAIT_MS = 10_000L
     /** How often the monitor notes that it is alive, so the app can tell covered time from gaps. */
     private const val HEARTBEAT_MS = 5 * 60_000L
+    /**
+     * How often the wall clock is looked at for the heartbeat. A delayed runnable runs on uptimeMillis,
+     * which does not advance while the device sleeps, so the heartbeat is due by the wall clock and
+     * checked from a short tick, rather than delayed for the whole sleep.
+     */
+    private const val HEARTBEAT_TICK_MS = 60_000L
+    /** Deep sleep between two heartbeats from which the later one says the gap was sleep, not a stop. */
+    private const val SLEPT_MS = 60_000L
     /** Left by a second start that found this monitor running, asking it to offer itself again. */
     private const val REOFFER_FILE = "reoffer"
     @Volatile private var spool: EventSpool? = null
@@ -97,13 +106,27 @@ object ProbeMain {
                 }
             }
             offer.offerUntilAttached()
+            // The heartbeat is due by the wall clock, not by a delay: uptimeMillis does not advance
+            // while the device sleeps, so a delayed one would be hours late after a night of sleep and
+            // the app would take the gap for an interruption. A short tick checks the wall clock, and
+            // the note says how long the device slept since the previous heartbeat, so sleep is told
+            // apart from a monitor that was gone.
+            var lastAlive = System.currentTimeMillis()
+            var asleepAtLastAlive = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis()
             handler.postDelayed(object : Runnable {
                 override fun run() {
                     if (!service.isRecording) return
-                    recordState("alive", null)
-                    handler.postDelayed(this, HEARTBEAT_MS)
+                    val now = System.currentTimeMillis()
+                    val asleepNow = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis()
+                    if (now - lastAlive >= HEARTBEAT_MS) {
+                        val slept = asleepNow - asleepAtLastAlive
+                        recordState("alive", if (slept >= SLEPT_MS) ProbeProtocol.ALIVE_AFTER_SLEEP else null)
+                        lastAlive = now
+                        asleepAtLastAlive = asleepNow
+                    }
+                    handler.postDelayed(this, HEARTBEAT_TICK_MS)
                 }
-            }, HEARTBEAT_MS)
+            }, HEARTBEAT_TICK_MS)
             handler.postDelayed(object : Runnable {
                 override fun run() {
                     if (identity.state(context) != PackageIdentity.State.CURRENT) {

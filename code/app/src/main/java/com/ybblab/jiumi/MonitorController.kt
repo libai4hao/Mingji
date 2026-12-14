@@ -222,12 +222,13 @@ class MonitorController(
     )
     @Volatile private var providersReadAt = 0L
 
-    /** Reads the location providers again when the last read is old; a monitor without the method leaves them as they were. */
+    /** Reads the location providers again when the last read is old; a read that fails leaves them as they were. */
     private fun refreshLocationProviders(service: com.ybblab.jiumi.probe.IProbeService) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (providersReadAt != 0L && now - providersReadAt < PROVIDERS_MAX_AGE_MS) return
-        providersReadAt = now
+        // A failed read is not an empty answer: it is tried again at the next refresh, not waited out.
         val json = runCatching { service.locationProviders() }.getOrNull() ?: return
+        providersReadAt = now
         locationProviders = readLocationProviders(json)
         runCatching { java.io.File(context.filesDir, LOCATION_PROVIDERS_FILE).writeText(json) }
     }
@@ -823,15 +824,12 @@ class MonitorController(
         runCatching { org.json.JSONObject(service.appAccess(pkg, key.uid, action, "", local.value.expertMode)) }.getOrNull()
     }
 
-    /** The running monitor, started (or resumed) first when it is not; null when it would not start. */
-    private suspend fun ensureMonitor(): com.ybblab.jiumi.probe.IProbeService? {
-        probe.service.value?.let { return it }
-        startMonitor()
-        withTimeoutOrNull(CONNECT_TIMEOUT_MS + START_TIMEOUT_MS + 5_000) {
-            combine(probe.service, local) { service, l -> service != null || (l.busy == null && l.problem != null) }.first { it }
-        }
-        return probe.service.value
-    }
+    /**
+     * The running monitor; null when none is attached. A change never starts one: that would open a
+     * session, show the persistent notice and may turn Wireless debugging back on, none of which the
+     * user asked for by changing one app.
+     */
+    private fun ensureMonitor(): com.ybblab.jiumi.probe.IProbeService? = probe.service.value
 
     /** Throws away the backup of a deleted app; it can no longer be installed again from here. */
     suspend fun discardBackup(pkg: String) = withContext(Dispatchers.IO) {
@@ -1394,6 +1392,8 @@ class MonitorController(
         }
         // An open session whose monitor was lost while the app was away is picked up on return.
         resumeInterrupted("app returned")
+        // A notice shown as a plain one while the app was in the background can be a foreground service again.
+        if (shownSince != null && !MonitorNotificationService.isForeground()) scope.launch(Dispatchers.IO) { reshowIndicator() }
     }
 
     /** Ends the session; the monitor stops if it runs (after an interruption it may not). */
@@ -1506,9 +1506,11 @@ class MonitorController(
             if (since == shownSince) {
                 MonitorNotificationService.update(context, since) { it.copy(chronometerBase = base) }
             } else {
-                // A start refused while the app is in the background is tried again on the next refresh.
+                // A foreground service may be refused while the app is in the background: the notice is
+                // then shown as a plain one, which keeps the stop button, and is made a foreground
+                // service again the next time the app is in use.
                 val notice = MonitorNotice.Running(since, base, noticeSummary(since))
-                if (!MonitorNotificationService.show(context, notice)) return
+                if (!MonitorNotificationService.show(context, notice)) MonitorNotificationService.showPlain(context, notice)
                 shownSince = since
             }
         }

@@ -100,10 +100,40 @@ class JiumiSyncTest {
 
     @Test fun aReadCountReplacesWhatWasStoredBefore() {
         val probe = FakeProbe(page(last = 0, events = emptyList()))
-        probe.counts = { slot() }
+        probe.counts = { countsPage(listOf(slot())) }
         assertTrue(sync.sync(probe, now = NOW))
         assertEquals(listOf(PKG), storedOpPackages())
         assertEquals(3L, store.opCounts(0, NOW + MINUTE).single().fg)
+    }
+
+    @Test fun aFullPageIsFollowedByThePageThatEndsTheRead() {
+        val probe = FakeProbe(page(last = 0, events = emptyList()))
+        // Eight slots fill a page; what ends the read is the next page saying that it is the last.
+        probe.counts = { skip ->
+            if (skip == 0) countsPage(List(8) { i -> slot().put("from", NOW - HOUR * (i + 1)).put("to", NOW - HOUR * i) }, more = true)
+            else countsPage()
+        }
+        assertTrue(sync.sync(probe, now = NOW))
+        assertEquals(8, storedOpPackages().size)
+        assertEquals(NOW, store.meta("system_counts_read_at"))
+    }
+
+    @Test fun aPageWithoutAnEndMarkIsNotReadAsTheLast() {
+        store.replaceOpCounts(listOf(count(PKG)), since = 0, slots = emptyList())
+        val probe = FakeProbe(page(last = 0, events = emptyList()))
+        // A bare array says nothing about whether more follow.
+        probe.counts = { JSONArray().put(slot()).toString() }
+        assertFalse(sync.sync(probe, now = NOW))
+        assertEquals(listOf(PKG), storedOpPackages())
+        assertEquals(0L, store.meta("system_counts_read_at"))
+    }
+
+    @Test fun anEmptyPageThatSaysMoreFollowFailsTheRead() {
+        store.replaceOpCounts(listOf(count(PKG)), since = 0, slots = emptyList())
+        val probe = FakeProbe(page(last = 0, events = emptyList()))
+        probe.counts = { countsPage(more = true) }
+        assertFalse(sync.sync(probe, now = NOW))
+        assertEquals(listOf(PKG), storedOpPackages())
     }
 
     private fun count(pkg: String) = JiumiStore.OpCount(
@@ -111,11 +141,14 @@ class JiumiSyncTest {
         fg = 1, bg = 0, fgRejected = 0, bgRejected = 0, durationMs = 5
     )
 
-    private fun slot() = JSONArray().put(JSONObject()
+    private fun slot() = JSONObject()
         .put("from", NOW - HOUR).put("to", NOW)
         .put("ops", JSONArray().put(JSONObject()
             .put("op", OP).put("uid", UID).put("pkg", PKG)
-            .put("fg", 3).put("bg", 0).put("fgRejected", 0).put("bgRejected", 0).put("durationMs", 5)))).toString()
+            .put("fg", 3).put("bg", 0).put("fgRejected", 0).put("bgRejected", 0).put("durationMs", 5)))
+
+    private fun countsPage(slots: List<JSONObject> = emptyList(), more: Boolean = false) =
+        JSONObject().put("slots", JSONArray(slots)).put("more", more).toString()
 
     private fun storedOpPackages(): List<String> =
         store.readableDatabase.rawQuery("SELECT pkg FROM op_history", null).use { c ->
@@ -133,14 +166,14 @@ class JiumiSyncTest {
     /** The monitor, answering with pages in the order they are handed over and nothing else. */
     private class FakeProbe(vararg pages: String) : IProbeService.Stub() {
         private val pages = pages.toMutableList()
-        var counts: () -> String = { "[]" }
+        var counts: (Int) -> String = { "{\"slots\":[],\"more\":false}" }
         override fun readEvents(epoch: Long, afterSeq: Long, max: Int): String =
             if (pages.isEmpty()) emptyPage(epoch, afterSeq) else pages.removeAt(0)
 
         override fun readDiscreteHistory(fromTime: Long, offset: Int, max: Int): String =
             JSONObject().put("events", JSONArray()).put("next", 0).put("more", false).toString()
 
-        override fun readHistoricalOps(sinceTime: Long, skip: Int, max: Int): String = counts()
+        override fun readHistoricalOps(sinceTime: Long, skip: Int, max: Int): String = counts(skip)
 
         override fun protocolVersion(): Int = 28
         override fun attach(token: android.os.IBinder) = Unit

@@ -22,7 +22,8 @@ class AirAdbClient(
     private val adbKey: AirAdbKey,
     private val allowUserAuthorization: Boolean = false,
     private val legacyOnly: Boolean = false,
-    private val requireTls: Boolean = false
+    private val requireTls: Boolean = false,
+    private val heldByApp: (Socket) -> Boolean = { false }
 ) : Closeable {
     private val socket = Socket()
     @Volatile private var tlsSocket: SSLSocket? = null
@@ -49,6 +50,8 @@ class AirAdbClient(
             // marks the shell down and reconnects, so the loop is never hung forever by one read.
             it.soTimeout = readTimeout
         }
+        // A local address is not proof that the other end is the system's daemon: see PortOwner.
+        if (heldByApp(tcpSocket)) throw IOException("The debugging port is held by an app, not by the system")
         inputStream = DataInputStream(tcpSocket.inputStream)
         outputStream = DataOutputStream(tcpSocket.outputStream)
 

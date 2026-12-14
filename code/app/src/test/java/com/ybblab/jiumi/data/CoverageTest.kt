@@ -42,6 +42,28 @@ class CoverageTest {
         assertEquals(listOf(0L..300_000L, 1_000_000L..1_200_000L), r.spans)
     }
 
+    @Test fun aHeartbeatThatSaysTheDeviceSleptCoversTheGap() {
+        // A night of sleep: the monitor was alive the whole time and says so on its next heartbeat.
+        val r = compute(
+            0, 29_600_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(29_000_000, "alive", ProbeProtocol.ALIVE_AFTER_SLEEP),
+            note(29_300_000, "alive"), note(29_600_000, "stop")
+        )
+        assertEquals(29_600_000L, r.coveredMs)
+        assertEquals(0, r.interruptions)
+        assertEquals(listOf(0L..29_600_000L), r.spans)
+    }
+
+    @Test fun theSleepNoteCountsOnAHeartbeatOnly() {
+        // The same silence without a heartbeat to end it is an interruption.
+        val r = compute(
+            0, 29_600_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(29_000_000, "stop", ProbeProtocol.ALIVE_AFTER_SLEEP)
+        )
+        assertEquals(300_000L, r.coveredMs)
+        assertEquals(1, r.interruptions)
+    }
+
     @Test fun aRestartWithinTheSessionIsAnInterruption() {
         // The monitor is started again mid-session: what lies between the two is not watched.
         val r = compute(

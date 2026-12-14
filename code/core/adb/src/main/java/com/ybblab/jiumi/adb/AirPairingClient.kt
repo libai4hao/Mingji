@@ -25,6 +25,7 @@ internal class AirPairingClient(
     private val endpoint: InetSocketAddress,
     private val pairCode: String,
     private val adbKey: AirAdbKey,
+    private val heldByApp: (Socket) -> Boolean = { false },
     private val onStage: (String) -> Unit
 ) : Closeable {
 
@@ -56,6 +57,11 @@ internal class AirPairingClient(
             socket.connect(endpoint, CONNECT_TIMEOUT_MS)
         } catch (error: IOException) {
             throw PairingEndpointException(error)
+        }
+        // Before anything of the pairing is sent: a port held by an app is not the system's pairing
+        // service, and the code must not reach it.
+        if (heldByApp(socket)) {
+            throw PairingEndpointException(IOException("The pairing port is held by an app, not by the system"))
         }
         onStage("tls_handshake")
         val tlsSocket = try {

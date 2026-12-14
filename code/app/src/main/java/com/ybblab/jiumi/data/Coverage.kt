@@ -9,7 +9,9 @@ import com.ybblab.jiumi.probe.ProbeProtocol
  * How much of a monitoring session the monitor actually covered. The monitor notes "start" when it
  * launches, "alive" every few minutes and "stop" when it is stopped; two consecutive notes no more
  * than [MAX_GAP_MS] apart mean it ran in between. A longer silence, or a fresh start within the
- * session, is an interruption (a reboot, Wireless debugging turned off, a crash).
+ * session, is an interruption (a reboot, Wireless debugging turned off, a crash), unless the
+ * heartbeat that ends the silence says the device slept through it: the monitor was alive, only its
+ * notes were late.
  */
 object Coverage {
     /** Heartbeats come every five minutes; one and a half periods of silence is a gap. */
@@ -50,6 +52,7 @@ object Coverage {
                 e.state == "start" -> interruptions++
                 stopped -> interruptions++
                 e.t - previous <= MAX_GAP_MS -> run(previous, e.t)
+                e.state == "alive" && e.reason == ProbeProtocol.ALIVE_AFTER_SLEEP -> run(previous, e.t)
                 else -> interruptions++
             }
             last = e.t

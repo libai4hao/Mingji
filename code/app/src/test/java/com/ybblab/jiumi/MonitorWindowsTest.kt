@@ -61,6 +61,25 @@ class MonitorWindowsTest {
     }
 
     @Test
+    fun aSessionOlderThanWhatIsKeptStartsAtTheOldestKeptDay() = inZone("Asia/Shanghai") {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val now = LocalDateTime.of(2026, 3, 15, 10, 30).atZone(zone).toInstant().toEpochMilli()
+        val keptFrom = LocalDate.of(2026, 2, 14).atStartOfDay(zone).toInstant().toEpochMilli()
+        val start = LocalDateTime.of(2026, 1, 1, 8, 0).atZone(zone).toInstant().toEpochMilli()
+        val coverage = Coverage.compute(start, null, emptyList(), now)
+
+        val running = MonitorController.SessionView(JiumiStore.Session(1, start, null), coverage, now, false)
+        assertEquals(keptFrom to now, reportWindow(MonitorController.Range.SESSION, running, now, keptDays = 30))
+
+        // A session that ended before that has nothing left: its window is empty at its end.
+        val ended = running.copy(session = JiumiStore.Session(1, start, keptFrom - 1))
+        assertEquals(
+            (keptFrom - 1) to (keptFrom - 1),
+            reportWindow(MonitorController.Range.SESSION, ended, now, keptDays = 30)
+        )
+    }
+
+    @Test
     fun aDaylightSavingDayStillStartsAtLocalMidnight() = inZone("America/New_York") {
         val zone = ZoneId.of("America/New_York")
         // 2026-03-08 is the day the clocks move forward: it is 23 hours long.

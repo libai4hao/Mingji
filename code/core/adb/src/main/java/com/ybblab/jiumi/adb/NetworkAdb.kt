@@ -69,7 +69,8 @@ class NetworkAdb(
             var failure: Result = Result.Unavailable
             fun tryPort(candidate: Int): Result? {
                 if (!tried.add(candidate)) return null
-                val client = AirAdbClient("127.0.0.1", candidate, key, allowAuthorization, legacyOnly = true)
+                val client = AirAdbClient("127.0.0.1", candidate, key, allowAuthorization, legacyOnly = true,
+                    heldByApp = { PortOwner.heldByApp(context, it) })
                 client.use {
                     try {
                         it.connect()
