@@ -125,7 +125,8 @@ fun AppsScreen(controller: MonitorController, preferences: AppPreferences, label
             value = named(controller.listedApps(fresh = true)).also { lastListed = it }
         }
     }
-    val chosen = AppList.valueOf(filter)
+    // A filter saved by a build that named things differently reads as the default, not as a crash.
+    val chosen = AppList.entries.firstOrNull { it.name == filter } ?: AppList.ALL
     val sort = sorts.getValue(chosen)
     val q = query.trim()
     // The total describes the detected inventory, including device-wide APEX modules.

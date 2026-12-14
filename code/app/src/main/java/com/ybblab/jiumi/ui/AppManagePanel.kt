@@ -247,7 +247,7 @@ private fun ManageNotice(
 private val manageResultSaver = listSaver<ManageResult?, String>(
     save = { result ->
         if (result == null) emptyList() else listOf(
-            result.status.name, result.running?.toString().orEmpty(), result.vendor.orEmpty()
+            result.status.name, result.running?.toString().orEmpty(), result.vendor.orEmpty(), result.asRoot.toString()
         )
     },
     restore = { parts ->
@@ -257,6 +257,7 @@ private val manageResultSaver = listSaver<ManageResult?, String>(
             ?.let { status ->
                 ManageResult(
                     status, parts.getOrNull(1)?.toBooleanStrictOrNull(),
+                    asRoot = parts.getOrNull(3)?.toBooleanStrictOrNull() == true,
                     vendor = parts.getOrNull(2)?.takeIf { it.isNotEmpty() }
                 )
             }

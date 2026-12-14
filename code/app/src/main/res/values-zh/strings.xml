@@ -708,6 +708,7 @@
     <string name="source_detail_sideloaded">自行安装（非应用商店）</string>
     <string name="source_detail_preinstalled">系统预装</string>
     <string name="settings_usb_debugging_off">USB 调试未开启。系统关闭无线调试时（例如断开或切换 Wi-Fi），正在运行的监测会随之结束。开启 USB 调试可以避免。</string>
+    <string name="settings_secure_settings_desc">揪咪会获得 WRITE_SECURE_SETTINGS 权限，用于重连时重新开启无线调试并恢复其端口，不会改动其他系统设置。</string>
     <string name="settings_adb_persistence">使用本机备用连接</string>
     <string name="settings_adb_persistence_desc">适用于系统已配置本机专用 ADB 端口的手机。连上无线调试时，揪咪会检查这条连接是否可用。</string>
     <string name="settings_adb_persistence_usb_required">需要开启 USB 调试，点此前往开发者选项。</string>
@@ -869,6 +870,9 @@
     <string name="access_all_on">全部已开启</string>
     <string name="access_partial">部分已开启</string>
     <string name="access_partial_result">已更改 %1$d 项，失败 %2$d 项</string>
+    <string name="confirm_deny_all_title">关闭全部权限？</string>
+    <string name="confirm_deny_all_body">揪咪会请求系统关闭本页可更改且已开启的 %1$d 项权限。可以在这里逐项恢复，也可以用这个开关一次恢复。</string>
+    <string name="confirm_deny_all_confirm">全部关闭</string>
     <string name="access_no_permissions">没有声明的权限</string>
     <string name="access_deny_failed">关闭失败，仍允许访问</string>
     <string name="access_allow_failed">开启失败，仍不允许访问</string>

@@ -144,8 +144,9 @@ private fun StatusDot(tone: Color, live: Boolean) {
 
 /** Stopping, as a media control: a round grey button holding a small square, at the panel's corner. */
 @Composable
-private fun StopButton(enabled: Boolean, onClick: () -> Unit) {
-    Surface(onClick = onClick, enabled = enabled, shape = CircleShape, color = Ink.fill, modifier = Modifier.size(32.dp)) {
+private fun StopButton(enabled: Boolean, label: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, enabled = enabled, shape = CircleShape, color = Ink.fill,
+        modifier = Modifier.size(32.dp).semantics { contentDescription = label }) {
         Box(contentAlignment = Alignment.Center) {
             Box(Modifier.size(10.dp).background(Ink.primary.copy(alpha = if (enabled) 1f else 0.4f), RoundedCornerShape(2.5.dp)))
         }
@@ -182,9 +183,8 @@ internal fun SessionStrip(state: MonitorController.UiState, controller: MonitorC
             title = stringResource(R.string.monitor_live),
             clock = clock(session.coverage.coveredMs + (now - session.measuredAt).coerceAtLeast(0L)),
             corner = {
-                Box(Modifier.semantics { contentDescription = stopLabel }) {
-                    StopButton(enabled = state.busy == null, onClick = controller::stopMonitor)
-                }
+                // The label belongs to the node that takes the tap, or it would describe a node that cannot be pressed.
+                StopButton(enabled = state.busy == null, label = stopLabel, onClick = controller::stopMonitor)
             },
             detail = {
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp)) { Figures(figures) }

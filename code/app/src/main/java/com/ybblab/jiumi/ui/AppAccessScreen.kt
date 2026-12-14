@@ -16,14 +16,17 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -41,7 +44,9 @@ import com.ybblab.jiumi.data.PermissionGroups
 import com.ybblab.jiumi.ui.icons.JiumiIcons
 import com.ybblab.jiumi.ui.theme.Ink
 import com.ybblab.jiumi.ui.theme.StatusWarning
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -81,6 +86,7 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
     }
     var ops by remember(key, kind) { mutableStateOf<JSONObject?>(null) }
     var opsPending by remember(key, kind) { mutableStateOf(kind == AccessKind.PERMISSIONS) }
+    var askingDenyAll by remember(key, kind) { mutableStateOf(false) }
     fun readOps(permissions: JSONObject?) {
         val requested = permissions?.optJSONArray("rows")?.let { a -> List(a.length()) { a.getJSONObject(it).getString("name") }.toSet() }
         val names = opRules.filter { it.permission == null || requested?.contains(it.permission) == true }.map { it.op }
@@ -141,25 +147,29 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
         }
     } else null
     val groups = remember(context) { PermissionGroups.byPermission(PermissionGroups.read(context)) }
-    val rows = remember(state, context, groups) {
-        val pm = context.packageManager
-        val array = state?.optJSONArray("rows") ?: JSONArray()
-        List(array.length()) { i ->
-            val item = array.getJSONObject(i)
-            val name = item.getString("name")
-            val info = runCatching { pm.getPermissionInfo(name, 0) }.getOrNull()
-            val label = info?.loadLabel(pm)?.toString() ?: name
-            val editable = item.optBoolean("editable")
-            val category = groups[name]
-            val fallback = context.getString(if (editable) R.string.access_group_other else R.string.access_group_locked)
-            val labelId = category?.let {
-                @Suppress("DiscouragedApi")
-                context.resources.getIdentifier("access_group_$it", "string", context.packageName)
-            } ?: 0
-            val group = if (editable && labelId != 0) context.getString(labelId) else fallback
-            val icon = permissionGroupIcon(category)
-            PermissionRow(name, label, group, icon, item.takeUnless { it.isNull("allowed") }?.optBoolean("allowed"), editable,
-                item.optBoolean("role"), item.optBoolean("implied"))
+    // Each row's label is one package manager call: read off the main thread, so that composing the
+    // page does no IPC however many permissions the app declares.
+    val rows by produceState(emptyList<PermissionRow>(), state, groups) {
+        value = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val array = state?.optJSONArray("rows") ?: JSONArray()
+            List(array.length()) { i ->
+                val item = array.getJSONObject(i)
+                val name = item.getString("name")
+                val info = runCatching { pm.getPermissionInfo(name, 0) }.getOrNull()
+                val label = info?.loadLabel(pm)?.toString() ?: name
+                val editable = item.optBoolean("editable")
+                val category = groups[name]
+                val fallback = context.getString(if (editable) R.string.access_group_other else R.string.access_group_locked)
+                val labelId = category?.let {
+                    @Suppress("DiscouragedApi")
+                    context.resources.getIdentifier("access_group_$it", "string", context.packageName)
+                } ?: 0
+                val group = if (editable && labelId != 0) context.getString(labelId) else fallback
+                val icon = permissionGroupIcon(category)
+                PermissionRow(name, label, group, icon, item.takeUnless { it.isNull("allowed") }?.optBoolean("allowed"), editable,
+                    item.optBoolean("role"), item.optBoolean("implied"))
+            }
         }
     }
     val enabled = rows.filter { it.editable && it.allowed == true }
@@ -229,13 +239,32 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
                         }),
                         leading = { IconTile(JiumiIcons.Lock) },
                         onClick = if (!pending && (enabled.isNotEmpty() || canRestore))
-                            ({ refresh(if (enabled.isNotEmpty()) "denyAll" else "restoreAll") }) else null
+                            ({ if (enabled.isNotEmpty()) askingDenyAll = true else refresh("restoreAll") }) else null
                     ) {
                         JiumiSwitch(enabled.isNotEmpty(), enabled = !pending && (enabled.isNotEmpty() || canRestore)) {
-                            refresh(if (it) "restoreAll" else "denyAll")
+                            if (it) refresh("restoreAll") else askingDenyAll = true
                         }
                     }
                 }
+                // Taking every permission away at once is asked first, as app management asks before a
+                // change that is not simply undone.
+                if (askingDenyAll) AlertDialog(
+                    onDismissRequest = { askingDenyAll = false },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    title = { Text(stringResource(R.string.confirm_deny_all_title), style = MaterialTheme.typography.titleMedium) },
+                    text = {
+                        Text(stringResource(R.string.confirm_deny_all_body, enabled.size),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { askingDenyAll = false; refresh("denyAll") }) {
+                            Text(stringResource(R.string.confirm_deny_all_confirm), color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { askingDenyAll = false }) { Text(stringResource(R.string.action_cancel)) }
+                    }
+                )
                 if (failedNames.isNotEmpty() && lastAction.first in setOf("denyAll", "restoreAll")) {
                     GroupFooter(stringResource(R.string.access_partial_result, state?.optInt("changed") ?: 0, failedNames.size), warning = true)
                 }

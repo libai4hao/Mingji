@@ -716,6 +716,7 @@
     <string name="source_detail_sideloaded">Installed directly (not from a store)</string>
     <string name="source_detail_preinstalled">Preinstalled</string>
     <string name="settings_usb_debugging_off">USB debugging is off. When Android turns Wireless debugging off (on leaving or changing Wi-Fi, for example), a running monitor ends with it. Turning on USB debugging avoids this.</string>
+    <string name="settings_secure_settings_desc">Jiumi is granted WRITE_SECURE_SETTINGS so that, when reconnecting, it can turn Wireless debugging back on and restore its port. It changes no other system setting.</string>
     <string name="settings_adb_persistence">Use a local backup connection</string>
     <string name="settings_adb_persistence_desc">For phones with a system-configured ADB port restricted to this phone. Jiumi checks it when Wireless debugging connects.</string>
     <string name="settings_adb_persistence_usb_required">Needs USB debugging on; tap to open Developer options.</string>
@@ -878,6 +879,9 @@
     <string name="access_all_on">All on</string>
     <string name="access_partial">Some permissions are on</string>
     <string name="access_partial_result">Changed %1$d, failed %2$d</string>
+    <string name="confirm_deny_all_title">Turn off all permissions?</string>
+    <string name="confirm_deny_all_body">Jiumi will ask the system to turn off the %1$d permissions this page can change that are on. They can be turned back on here, one at a time or with this switch.</string>
+    <string name="confirm_deny_all_confirm">Turn all off</string>
     <string name="access_no_permissions">No declared permissions</string>
     <string name="access_deny_failed">Could not turn off. Access is still allowed.</string>
     <string name="access_allow_failed">Could not turn on. Access is still denied.</string>

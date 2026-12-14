@@ -39,6 +39,7 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Records which app looks up which domain. The VPN it sets up carries nothing but DNS: its only
@@ -118,6 +119,12 @@ class DomainVpnService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // Brought back by the system after it was killed, without a request of its own: a choice the
+        // user has turned off since is not a request to record, so there is nothing to start.
+        if (intent == null && !(application as JiumiApp).domains.enabled.value) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         // In the foreground from the first moment: an ordinary background service is stopped once the
         // app leaves the screen, and the setting would stay on with nothing recorded.
         if (!showForeground()) {
@@ -131,6 +138,15 @@ class DomainVpnService : VpnService() {
         if (tun != null && excludedPackages != exclusions) shutdown()
         if (tun == null && !establish(exclusions)) {
             _failed.value = true
+            removeForeground()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // Stopped while the interface was not up yet: the stop was kept for this moment, or the
+        // attempt under way would keep recording after the user turned it off.
+        if (stopRequested.getAndSet(false)) {
+            (application as JiumiApp).domains.onStopped()
+            shutdown()
             removeForeground()
             stopSelf()
             return START_NOT_STICKY
@@ -375,8 +391,13 @@ class DomainVpnService : VpnService() {
         /** Private DNS is set to a named provider: lookups then go to it directly, past this VPN. */
         val strictPrivateDns: StateFlow<Boolean> = _strictPrivateDns.asStateFlow()
 
+        /** A stop asked for while the interface was not up yet; applied when it comes up. */
+        private val stopRequested = AtomicBoolean(false)
+
         /** Starts the VPN as a foreground service; false when the system refused to start it. */
         fun start(context: Context): Boolean {
+            // A new attempt: a stop kept from a moment when nothing was up belongs to the attempt before it.
+            stopRequested.set(false)
             val started = runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, DomainVpnService::class.java))
             }.isSuccess
@@ -389,8 +410,13 @@ class DomainVpnService : VpnService() {
         }
 
         fun stop(context: Context) {
-            if (!_running.value) return
             _failed.value = false
+            if (!_running.value) {
+                // Nothing to send the stop to yet: it is kept, so that an attempt under way stops as
+                // soon as its interface is up instead of recording with the setting turned off.
+                stopRequested.set(true)
+                return
+            }
             runCatching { context.startService(Intent(context, DomainVpnService::class.java).setAction(ACTION_STOP)) }
         }
     }

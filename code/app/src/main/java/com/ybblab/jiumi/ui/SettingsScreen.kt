@@ -257,6 +257,7 @@ internal fun SettingsSectionScreen(
                         // Without USB debugging, adbd stops when the system turns Wireless debugging off (as it does
                         // on leaving Wi-Fi), and the monitor it started ends with it.
                         GroupFooter(stringResource(R.string.access_wireless_desc))
+                        GroupFooter(stringResource(R.string.settings_secure_settings_desc))
                         if (usbOn == false) GroupFooter(stringResource(R.string.settings_usb_debugging_off), warning = true)
                         Spacer(Modifier.height(16.dp))
                         GroupTitle(stringResource(R.string.settings_adb_options))
