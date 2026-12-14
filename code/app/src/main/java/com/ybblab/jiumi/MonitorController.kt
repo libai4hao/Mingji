@@ -564,24 +564,28 @@ class MonitorController(
                 managedNow(pkg)?.facts?.updatedSystemApp != true)
         ) return@withContext ManageResult(ManageStatus.FAILED)
         val service = ensureMonitor() ?: return@withContext ManageResult(ManageStatus.NO_MONITOR)
-        manageLock.withLock {
+        // The lock is waited for, not for good: a change that holds it and stopped answering would
+        // otherwise leave every later change queued behind it with nothing to end the wait.
+        withTimeoutOrNull(MANAGE_LOCK_TIMEOUT_MS) { manageLock.lock(); true }
+            ?: return@withContext ManageResult(ManageStatus.NO_MONITOR)
+        try {
             val failed = ManageResult(ManageStatus.FAILED)
-            val m = managedNow(pkg) ?: return@withLock failed
-            if (action !in m.actions) return@withLock failed
+            val m = managedNow(pkg) ?: return@withContext failed
+            if (action !in m.actions) return@withContext failed
             if (action == ManageAction.UNINSTALL) {
                 val pm = context.packageManager
-                val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return@withLock failed
+                val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return@withContext failed
                 val icon = runCatching { pm.getApplicationIcon(app).toBitmap(192, 192) }.getOrNull()
                 // The monitor names and streams the APKs; the app never reads a path of its own.
                 val apks = BackupApks.read(service, pkg, app.uid)
-                    ?: return@withLock ManageResult(ManageStatus.BACKUP_NOT_CREATED)
+                    ?: return@withContext ManageResult(ManageStatus.BACKUP_NOT_CREATED)
                 backups.create(app, app.loadLabel(pm).toString(), icon, apks)
-                    ?: return@withLock ManageResult(ManageStatus.BACKUP_NOT_CREATED)
+                    ?: return@withContext ManageResult(ManageStatus.BACKUP_NOT_CREATED)
             }
             val backupIdentity = if (action == ManageAction.REINSTALL) {
-                backups.identity(pkg) ?: return@withLock ManageResult(ManageStatus.BACKUP_UNAVAILABLE)
+                backups.identity(pkg) ?: return@withContext ManageResult(ManageStatus.BACKUP_UNAVAILABLE)
             } else ""
-            val response = changePackage(service, pkg, action, backupIdentity, keepData, resetUpdates)
+            val response = changePackage(service, pkg, action, backupIdentity, keepData, resetUpdates, m.facts)
             val ok = response?.optBoolean("ok") == true
             val stillInstalled = if (action == ManageAction.UNINSTALL && !ok) runCatching {
                 JSONObject(service.packageState(pkg, false)).opt("installed") as? Boolean
@@ -602,7 +606,7 @@ class MonitorController(
             if (ok) store.insertUserAction(JiumiStore.UserAction(System.currentTimeMillis(), m.facts?.uid ?: m.backup?.uid ?: -1, pkg, action.id))
             appsChanged()
             refresh()
-            if (!ok) return@withLock ManageResult(
+            if (!ok) return@withContext ManageResult(
                 status,
                 asRoot = response?.optBoolean("root") == true,
                 // The phone maker's own refusal, when it wrote one; otherwise left empty.
@@ -614,6 +618,8 @@ class MonitorController(
                 ManageAction.REMOVE -> ManageResult(ManageStatus.REMOVED, running)
                 else -> ManageResult(ManageStatus.DONE)
             }
+        } finally {
+            manageLock.unlock()
         }
     }
 
@@ -625,17 +631,50 @@ class MonitorController(
      */
     private fun changePackage(
         service: com.ybblab.jiumi.probe.IProbeService, pkg: String, action: ManageAction, backupIdentity: String = "",
-        keepData: Boolean = true, resetUpdates: Boolean = false
+        keepData: Boolean = true, resetUpdates: Boolean = false, before: PackageFacts? = null
     ): JSONObject? {
         val result = changeAsRoot(service, pkg, action)
             ?: runCatching {
                 JSONObject(service.managePackage(action.id, pkg, backupIdentity, keepData, resetUpdates))
             }.getOrNull()
         if (result != null) return result
-        // A disconnected probe may have already sent the change. Do not start another attempt.
-        return if (action == ManageAction.DISABLE || action == ManageAction.ENABLE) {
-            JSONObject().put("ok", false).put("failure", PackageChangeFailure.UNVERIFIED.name)
-        } else null
+        // A disconnected probe may have already sent the change. Do not start another attempt: read the
+        // package state back and report what it says, as after any other change (ADR 0002).
+        return lostAnswer(service, pkg, action, resetUpdates, before)
+    }
+
+    /**
+     * The answer to a change whose own answer was lost, decided by the state read back. A state that
+     * could not be read is unconfirmed, and so is the one the action asked for: the monitor's own account
+     * of what it did is missing, so nothing is recorded as done. A state that is exactly as it was was
+     * never changed; any other did not take effect as asked.
+     */
+    private fun lostAnswer(
+        service: com.ybblab.jiumi.probe.IProbeService, pkg: String, action: ManageAction,
+        resetUpdates: Boolean, before: PackageFacts?
+    ): JSONObject {
+        val state = runCatching { JSONObject(service.packageState(pkg, false)) }.getOrNull()
+            ?: return JSONObject().put("ok", false).put("failure", PackageChangeFailure.UNVERIFIED.name)
+        val installed = state.opt("installed") as? Boolean
+        val enabled = state.opt("enabled") as? Boolean
+        val suspended = state.opt("suspended") as? Boolean
+        val reached = when (action) {
+            ManageAction.DISABLE -> enabled == false
+            ManageAction.ENABLE -> enabled == true
+            ManageAction.UNSUSPEND -> suspended == false
+            ManageAction.UNINSTALL, ManageAction.REMOVE, ManageAction.REMOVE_SYSTEM -> installed != true
+            ManageAction.RESTORE, ManageAction.REINSTALL -> installed == true
+        }
+        val unchanged = before != null && installed == before.installed && enabled == !before.disabled &&
+            suspended == before.suspendedByShell
+        val failure = when {
+            reached -> PackageChangeFailure.UNVERIFIED
+            // The updates were taken off for every user, and the app is still there.
+            action == ManageAction.REMOVE_SYSTEM && resetUpdates && installed == true -> PackageChangeFailure.RESET_ONLY
+            unchanged -> null
+            else -> PackageChangeFailure.NOT_APPLIED
+        }
+        return JSONObject().put("ok", false).apply { failure?.let { put("failure", it.name) } }
     }
 
     /**
@@ -1224,7 +1263,7 @@ class MonitorController(
     }
 
     private suspend fun startOverRoot(launched: () -> Unit): Problem? {
-        val command = ownPermissionsCommand() + "\n" + probe.startCommand(probeConfiguration())
+        val command = ownPermissionsCommand() + "\n" + probe.startCommand(probeConfiguration(), stopWhenDeveloperOff = false)
         if (!access.root.shell(command, PROBE_SHELL_MS)) return Problem.START
         launched()
         return waitForProbe()
@@ -1248,7 +1287,9 @@ class MonitorController(
                         android.util.Log.w(SHIZUKU_TAG, "Optional grants exited with ${grants.exitCode}")
                     }
                 }
-                when (val start = shizuku.shell(probe.startCommand(probeConfiguration()), START_TIMEOUT_MS)) {
+                // Started with root, the monitor keeps running when developer options are off.
+                val stopWhenDeveloperOff = !shizuku.refresh().root
+                when (val start = shizuku.shell(probe.startCommand(probeConfiguration(), stopWhenDeveloperOff), START_TIMEOUT_MS)) {
                     is ShizukuShell.Result.Failed -> return@withLock start.reason.startProblem(Problem.START_COMMAND)
                     is ShizukuShell.Result.Completed -> if (start.exitCode != 0) {
                         android.util.Log.w(SHIZUKU_TAG, "Probe launch exited with ${start.exitCode}")
@@ -1363,8 +1404,12 @@ class MonitorController(
             // stop for good. Past the limit the stop counts as unconfirmed, and the session can be ended.
             val work = scope.async(Dispatchers.IO) {
                 runCatching {
-                manageLock.withLock {
-                    val service = probe.service.value ?: return@withLock false
+                // The lock is waited for only as long as the stop itself may take: a change that holds it
+                // and stopped answering must not leave this stop queued for good.
+                withTimeoutOrNull(STOP_TIMEOUT_MS) { manageLock.lock(); true }
+                    ?: throw java.util.concurrent.TimeoutException("another change holds the management lock")
+                try {
+                    val service = probe.service.value ?: return@runCatching false
                     val partial = syncLock.withLock {
                         val traceIncomplete = service.finishRecording()
                         sync.pullEvents(service)
@@ -1373,6 +1418,8 @@ class MonitorController(
                     service.shutdown()
                     check(withTimeoutOrNull(5_000) { probe.service.first { it == null }; true } == true)
                     partial
+                } finally {
+                    manageLock.unlock()
                 }
                 }
             }
@@ -1887,6 +1934,8 @@ class MonitorController(
         }.getOrDefault(emptySet())
         const val SHELL_LIST_MAX_AGE_MS = 60_000L
         const val ROOT_COMMAND_MS = 60_000L
+        /** How long a change waits for another one to finish; past it the change is not attempted at all. */
+        const val MANAGE_LOCK_TIMEOUT_MS = 120_000L
         const val MAX_COMMAND_OUTPUT = 4_000
         const val PER_USER_RANGE = 100_000
         const val KEY_AUTO_REFREEZE = "auto_refreeze"
