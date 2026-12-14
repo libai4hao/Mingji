@@ -145,6 +145,22 @@ def localization_errors(root):
                         yield f"{res.relative_to(root).as_posix()}/{directory}: missing rule text {' or '.join(choices)}"
 
 
+def rule_field_errors(root):
+    """A rule file that lost a list still loads and silently stops protecting or watching."""
+    manage = json.loads((root / RULES / "manage.json").read_text(encoding="utf-8"))
+    for name in ("sharedUsers", "corePackages", "protectedPackages", "cautionPackages", "cautionPrefixes"):
+        if not manage.get(name):
+            yield f"{RULES.as_posix()}/manage.json: {name} must be a non-empty list"
+    rules = json.loads((root / RULES / "access_categories.json").read_text(encoding="utf-8"))
+    for category in rules["categories"]:
+        # A category that only traces calls has no AppOps operation to watch; one naming neither watches nothing.
+        if "ops" not in category and "calls" not in category:
+            yield f"{RULES.as_posix()}/access_categories.json: category {category.get('id')} has neither ops nor calls"
+        for field in ("ops", "calls"):
+            if field in category and not category[field]:
+                yield f"{RULES.as_posix()}/access_categories.json: category {category.get('id')} has an empty {field} list"
+
+
 def matches_provenance(path, digest):
     """A file's bytes as provenance recorded them; a Windows checkout turns the text files' LF into CRLF."""
     data = path.read_bytes()
@@ -216,6 +232,7 @@ def main():
     args = parser.parse_args()
     try:
         errors = list(localization_errors(ROOT))
+        errors.extend(rule_field_errors(ROOT))
         errors.extend(native_provenance_errors(ROOT))
         errors.extend(readme_errors(ROOT))
         errors.extend(repository_errors(ROOT, args.base))

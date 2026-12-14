@@ -14,6 +14,10 @@ Versions follow [Semantic Versioning](https://semver.org).
 - The persistent notification is shown again when monitoring is resumed while the app is in the background: where the system refuses a foreground service, the notice is posted as a plain one, which keeps the stop button, and the summary and the attention alerts keep updating. It becomes a foreground service again the next time the app is opened.
 - Pairing and connecting now ask the system who holds the port on the other end of the connection, and refuse it when that is another app on the phone rather than the system's debugging service: an app that answered first can no longer receive the pairing code or stand in for the debugging port. Where the system cannot tell (usage access not granted yet, before the first pairing) the connection is not refused.
 - Changing an app no longer starts the monitor as a side effect. With no monitor running it reports that the monitor is needed, instead of opening a session, showing the persistent notice and possibly turning Wireless debugging back on.
+- Turning off every controllable permission at once now asks for confirmation first.
+- Domain recording now stops when its switch is off, also when the request arrives before the VPN is up or the service is restarted by the system.
+- Events whose app could not be resolved are no longer hidden by an exclusion for some other app, and a gap in the event buffer is no longer reported as lost events unless the record was last read from the same buffer: a note says the buffer changed instead.
+- Stopping the monitor now always finishes within 20 seconds, and a monitor whose trace can no longer be recorded is restarted instead of staying alive without recording. A stop that lands early in a tracing session may report the trace incomplete more often than before.
 
 ## [0.15.6] - 2026-12-14
 

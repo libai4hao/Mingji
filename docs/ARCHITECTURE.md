@@ -12,7 +12,7 @@
 | DNS VPN 服务 | App 进程内（前台服务） | 仅接收并转发 DNS 查询，记录域名；不接管其他流量 |
 | 监测通知服务 | App 进程内（前台服务） | 监测期间常驻通知，提供从通知停止监测的入口 |
 
-探针是一个独立进程：由 `app_process` 以 shell 身份启动 `ProbeMain`，不随 App 进程存活或结束。App 与探针之间只有 AIDL 接口（`IProbeService`），没有共享内存或共享文件通道。
+探针是一个独立进程：由 `app_process` 以 shell 身份启动 `ProbeMain`，不随 App 进程存活或结束。App 与探针之间只有 AIDL 接口（`IProbeService`），没有共享内存；唯一的文件通道是卸载备份目录：App 把安装包写进 `getExternalFilesDir/backups`，恢复时探针以 shell 身份从 `/storage/emulated/<用户>/Android/data/<包名>/files/backups` 读取（`ProbeService.reinstall`）。
 
 ## 2. 启动链路
 

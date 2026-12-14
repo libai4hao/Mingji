@@ -27,8 +27,14 @@ jobs:
       - name: Repository contracts
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           python3 -m unittest discover -s scripts -p 'test_*.py'
+          # A manual run has no base commit and a branch's first push reports an all-zero one; without
+          # a base the script skips its version checks, so compare with where the branch left the default branch.
+          case "$BASE" in
+            ""|0000000000000000000000000000000000000000) BASE=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD) ;;
+          esac
           python3 scripts/check_repository.py --base "$BASE"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:

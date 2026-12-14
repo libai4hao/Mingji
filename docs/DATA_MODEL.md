@@ -7,7 +7,8 @@
 - 数据库：应用私有目录 `jiumi.db`，当前版本 **11**（`JiumiStore.VERSION`）。
 - 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件，App 读过即删。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件。
-- 不写入外部存储，不设云端备份（`allowBackup=false`）。
+- 卸载备份：为「恢复已卸载应用」保留的安装包，写在应用外部文件目录 `getExternalFilesDir/backups/<包名>/`（`AppBackups.kt`），因为恢复时要由 shell 身份的探针读取并安装；权威的恢复清单仍在应用私有目录。
+- 其余数据不写入外部存储，不设云端备份（`allowBackup=false`）。
 
 版本规则：新增表或列时版本 + 1，写入 `onUpgrade` 的一步，并保持“新库从 1 逐级升到当前版本”的路径。旧版 App 打开新版数据库时不做兼容，直接重建空库（`onDowngrade`），避免每次读都失败。
 
@@ -22,7 +23,7 @@
 | `dns` | 某应用对某域名的查询 | 无（按 `t`、`uid` 索引） |
 | `op_history` | 系统给出的分时段访问计数 | `(span_from, uid, pkg, op)` |
 | `session` | 一次监测：开始到停止 | 主键 `id` |
-| `monitor_event` | 探针的 start / alive / stop / lost | `(t, state)` |
+| `monitor_event` | 探针的 start / alive / stop / lost / epoch | `(t, state)` |
 | `user_action` | 用户在本应用里对某应用做过的管理操作 | 无（按 `pkg`、`t` 索引） |
 | `package_event` | 从本应用冻结后又被系统恢复等事件 | 无（按 `pkg`、`t` 索引） |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
@@ -66,9 +67,10 @@
 ### session 与 monitor_event
 
 - `session` 从用户点“开始监测”到停止；期间探针重启、连接中断都不新开 session。
-- `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断。
+- `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`、`epoch`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断。
 - `alive` 的 `reason` 为 `slept` 时，表示上一条通知以来的间隔里设备在休眠、探针仍存活，这段间隔计入监测时长，不算中断。
-- `lost` 的 `reason` 记录丢失的条数，来自事件缓冲的序号缺口。
+- `lost` 的 `reason` 记录丢失的条数，来自事件缓冲的序号缺口；只有上一次读到的位置属于同一个缓冲（epoch 相同）时才计。
+- `epoch` 的 `reason` 为 `changed` 时，表示事件缓冲换了一个（缓冲文件被替换，或应用数据被清空）：此前的记录无法与它对照，所以记下这件事，不计丢失。
 
 ## 3. 事件缓冲格式
 
@@ -92,7 +94,7 @@
 
 - 监测记录保留 **30 天**（`MonitorController.KEPT_DAYS`），每小时清理一次：`access`、`call`、`connection`、`dns`、`process_start`、`monitor_event` 删除早于窗口的行；`op_history` 删除整段早于窗口的槽位（`span_to` 不晚于截止时间）；`session` 删除已结束且早于窗口的。
 - `user_action` 与 `package_event` 不随窗口删除：它们体积小，且构成应用的管理历史。
-- 导出、概览、排行都只覆盖保留窗口内的数据；一次监测超过 31 天时，“本次”概览只统计前 31 天。
+- 导出、概览、排行都只覆盖保留窗口内的数据；一次监测超过 30 天时，“本次”概览和通知摘要只统计仍在保留期内的最近 30 天。
 
 ## 6. 证据分级
 
