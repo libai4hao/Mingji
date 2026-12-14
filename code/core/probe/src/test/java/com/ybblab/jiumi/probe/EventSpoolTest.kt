@@ -119,7 +119,7 @@ class EventSpoolTest {
 
     @Test fun theOldestSegmentGoesWhenSpaceRunsLow() {
         // A disk with nothing left to give: the space check drops the oldest segment just as the limit does.
-        val spool = EventSpool(directory.root, segmentBytes = 1) { 0L }
+        val spool = spool(segmentBytes = 1, usable = 0)
         spool.append(event("a"))
         spool.append(event("b"))
         spool.append(event("c"))
@@ -141,7 +141,9 @@ class EventSpoolTest {
         assertEquals(listOf("a"), spool.read(page.getLong("epoch") + 1, 99, 10).eventNames())
     }
 
-    private fun spool(segmentBytes: Long = 1024 * 1024) = EventSpool(directory.root, segmentBytes)
+    // Free space is always given: a test that asked the host disk would change meaning on a full machine.
+    private fun spool(segmentBytes: Long = 1024 * 1024, usable: Long = Long.MAX_VALUE) =
+        EventSpool(directory.root, segmentBytes) { usable }
 
     private fun event(name: String) = JSONObject().put("kind", "access").put("name", name)
 
