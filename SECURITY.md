@@ -109,7 +109,7 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 - once a pairing or debugging connection is open, the UID that owns the socket on the far side is asked of the system: when it is an ordinary app (UID 10000 or more, and not Jiumi itself) the connection is refused before the pairing code is sent. A local address only says the connection stays on this phone, not that the other end is the system's debugging service, which is why this step is needed; when the system cannot tell (usage access not granted yet, before the first pairing) the connection is not refused;
 - the monitor does not inject, hook or alter other apps; the local VPN handles DNS queries only and forwards them to the network's own DNS server;
 - records stay on the phone: `allowBackup=false`, no account, no upload; the app's only request is the update check, which can be turned off;
-- the exported zip is the user's to keep; the diagnostics file holds the phone model, how the monitor was started and its log, never records;
+- the exported zip is the user's to keep; the diagnostics file holds the phone model, how the monitor was started, how long a report and the app's own state took to build, and the log, never records;
 - the event buffer sits in `/data/local/tmp/<package>`: the start command sets `umask 077` before creating the directory and then `chmod 700`, so the files are readable only by shell; the app never reads them from disk and pages through the monitor's binder instead.
 
 **Residual risks** (stated in the documentation and the UI):

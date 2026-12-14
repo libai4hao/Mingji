@@ -1072,6 +1072,14 @@ class MonitorController(
             onFailure = { appendLine("monitor: connected, but did not answer: ${it.javaClass.simpleName}: ${it.message}") }
         )
         appendLine()
+        appendLine("--- report")
+        val shown = local.value
+        appendLine("range=${shown.range} shown=${shown.shownRange} " +
+            "window=${(shown.window.second - shown.window.first) / 60_000} min " +
+            "rebuild=${rebuildCostMs}ms live=${liveCostMs}ms rebuilds=$rebuilds " +
+            "sinceRebuild=${if (rebuiltAt == 0L) "none" else "${(System.currentTimeMillis() - rebuiltAt) / 1000}s"}")
+        appendLine("controller built in ${(context.applicationContext as? JiumiApp)?.controllerBuiltMs ?: 0} ms")
+        appendLine()
         appendLine("--- app")
         listOf("$MONITOR_LOG.1", MONITOR_LOG).map { java.io.File(context.filesDir, "logs/$it") }.filter { it.isFile }
             .forEach { append(it.readText()) }
@@ -1784,7 +1792,13 @@ class MonitorController(
         val live = when {
             open == null -> null
             MonitorRefreshRules.liveIsShown(true, range, selected) -> current
-            else -> build(Range.SESSION, SessionView(open, coverage(open, now), now, latest = true), now)
+            // A second, full report of the open session, kept only for the card's two figures and its
+            // curve: timed apart from the range's own report, since it is the one that can be dropped.
+            else -> {
+                val startedAt = System.currentTimeMillis()
+                build(Range.SESSION, SessionView(open, coverage(open, now), now, latest = true), now)
+                    .also { liveCostMs = System.currentTimeMillis() - startedAt }
+            }
         }
         local.update {
             // A session opened or ended meanwhile: the rebuild that follows it shows the report.
@@ -1800,6 +1814,7 @@ class MonitorController(
         }
         rebuiltAt = System.currentTimeMillis()
         rebuildCostMs = rebuiltAt - now
+        rebuilds++
         pendingLive = false
         showIndicator()
     }
@@ -1808,6 +1823,8 @@ class MonitorController(
     private var prunedAt = 0L
     private var rebuiltAt = 0L
     private var rebuildCostMs = 0L
+    private var liveCostMs = 0L
+    private var rebuilds = 0
     private var pendingLive = false
 
     /** Most space the monitor's spool may use while the app is not opened; 0 means no limit. */

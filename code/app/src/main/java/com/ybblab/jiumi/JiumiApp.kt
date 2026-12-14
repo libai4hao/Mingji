@@ -52,6 +52,11 @@ class JiumiApp : Application(), AdbPairingHost {
     val access by lazy { com.ybblab.jiumi.access.Access(this) }
     val controller by lazy { MonitorController(this, appScope, pairingManager, networkAdb, probeClient, rules, store, access, monitoring) }
 
+    /** How long building the controller took, 0 until it is built; exportable with the diagnostics. */
+    @Volatile
+    var controllerBuiltMs = 0L
+        private set
+
     private val wifiNetworks = ConcurrentHashMap.newKeySet<Network>()
 
     override fun onCreate() {
@@ -60,7 +65,14 @@ class JiumiApp : Application(), AdbPairingHost {
         probeClient.register()
         // The first screen asks for the controller as soon as it is laid out. Building it here, off the
         // main thread, leaves that to wait only for what is left of the work.
-        appScope.launch(Dispatchers.IO) { controller }
+        appScope.launch(Dispatchers.IO) {
+            // What building it costs, timed where it happens: the first screen can wait at most this
+            // long for it, so it is the ceiling any way of readying the controller later could save.
+            val started = android.os.SystemClock.elapsedRealtime()
+            controller
+            controllerBuiltMs = android.os.SystemClock.elapsedRealtime() - started
+            android.util.Log.i("JiumiApp", "controller built in $controllerBuiltMs ms")
+        }
         ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.data?.schemeSpecificPart in monitoring.exclusions.value.active) {
