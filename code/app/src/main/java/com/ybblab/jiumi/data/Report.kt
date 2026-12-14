@@ -270,6 +270,42 @@ class ReportBuilder(
         val byKey = LinkedHashMap<AppKey, Int>()
     }
 
+    /**
+     * Totals per kind of data, added up batch after batch of records: a report built uid by uid adds
+     * each uid's rows as it reads them instead of holding the whole window.
+     */
+    private class CategoryTotals {
+        private val accs = HashMap<String, CategoryAcc>()
+
+        fun add(
+            accesses: List<Pair<JiumiStore.Access, String>>,
+            calls: List<Pair<JiumiStore.Call, String>>,
+            callKey: (JiumiStore.Call) -> AppKey
+        ) {
+            fun count(category: String, key: AppKey, count: Int, end: Long, unattended: Boolean) {
+                val acc = accs.getOrPut(category) { CategoryAcc() }
+                acc.count += count
+                if (unattended) acc.background += count
+                acc.byKey.merge(key, count, Int::plus)
+                if (end > acc.last) acc.last = end
+            }
+            for ((access, category) in accesses) {
+                // A refused attempt gave the app nothing, wherever it was: it joins no category's totals.
+                if (access.denied) continue
+                count(category, AppKey(access.uid, access.pkg), access.count, maxOf(access.t, access.end),
+                    isUnattended(access.state, access.screen))
+            }
+            for ((call, category) in calls) {
+                count(category, callKey(call), call.count, maxOf(call.t, call.end), isUnattended(call.state, call.screen))
+            }
+        }
+
+        fun summaries(): Map<String, CategorySummary> = accs.mapValues { (id, acc) ->
+            CategorySummary(id, acc.count, acc.byKey.map { it.key to it.value }.sortedByDescending { it.second },
+                acc.background, acc.last)
+        }
+    }
+
     /** Calls left to count on their own, accesses, and the calls each access absorbed as the same action. */
     private class Classified(
         val calls: List<Pair<JiumiStore.Call, String>>,
@@ -282,13 +318,8 @@ class ReportBuilder(
         // Exports and notification-only reports do not need to retain their raw grouping inputs.
         val previous = if (reuseGroups) synchronized(groupedByWindow) { groupedByWindow[from] }.orEmpty() else emptyMap()
         val next = if (reuseGroups) HashMap<AppKey, GroupedRecords>() else null
-        val data = classify(store.accesses(from, to), store.calls(from, to))
-        val categories = categorySummaries(data.accesses, data.calls, ::callKey)
-        val groups = rules.groups.mapNotNull { g ->
-            g.categories.mapNotNull { categories[it] }.sortedByDescending { it.count }.takeIf { it.isNotEmpty() }
-                ?.let { GroupSummary(g.id, it, g.icon) }
-        }
-
+        // One uid at a time: a long window then never holds every row at once. A refusal, a call and
+        // the call it was paired with all belong to one uid, so nothing is decided across batches.
         val names = DomainNames(store.lookups(from - DomainNames.LOOKBACK_MS, to))
         val connections = store.connections(from, to).filter { it.uid != excludedUid && !isLookupTraffic(it) }.map(::persistent)
             .groupBy { AppKey(it.uid, ownerOf(it.uid, null)) }
@@ -298,14 +329,13 @@ class ReportBuilder(
 
         val opCounts = store.opCounts(from, to).filter { it.uid != excludedUid }.groupBy { AppKey(it.uid, it.pkg) }
         val systemByKey = opCounts.mapValues { systemCounts(it.value, from, to) }.filterValues { it.isNotEmpty() }
-        val accessesByKey = data.accesses.groupBy { AppKey(it.first.uid, it.first.pkg) }
-        val callsByKey = data.calls.groupBy { callKey(it.first) }
-        val keys = (accessesByKey.keys + callsByKey.keys + connections.keys + trafficByKey.keys + systemByKey.keys).toSet()
+        val categories = CategoryTotals()
         val timeline = ArrayList<LogEntry>()
-        val apps = keys.map { key ->
+        val apps = ArrayList<AppSummary>()
+        val seen = HashSet<AppKey>()
+        fun addApp(data: Classified, key: AppKey, accesses: List<Pair<JiumiStore.Access, String>>, calls: List<Pair<JiumiStore.Call, String>>) {
+            seen += key
             val contacts = connections[key].orEmpty()
-            val accesses = accessesByKey[key].orEmpty()
-            val calls = callsByKey[key].orEmpty()
             val nets = conversations(contacts, names)
             val inputs = records(accesses, calls, nets, emptyList(), data)
             val group = previous[key]?.takeIf { it.inputs == inputs }
@@ -314,7 +344,7 @@ class ReportBuilder(
             group.records.mapTo(timeline) { LogEntry(key, it) }
             val categoryWeights = (accesses.map { it.second to it.first.count } + calls.map { it.second to it.first.count })
                 .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
-            AppSummary(
+            apps += AppSummary(
                 key = key,
                 accesses = accesses.filter { !it.first.denied }.sumOf { it.first.count },
                 calls = calls.sumOf { it.first.count },
@@ -340,10 +370,29 @@ class ReportBuilder(
                 frequent = attentionRules?.let { r -> peak(accesses, calls, denied = false, r) },
                 frequentDenied = attentionRules?.let { r -> peak(accesses, calls, denied = true, r) }
             )
-        }.sortedWith(compareByDescending<AppSummary> { it.sentInBackground }
+        }
+        for (uid in store.uids(from, to)) {
+            val data = classify(store.accesses(from, to, uid), store.calls(from, to, uid))
+            categories.add(data.accesses, data.calls, ::callKey)
+            val accessesByKey = data.accesses.groupBy { AppKey(it.first.uid, it.first.pkg) }
+            val callsByKey = data.calls.groupBy { callKey(it.first) }
+            for (key in accessesByKey.keys + callsByKey.keys) {
+                addApp(data, key, accessesByKey[key].orEmpty(), callsByKey[key].orEmpty())
+            }
+        }
+        // Apps known from their traffic or from the system's counts alone hold no record of their own.
+        for (key in connections.keys + trafficByKey.keys + systemByKey.keys) {
+            if (key !in seen) addApp(Classified(emptyList(), emptyList()), key, emptyList(), emptyList())
+        }
+        val sorted = apps.sortedWith(compareByDescending<AppSummary> { it.sentInBackground }
             .thenByDescending { it.background }
             .thenByDescending { it.systemBackground }
             .thenByDescending { it.accesses + it.calls }.thenByDescending { it.traffic?.total ?: 0L })
+        val totals = categories.summaries()
+        val groups = rules.groups.mapNotNull { g ->
+            g.categories.mapNotNull { totals[it] }.sortedByDescending { it.count }.takeIf { it.isNotEmpty() }
+                ?.let { GroupSummary(g.id, it, g.icon) }
+        }
         store.userActions(from, to).filter(::showAction).mapTo(timeline) { LogEntry(AppKey(it.uid, it.pkg), TimelineItem.ActionItem(it)) }
         timeline.sortByDescending { it.item.t }
         if (next != null) synchronized(groupedByWindow) {
@@ -358,7 +407,7 @@ class ReportBuilder(
                 SystemSlot(r.from, r.to, key, category, r.fg + r.bg, r.bg).takeIf { it.count > 0 }
             }
         }
-        return Report(from, groups, apps, attention(apps), timeline, categoryGroups(), rules.groups.associate { it.id to it.icon },
+        return Report(from, groups, sorted, attention(sorted), timeline, categoryGroups(), rules.groups.associate { it.id to it.icon },
             attentionRules?.routineKinds.orEmpty(), systemSlots)
     }
 
@@ -610,28 +659,7 @@ class ReportBuilder(
             accesses: List<Pair<JiumiStore.Access, String>>,
             calls: List<Pair<JiumiStore.Call, String>>,
             callKey: (JiumiStore.Call) -> AppKey = { AppKey(it.uid, it.process) }
-        ): Map<String, CategorySummary> {
-            val accs = HashMap<String, CategoryAcc>()
-            fun add(category: String, key: AppKey, count: Int, end: Long, unattended: Boolean) {
-                val acc = accs.getOrPut(category) { CategoryAcc() }
-                acc.count += count
-                if (unattended) acc.background += count
-                acc.byKey.merge(key, count, Int::plus)
-                if (end > acc.last) acc.last = end
-            }
-            for ((access, category) in accesses) {
-                if (access.denied) continue
-                add(category, AppKey(access.uid, access.pkg), access.count, maxOf(access.t, access.end),
-                    isUnattended(access.state, access.screen))
-            }
-            for ((call, category) in calls) {
-                add(category, callKey(call), call.count, maxOf(call.t, call.end), isUnattended(call.state, call.screen))
-            }
-            return accs.mapValues { (id, acc) ->
-                CategorySummary(id, acc.count, acc.byKey.map { it.key to it.value }.sortedByDescending { it.second },
-                    acc.background, acc.last)
-            }
-        }
+        ): Map<String, CategorySummary> = CategoryTotals().also { it.add(accesses, calls, callKey) }.summaries()
 
         /**
          * The busiest 60 minutes of any category among one app's records that reached its threshold, the

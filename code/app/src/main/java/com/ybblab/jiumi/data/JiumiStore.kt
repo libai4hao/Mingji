@@ -553,6 +553,22 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         buildList { forEachAccess(from, to, uid) { add(it) } }
 
     /**
+     * The uids with an access or a call in [from, to], so a report can be built one uid at a time: a
+     * long window then never holds every row at once. The window is the one [forEachAccess] and
+     * [forEachCall] read, so no uid whose rows would be counted is left out.
+     */
+    fun uids(from: Long, to: Long): List<Int> {
+        val (lo, hi) = SystemRecord.monitorWindow(from, to)
+        val uids = linkedSetOf<Int>()
+        readableDatabase.rawQuery(
+            "SELECT uid FROM access WHERE t >= ? AND t <= ? AND source != 'history' UNION " +
+                "SELECT uid FROM call WHERE t >= ? AND t <= ?",
+            arrayOf((lo - LONGEST_MONITOR_ROW_MS).toString(), hi.toString(), from.toString(), to.toString())
+        ).use { c -> while (c.moveToNext()) uids += c.getInt(0) }
+        return uids.toList()
+    }
+
+    /**
      * The accesses [accesses] returns, one row at a time, so a writer never holds the whole window.
      * Rows are read by time, and a row of the system's record is held back until no monitor row that
      * could stand for it can still follow.
