@@ -74,7 +74,7 @@ python3 scripts/check_repository.py --base origin/main
 ### 提交与 PR
 
 - 一个 PR 只做一件事；无关改动分开提交。
-- 提交标题用简短英文：`type(scope): summary`，如 `fix(probe): read maker operations in AppOps dumps`。常用 type：`feat`、`fix`、`perf`、`refactor`、`build`、`ci`、`docs`、`test`、`chore`。
+- 提交标题用简短英文写成一句完整的话，描述这次改动做了什么，首字母大写、句末不加句号，如 `Stream an app's APKs through the monitor, never by path`。主语是被改的东西，不写 `fix:`/`feat:` 之类的前缀；发布提交写 `Release 0.15.5`。
 - 用户能感知的变化，请在 `CHANGELOG.md` 的待发布条目里补一行。
 - 新增依赖要说明用途，并在 [NOTICE](NOTICE) 补充许可信息。
 - 不要提交截图、录屏、导出的 ZIP、探针日志、数据库副本或任何来自真实设备的个人数据。
@@ -159,7 +159,7 @@ The database and spool-sync tests run on the Android runtime Robolectric provide
 ### Commits and pull requests
 
 - One pull request, one change; keep unrelated changes apart.
-- Commit titles in short English: `type(scope): summary`, such as `fix(probe): read maker operations in AppOps dumps`. Common types: `feat`, `fix`, `perf`, `refactor`, `build`, `ci`, `docs`, `test`, `chore`.
+- Commit titles are one short English sentence saying what the change does, capitalised and with no full stop, such as `Stream an app's APKs through the monitor, never by path`. The subject is the thing changed; no `fix:`/`feat:` prefixes. A release commit reads `Release 0.15.5`.
 - For changes users will notice, add a line to the unreleased entry in `CHANGELOG.md`.
 - Explain any new dependency and add its license to [NOTICE](NOTICE).
 - Never commit screenshots, recordings, exported ZIPs, monitor logs, database copies or other personal data from a real device.
