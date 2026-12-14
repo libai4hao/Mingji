@@ -12,6 +12,10 @@ class PermissionOverviewTest {
     private val media = PermissionGroups.Group("media",
         listOf("android.permission.READ_MEDIA_IMAGES", "android.permission.READ_EXTERNAL_STORAGE"))
     private val camera = PermissionGroups.Group("camera", listOf("android.permission.CAMERA"))
+    private val location = PermissionGroups.Group("location", listOf(
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION"))
 
     private fun app(pkg: String, uid: Int, declared: List<String>, granted: List<String>): JSONObject = JSONObject()
         .put("pkg", pkg).put("uid", uid).put("declared", JSONArray(declared)).put("granted", JSONArray(granted))
@@ -52,5 +56,27 @@ class PermissionOverviewTest {
 
         assertEquals(1 to 0, PermissionOverview.counts(app, media))
         assertEquals(1 to 1, PermissionOverview.counts(app, camera))
+    }
+
+    @Test
+    fun preciseAndApproximateLocationAreOneGrantNotTwo() {
+        // The system holds fine location and therefore coarse as well: one grant, plus background.
+        val both = AppPermissions(AppKey(5, "d.app"),
+            setOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION",
+                "android.permission.ACCESS_BACKGROUND_LOCATION"),
+            setOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION",
+                "android.permission.ACCESS_BACKGROUND_LOCATION"))
+
+        assertEquals(2 to 2, PermissionOverview.counts(both, location))
+        // Only the approximate one granted is still one grant.
+        val approximate = AppPermissions(AppKey(6, "e.app"),
+            setOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"),
+            setOf("android.permission.ACCESS_COARSE_LOCATION"))
+
+        assertEquals(1 to 1, PermissionOverview.counts(approximate, location))
+        // Declared and never granted counts as one, not granted.
+        val never = AppPermissions(AppKey(7, "f.app"), setOf("android.permission.ACCESS_FINE_LOCATION"), emptySet())
+
+        assertEquals(1 to 0, PermissionOverview.counts(never, location))
     }
 }

@@ -35,15 +35,36 @@ object PermissionOverview {
      * order they came in, which is the monitor's: apps the person installed before the phone's own.
      */
     fun section(apps: List<AppPermissions>, group: PermissionGroups.Group): List<AppPermissions> {
-        val permissions = group.permissions.toSet()
-        return apps.filter { app -> app.declared.any(permissions::contains) }
-            .sortedByDescending { app -> app.granted.count(permissions::contains) }
+        val units = units(group)
+        return apps.filter { app -> units.any { unit -> unit.any(app.declared::contains) } }
+            .sortedByDescending { app -> units.count { unit -> unit.any(app.granted::contains) } }
     }
 
-    /** How many of [group]'s permissions [app] declares, and how many of those are granted. */
+    /**
+     * How many of [group]'s permissions [app] declares, and how many of those are granted, counted in
+     * grants rather than in permission names: the precise and the approximate location are one grant.
+     */
     fun counts(app: AppPermissions, group: PermissionGroups.Group): Pair<Int, Int> {
-        val permissions = group.permissions.toSet()
-        return app.declared.count(permissions::contains) to app.granted.count(permissions::contains)
+        val units = units(group)
+        return units.count { unit -> unit.any(app.declared::contains) } to
+            units.count { unit -> unit.any(app.granted::contains) }
+    }
+
+    /**
+     * Permissions the system grants as one: it decides between precise and approximate location, and
+     * never holds the two apart. Counting each name apart reports two grants where there is one, and
+     * reads as a permission an app was granted separately when it was not.
+     */
+    private val SAME_GRANT = listOf(
+        setOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION")
+    )
+
+    /** [group]'s permissions with each set in [SAME_GRANT] folded into one unit, in the group's order. */
+    private fun units(group: PermissionGroups.Group): List<Set<String>> {
+        val declared = group.permissions.toSet()
+        val folded = SAME_GRANT.map { it intersect declared }.filter { it.isNotEmpty() }
+        val named = folded.flatten().toSet()
+        return folded + group.permissions.filterNot(named::contains).map(::setOf)
     }
 
     private fun names(array: JSONArray?): Set<String> {

@@ -928,7 +928,7 @@
     <string name="permission_overview_truncated">应用太多，只读取了一部分。</string>
     <string name="permission_overview_group_count">%1$d 个应用</string>
     <string name="permission_overview_granted">已授予 %1$d / %2$d 项</string>
-    <string name="permission_overview_groups_note">这里只列出归了组的权限；其余权限在单个应用页里能看到。</string>
+    <string name="permission_overview_groups_note">这里只列出归了组的权限；其余权限在单个应用页里能看到。计数按系统的授权算：精确定位与大致定位是一项，不分成两项。</string>
     <string name="access_reading">正在读取系统状态…</string>
     <string name="access_applying">正在应用…</string>
     <string name="access_unknown">无法确认系统状态。</string>
