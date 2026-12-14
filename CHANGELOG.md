@@ -6,7 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
-- A long range is no longer held in memory twice over: the totals for each kind of data are counted as the records are read, and the mid-build lists that repeated every record are gone. Thirty days of records (about 420,000) still pass through memory once, so the peak the system reports is set by that pass rather than by the copies. What the report counts is unchanged.
+- A long range no longer has to fit in memory at once: the report asks which apps the window holds and builds one app's records at a time, adding the totals up as it goes. Thirty days cost about 100 MB instead of about 130, and the build takes about a third of a second longer. What the report counts is unchanged.
 
 - The report for a long range is built faster: whether the system's own note for a piece of data stood beside a traced call is now found by time instead of by reading every note of that app for each call. Over thirty days the build went from about two seconds to about one and a half. What the report counts is unchanged.
 
