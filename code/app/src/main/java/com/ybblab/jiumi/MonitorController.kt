@@ -145,7 +145,7 @@ class MonitorController(
         val spans: List<LongRange> = emptyList(),
         /** The open session slot by slot, whatever range is picked: the running monitor's card draws it. */
         val live: Activity? = null,
-        /** How many apps the open session's records came from. */
+        /** How many apps the open session's records came from, the system's own counts included. */
         val liveApps: Int = 0,
         /** [ledger] slot by slot, for the overview's curve. */
         val activity: Activity? = null,
@@ -1716,7 +1716,7 @@ class MonitorController(
                 it
             } else {
                 it.copy(ledger = current.report, session = session, window = window, spans = current.spans,
-                    live = live?.activity, liveApps = live?.report?.apps?.count { a -> a.accesses + a.calls > 0 } ?: 0,
+                    live = live?.activity, liveApps = live?.report?.apps?.count { a -> a.accesses + a.calls > 0 || a.systemTotal > 0 } ?: 0,
                     activity = current.activity, shownRange = range)
             }
         }
