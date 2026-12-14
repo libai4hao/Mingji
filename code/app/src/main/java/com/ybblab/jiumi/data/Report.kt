@@ -274,7 +274,7 @@ class ReportBuilder(
      * Totals per kind of data, added up batch after batch of records: a report built uid by uid adds
      * each uid's rows as it reads them instead of holding the whole window.
      */
-    private class CategoryTotals {
+    internal class CategoryTotals {
         private val accs = HashMap<String, CategoryAcc>()
 
         fun add(
@@ -301,7 +301,9 @@ class ReportBuilder(
         }
 
         fun summaries(): Map<String, CategorySummary> = accs.mapValues { (id, acc) ->
-            CategorySummary(id, acc.count, acc.byKey.map { it.key to it.value }.sortedByDescending { it.second },
+            CategorySummary(id, acc.count, acc.byKey.map { it.key to it.value }
+                // Ties go by uid, so adding the slices in a different order cannot reorder them.
+                .sortedWith(compareByDescending<Pair<AppKey, Int>> { it.second }.thenBy { it.first.uid }.thenBy { it.first.pkg ?: "" }),
                 acc.background, acc.last)
         }
     }
@@ -387,7 +389,9 @@ class ReportBuilder(
         val sorted = apps.sortedWith(compareByDescending<AppSummary> { it.sentInBackground }
             .thenByDescending { it.background }
             .thenByDescending { it.systemBackground }
-            .thenByDescending { it.accesses + it.calls }.thenByDescending { it.traffic?.total ?: 0L })
+            .thenByDescending { it.accesses + it.calls }.thenByDescending { it.traffic?.total ?: 0L }
+            // Ties go by uid, so reading the window one uid at a time cannot reorder them.
+            .thenBy { it.key.uid }.thenBy { it.key.pkg ?: "" })
         val totals = categories.summaries()
         val groups = rules.groups.mapNotNull { g ->
             g.categories.mapNotNull { totals[it] }.sortedByDescending { it.count }.takeIf { it.isNotEmpty() }

@@ -43,6 +43,16 @@ class ReportCategoriesTest {
         }.associateBy { it.id }
     }
 
+    /**
+     * The same totals with ties in [CategorySummary.byApp] put in one order: the totals decide the
+     * counts, and a tie is presented by uid now, so the order of tied apps is not compared here.
+     */
+    private fun normalized(totals: Map<String, CategorySummary>): Map<String, CategorySummary> = totals.mapValues { (_, summary) ->
+        summary.copy(byApp = summary.byApp.sortedWith(
+            compareBy<Pair<AppKey, Int>> { it.first.uid }.thenBy { it.first.pkg ?: "" }
+        ))
+    }
+
     @Test
     fun `totals match grouping one object per record`() {
         val random = Random(20261215)
@@ -74,7 +84,38 @@ class ReportCategoriesTest {
                     screen = listOf(true, false, null)[random.nextInt(3)]
                 ) to categories[random.nextInt(categories.size)]
             }
-            assertEquals(gathering(accesses, calls), ReportBuilder.categorySummaries(accesses, calls, keyOf))
+            assertEquals(normalized(gathering(accesses, calls)), normalized(ReportBuilder.categorySummaries(accesses, calls, keyOf)))
+        }
+    }
+
+    @Test
+    fun `totals added one uid at a time match adding them together`() {
+        val random = Random(20261216)
+        val states = listOf("fg", "bg", "cch", null)
+        val categories = listOf("location", "camera", "contacts")
+        val uids = listOf(1000, 1001)
+        val keyOf = { c: JiumiStore.Call -> AppKey(c.uid, c.process) }
+        repeat(100) {
+            val accesses = List(random.nextInt(1, 40)) {
+                access(
+                    t = random.nextLong(0, 5_000L),
+                    uid = uids[random.nextInt(uids.size)],
+                    count = random.nextInt(1, 5),
+                    end = random.nextLong(0, 5_000L),
+                    state = states[random.nextInt(states.size)],
+                    result = listOf(0, 0, 1, 2)[random.nextInt(4)]
+                ) to categories[random.nextInt(categories.size)]
+            }
+            val calls = List(random.nextInt(0, 10)) {
+                call(t = random.nextLong(0, 5_000L), uid = uids[random.nextInt(uids.size)], count = random.nextInt(1, 4)) to
+                    categories[random.nextInt(categories.size)]
+            }
+            val together = ReportBuilder.CategoryTotals().also { it.add(accesses, calls, keyOf) }.summaries()
+            val sliced = ReportBuilder.CategoryTotals()
+            for (uid in uids) {
+                sliced.add(accesses.filter { it.first.uid == uid }, calls.filter { it.first.uid == uid }, keyOf)
+            }
+            assertEquals(normalized(together), normalized(sliced.summaries()))
         }
     }
 
