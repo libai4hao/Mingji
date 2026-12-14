@@ -67,7 +67,7 @@
 ### session 与 monitor_event
 
 - `session` 从用户点“开始监测”到停止；期间探针重启、连接中断都不新开 session。
-- `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`、`epoch`、`trace`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断。
+- `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`、`epoch`、`trace`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断；同一次 session 内出现的 `start` 也按同一个间隔判，7.5 分钟以内的算重启（APK 被替换、supervisor 拉起崩溃的探针），不打断这段监测。
 - `trace` 的 `reason` 记下失败的那一步（`trace start`、`trace read`、`trace kill`、`trace drain`、`trace write`）：那一段的调用没进记录，但探针仍在跑，所以不计中断、不扣监测时长，只单独计数。
 - `alive` 的 `reason` 为 `slept` 时，表示上一条通知以来的间隔里设备在休眠、探针仍存活，这段间隔计入监测时长，不算中断。
 - `lost` 的 `reason` 记录丢失的条数，来自事件缓冲的序号缺口；只有上一次读到的位置属于同一个缓冲（epoch 相同）时才计。
