@@ -47,6 +47,9 @@ internal class PerfettoTracer(
     private val buckets = LinkedHashMap<CallKey, ObservationBucket>()
     @Volatile private var finishing = false
     @Volatile private var incomplete = false
+    /** The last break written as a note, so one break is not written once per failed bucket. */
+    @Volatile private var lastGapOperation: String? = null
+    @Volatile private var lastGapAt = 0L
     /** The perfetto started and not yet reaped: killed only when a drain will not end. */
     @Volatile private var active: Process? = null
     /**
@@ -235,6 +238,18 @@ internal class PerfettoTracer(
     private fun markIncomplete(operation: String, error: Throwable) {
         incomplete = true
         ProbeMain.log("$operation failed: ${error.javaClass.simpleName}")
+        // The record says where the calls stop, not just the log: the app only sees that a trace was
+        // incomplete when the session ends, and until then a stretch without calls looked ordinary.
+        // One note per break, since a failure that repeats within a minute (every bucket of a flush,
+        // one start attempt) is that same break.
+        val now = System.currentTimeMillis()
+        if (operation == lastGapOperation && now - lastGapAt < GAP_NOTE_INTERVAL_MS) return
+        lastGapOperation = operation
+        lastGapAt = now
+        runCatching {
+            spool.append(JSONObject().put("kind", "monitor").put("state", ProbeProtocol.TRACE_GAP)
+                .put("reason", operation).put("t", now))
+        }
     }
 
     /** The caller as the trace recorded it; null when the trace has no entry for it. */
@@ -304,6 +319,8 @@ internal class PerfettoTracer(
         const val OVERLAP_MS = 2_000L
         const val RETRY_MS = 300_000L
         const val BUFFER_KB = 6_144
+        /** Two failures of the same step within this are one break, not two. */
+        const val GAP_NOTE_INTERVAL_MS = 60_000L
         const val WINDOW_MS = 60_000L
         const val PACKET_POLL_MS = 2_000
         const val PACKET_BUFFER_KB = 1_024

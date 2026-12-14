@@ -11,7 +11,8 @@ import com.ybblab.jiumi.probe.ProbeProtocol
  * than [MAX_GAP_MS] apart mean it ran in between. A longer silence, or a fresh start within the
  * session, is an interruption (a reboot, Wireless debugging turned off, a crash), unless the
  * heartbeat that ends the silence says the device slept through it: the monitor was alive, only its
- * notes were late.
+ * notes were late. A note that the tracer broke ([ProbeProtocol.TRACE_GAP]) is neither: the monitor
+ * kept running, only its calls are missing for that session, so it is counted on its own.
  */
 object Coverage {
     /** Heartbeats come every five minutes; one and a half periods of silence is a gap. */
@@ -20,7 +21,9 @@ object Coverage {
     /** [spans]: the stretches the monitor ran, in order; [coveredMs] is their total. */
     data class Result(
         val coveredMs: Long, val interruptions: Int, val lostEvents: Long,
-        val lastSeen: Long?, val partialTrace: Boolean = false, val spans: List<LongRange> = emptyList()
+        val lastSeen: Long?, val partialTrace: Boolean = false, val spans: List<LongRange> = emptyList(),
+        /** Breaks in the tracing itself, where calls are missing while the monitor kept running. */
+        val traceGaps: Int = 0
     )
 
     /** [events] may begin up to [MAX_GAP_MS] before [start]. */
@@ -32,6 +35,7 @@ object Coverage {
         var last: Long? = null
         var stopped = false
         var partialTrace = false
+        var traceGaps = 0
         val spans = ArrayList<LongRange>()
         fun run(from: Long, to: Long) {
             covered += to - from
@@ -42,6 +46,9 @@ object Coverage {
             if (e.t > until) continue
             // A note that the spool's epoch changed says nothing about the monitor running or not.
             if (e.state == EPOCH_CHANGED) continue
+            // A tracer break says the calls of one session are missing, not that the monitor was gone:
+            // it is counted apart and changes neither the covered time nor the interruptions.
+            if (e.state == ProbeProtocol.TRACE_GAP) { traceGaps++; continue }
             // The monitor usually starts just before the session opens: it was running at the start.
             if (e.t < start) {
                 if (start - e.t <= MAX_GAP_MS && e.state != "lost") { last = start; stopped = e.state == "stop" }
@@ -64,6 +71,6 @@ object Coverage {
         // Still running: the time since the last note counts while it is recent.
         val tail = last
         if (end == null && tail != null && !stopped && now - tail <= MAX_GAP_MS) run(tail, now)
-        return Result(covered, interruptions, lost, last, partialTrace, spans)
+        return Result(covered, interruptions, lost, last, partialTrace, spans, traceGaps)
     }
 }

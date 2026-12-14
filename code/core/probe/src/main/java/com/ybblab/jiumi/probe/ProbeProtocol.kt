@@ -7,6 +7,12 @@ package com.ybblab.jiumi.probe
 object ProbeProtocol {
     const val VERSION = 35
     const val STOP_PARTIAL_TRACE = "partial_trace"
+    /**
+     * A note with this state says the tracer failed at the step in its reason ("trace read", "trace
+     * start"): the calls of that session are missing from the record. It says nothing about whether
+     * the monitor ran, so the coverage walk leaves it out of its arithmetic and counts it apart.
+     */
+    const val TRACE_GAP = "trace"
     /** On an alive note: the device slept since the previous note, so the gap is not an interruption. */
     const val ALIVE_AFTER_SLEEP = "slept"
     const val SHELL_UID = 2000

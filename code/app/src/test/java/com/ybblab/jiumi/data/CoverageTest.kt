@@ -129,6 +129,22 @@ class CoverageTest {
         assertEquals(0, clean.interruptions)
     }
 
+    @Test fun aBreakInTheTracingIsCountedApartFromTheSpan() {
+        // The tracer lost one session while the monitor kept running: the calls of those minutes are
+        // missing, but the monitor was alive, so the stretch still counts and nothing is an interruption.
+        val r = compute(
+            0, 900_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(400_000, ProbeProtocol.TRACE_GAP, "trace read"),
+            note(600_000, "alive"), note(620_000, ProbeProtocol.TRACE_GAP, "trace start"), note(900_000, "alive")
+        )
+        assertEquals(900_000L, r.coveredMs)
+        assertEquals(2, r.traceGaps)
+        assertEquals(0, r.interruptions)
+        assertEquals(listOf(0L..900_000L), r.spans)
+        val quiet = compute(0, 300_000, now = Long.MAX_VALUE, note(0, "start"), note(300_000, "stop"))
+        assertEquals(0, quiet.traceGaps)
+    }
+
     @Test fun aSessionWithNoNotesCoversNothing() {
         val r = compute(0, 900_000, now = Long.MAX_VALUE)
         assertEquals(0L, r.coveredMs)
