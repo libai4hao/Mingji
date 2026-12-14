@@ -16,7 +16,12 @@ import java.io.RandomAccessFile
  * [limitBytes] (0: no limit), or when free space falls below [MIN_FREE_BYTES], the oldest segment
  * is dropped; the app sees the gap in sequence numbers and reports the loss.
  */
-internal class EventSpool(private val directory: File, private val segmentBytes: Long = SEGMENT_BYTES) {
+internal class EventSpool(
+    private val directory: File,
+    private val segmentBytes: Long = SEGMENT_BYTES,
+    /** Free space where [directory] sits, as the file system reports it; a test gives a number. */
+    private val usableBytes: () -> Long = { directory.usableSpace },
+) {
     @Volatile var limitBytes = DEFAULT_LIMIT_BYTES
     @Volatile var exclusions = MonitoringExclusions()
 
@@ -105,7 +110,7 @@ internal class EventSpool(private val directory: File, private val segmentBytes:
         var all = segments()
         while (all.size > 1) {
             val over = limitBytes > 0 && all.sumOf { it.length() } > limitBytes
-            val short = directory.usableSpace < MIN_FREE_BYTES
+            val short = usableBytes() < MIN_FREE_BYTES
             if (!over && !short) break
             all.first().delete()
             all = all.drop(1)
