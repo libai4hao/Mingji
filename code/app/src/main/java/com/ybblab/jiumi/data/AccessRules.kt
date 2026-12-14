@@ -74,12 +74,13 @@ class AccessRules(
             val groups = root.optJSONArray("groups") ?: JSONArray()
             val categories = (0 until list.length()).map { i ->
                 val item = list.getJSONObject(i)
-                val category = Category(item.getString("id"), item.strings("ops"), item.strings("calls"), item.strings("recordedAs"))
-                // A category that tracks neither an operation nor a call would silently match nothing.
-                require(category.ops.isNotEmpty() || category.calls.isNotEmpty()) {
-                    "access_categories.json: ${item.getString("id")} tracks nothing"
-                }
-                category
+                val id = item.getString("id")
+                // A category that names neither, or that writes a list and leaves it empty, would
+                // silently match nothing. The contract check refuses the same files.
+                require(item.has("ops") || item.has("calls")) { "access_categories.json: $id has neither ops nor calls" }
+                require(!item.has("ops") || item.getJSONArray("ops").length() > 0) { "access_categories.json: $id has an empty ops list" }
+                require(!item.has("calls") || item.getJSONArray("calls").length() > 0) { "access_categories.json: $id has an empty calls list" }
+                Category(id, item.strings("ops"), item.strings("calls"), item.strings("recordedAs"))
             }
             require(categories.isNotEmpty()) { "access_categories.json: no categories" }
             return AccessRules(

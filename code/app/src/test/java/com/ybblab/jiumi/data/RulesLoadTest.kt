@@ -3,6 +3,7 @@
 
 package com.ybblab.jiumi.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,6 +38,15 @@ class RulesLoadTest {
         val first = root.getJSONArray("categories").getJSONObject(0)
         first.remove("ops")
         first.remove("calls")
+        assertTrue(runCatching { AccessRules.parse(root.toString()) }.isFailure)
+    }
+
+    @Test
+    fun aListThatIsWrittenButEmptyIsRefused() {
+        val root = JSONObject(rule("access_categories.json"))
+        val first = root.getJSONArray("categories").getJSONObject(0)
+        // The other list is not empty: what is refused is the list written as empty, as the contract check does.
+        first.put("ops", JSONArray()).put("calls", JSONArray().put("getLastKnownLocation"))
         assertTrue(runCatching { AccessRules.parse(root.toString()) }.isFailure)
     }
 }
