@@ -6,7 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
-- The exported diagnostics now carry two timings: how long the app's own state took to build, and how long the report on screen took, with the open session's own report timed apart. A screen that feels slow can then be read as the cost of the report instead of guessed at.
+- The exported diagnostics now carry two timings: how long the app's own controller took to build, and how long the report on screen took, with the open session's own report timed apart. A screen that feels slow can then be read as the cost of the report instead of guessed at.
 
 - Replacing the app's APK, or the supervisor bringing a crashed monitor back, no longer reads as an interruption in the session: a start is held to the same silence a late heartbeat gets, so one within seven and a half minutes of the previous note continues the stretch instead of breaking it. A start after a longer silence still counts.
 - The monitor now checks the package name it is started with before it uses it: a name that is not a package name is refused where it is launched and again where it arrives, so a name carrying a slash or a pair of dots can no longer decide where the monitor writes its records.
