@@ -725,7 +725,7 @@
     <string name="source_detail_sideloaded">Installed directly (not from a store)</string>
     <string name="source_detail_preinstalled">Preinstalled</string>
     <string name="settings_usb_debugging_off">USB debugging is off. When Android turns Wireless debugging off (on leaving or changing Wi-Fi, for example), a running monitor ends with it. Turning on USB debugging avoids this.</string>
-    <string name="settings_secure_settings_desc">Jiumi is granted WRITE_SECURE_SETTINGS so that, when reconnecting, it can turn Wireless debugging back on and restore its port. It changes no other system setting.</string>
+    <string name="settings_secure_settings_desc">Jiumi is granted WRITE_SECURE_SETTINGS so that, once Wireless debugging has been turned off by the system, it can turn it back on and find the port again when you connect. It does not turn it on by itself after a restart; that one toggle is yours. It changes no other system setting.</string>
     <string name="settings_adb_persistence">Use a local backup connection</string>
     <string name="settings_adb_persistence_desc">For phones with a system-configured ADB port restricted to this phone. Jiumi checks it when Wireless debugging connects.</string>
     <string name="settings_adb_persistence_usb_required">Needs USB debugging on; tap to open Developer options.</string>

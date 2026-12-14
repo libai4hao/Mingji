@@ -19,7 +19,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Domain recording now stops when its switch is off, also when the request arrives before the VPN is up or the service is restarted by the system.
 - Events whose app could not be resolved are no longer hidden by an exclusion for some other app, and a gap in the event buffer is no longer reported as lost events unless the record was last read from the same buffer: a note says the buffer changed instead.
 - Stopping the monitor now always finishes within thirty seconds, and the tracing part of it ends within the first twenty: a stop no longer waits on a session that will not end by itself. A monitor whose trace can no longer be recorded is restarted instead of staying alive without recording. A stop that lands early in a tracing session may report the trace incomplete more often than before.
-- A session whose monitor was lost is picked up again as soon as the app's process starts, rather than when the app is next opened or a tile or a notification asks for it.
+- A session whose monitor was lost is picked up again as soon as the app's process starts, rather than when the app is next opened or a tile or a notification asks for it — where the chosen way can start the monitor without asking anyone. After a restart that is not the case yet, since the phone turns Wireless debugging off and Jiumi does not turn it back on by itself; the session then says it is interrupted instead of reading as running.
 
 ## [0.15.6] - 2026-12-14
 
