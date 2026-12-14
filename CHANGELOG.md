@@ -6,9 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The running card's app count now includes an app the system alone counted, so it agrees with the "accesses" figure beside it instead of reading "0 apps, 1 access".
+
 ## [0.15.5] - 2026-12-14
 
-- The app no longer crashes on launch when the monitor is already running: its collectors used to start inside the constructor, before the session book and the other state they read had been built, so a fast first emission on a slow phone read nothing. They now start once every property exists. Nothing else changes.
+- The app no longer crashes on launch: its collectors used to start inside the constructor, before the session book and the other state they read had been built, so a fast first emission read a session book that did not exist yet. They now start once every property exists. Nothing else changes.
 
 ## [0.15.4] - 2026-12-14
 
