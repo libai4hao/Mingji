@@ -1,0 +1,156 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.ybblab.jiumi.probe
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * The spool the monitor writes into and the app reads out of: sequence numbers, when a segment is
+ * started, and what a damaged tail, a limit reached or a write that failed leave behind.
+ */
+class EventSpoolTest {
+    @get:Rule val directory = TemporaryFolder()
+
+    @Test fun whatWasAppendedIsReadBackInOrder() {
+        val spool = spool()
+        spool.append(event("a"))
+        spool.append(event("b"))
+
+        val page = spool.read(0, 0, 10)
+        assertEquals(listOf("a", "b"), page.eventNames())
+        assertEquals(1L, page.getLong("first"))
+        assertEquals(2L, page.getLong("last"))
+        assertFalse(page.getBoolean("more"))
+    }
+
+    @Test fun theCallersEventIsNotGivenTheSpoolsSequence() {
+        val spool = spool()
+        val event = event("a")
+        spool.append(event)
+        assertFalse(event.has("seq"))
+    }
+
+    @Test fun aTornLineIsNotJoinedByTheNextStart() {
+        val spool = spool()
+        spool.append(event("a"))
+        // A write cut short by the probe dying: half a line, and no newline to end it.
+        val damaged = File(directory.root, "events-1.jsonl")
+        damaged.appendText(event("torn").toString().dropLast(1))
+
+        val reopened = spool()
+        reopened.append(event("b"))
+
+        // The half line is dropped, and the sequence number that would have been its own is the gap.
+        val page = reopened.read(0, 0, 10)
+        assertEquals(listOf("a", "b"), page.eventNames())
+        assertEquals(listOf(1L, 3L), page.eventSequences())
+        assertFalse("nothing was appended to the damaged segment", damaged.readText().contains("\"b\""))
+    }
+
+    @Test fun aFullSegmentIsFollowedByANewOne() {
+        val spool = spool(segmentBytes = 1)
+        spool.append(event("a"))
+        spool.append(event("b"))
+
+        assertEquals(2, segments().size)
+        assertEquals(listOf("a", "b"), spool.read(0, 0, 10).eventNames())
+    }
+
+    @Test fun aWriteThatFailedMakesTheNextEventStartAFreshSegment() {
+        val spool = spool()
+        spool.append(event("a"))
+        val first = File(directory.root, "events-1.jsonl")
+        assertTrue(first.setReadOnly())
+
+        assertTrue("the write has to fail for this to mean anything", runCatching { spool.append(event("b")) }.isFailure)
+        assertTrue(first.setWritable(true))
+        spool.append(event("c"))
+
+        // "b" is lost and the app sees it as a gap; "c" did not go into the file "b" failed to reach.
+        val page = spool.read(0, 0, 10)
+        assertEquals(listOf("a", "c"), page.eventNames())
+        assertEquals(listOf(1L, 3L), page.eventSequences())
+        assertEquals(1, first.readLines().size)
+    }
+
+    @Test fun segmentsTheAppHasReadAreDeleted() {
+        val spool = spool(segmentBytes = 1)
+        spool.append(event("a"))
+        spool.append(event("b"))
+        spool.append(event("c"))
+
+        val first = spool.read(0, 0, 1)
+        assertEquals(listOf("a"), first.eventNames())
+        assertTrue(first.getBoolean("more"))
+
+        // The app stored "a" and asks from its sequence number: the segment that held it alone goes,
+        // the rest stays.
+        val second = spool.read(first.getLong("epoch"), first.eventSequences().last(), 10)
+        assertFalse(File(directory.root, "events-1.jsonl").exists())
+        assertEquals(listOf("b", "c"), second.eventNames())
+        assertEquals(2L, second.getLong("first"))
+
+        val third = spool.read(first.getLong("epoch"), 2L, 10)
+        assertFalse(File(directory.root, "events-2.jsonl").exists())
+        assertEquals(listOf("c"), third.eventNames())
+    }
+
+    @Test fun theOldestSegmentGoesWhenTheLimitIsReached() {
+        val spool = spool(segmentBytes = 1)
+        spool.limitBytes = 1
+        spool.append(event("a"))
+        spool.append(event("b"))
+        spool.append(event("c"))
+
+        // The app is told where the record now starts, so it can report what it never saw.
+        val page = spool.read(0, 0, 10)
+        assertEquals(listOf("c"), page.eventNames())
+        assertEquals(3L, page.getLong("first"))
+        assertEquals(1, segments().size)
+    }
+
+    @Test fun theOldestSegmentGoesWhenSpaceRunsLow() {
+        // A disk with nothing left to give: the space check drops the oldest segment just as the limit does.
+        val spool = EventSpool(directory.root, segmentBytes = 1) { 0L }
+        spool.append(event("a"))
+        spool.append(event("b"))
+        spool.append(event("c"))
+
+        val page = spool.read(0, 0, 10)
+        assertEquals(listOf("c"), page.eventNames())
+        assertEquals(3L, page.getLong("first"))
+        assertEquals(1, segments().size)
+    }
+
+    @Test fun aCursorTheSpoolDoesNotRecogniseStartsOver() {
+        val spool = spool()
+        spool.append(event("a"))
+        val page = spool.read(0, 0, 10)
+
+        // Past the last event, and from another spool's epoch: either way the app is given everything
+        // again rather than a stretch it has no way to know it missed.
+        assertEquals(listOf("a"), spool.read(page.getLong("epoch"), 99, 10).eventNames())
+        assertEquals(listOf("a"), spool.read(page.getLong("epoch") + 1, 99, 10).eventNames())
+    }
+
+    private fun spool(segmentBytes: Long = 1024 * 1024) = EventSpool(directory.root, segmentBytes)
+
+    private fun event(name: String) = JSONObject().put("kind", "access").put("name", name)
+
+    private fun segments(): List<File> =
+        directory.root.listFiles { f -> f.name.startsWith("events-") && f.name.endsWith(".jsonl") }.orEmpty().toList()
+
+    private fun JSONObject.eventNames(): List<String> = (0 until getJSONArray("events").length())
+        .map { getJSONArray("events").getJSONObject(it).getString("name") }
+
+    private fun JSONObject.eventSequences(): List<Long> = (0 until getJSONArray("events").length())
+        .map { getJSONArray("events").getJSONObject(it).getLong("seq") }
+}
