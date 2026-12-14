@@ -403,7 +403,8 @@ class DomainVpnService : VpnService() {
  * A batch leaves [pending] only once [write] has taken it. A store that cannot — a full disk, a lock
  * held elsewhere, a transaction that fails — hands it back to be merged with what came in meanwhile,
  * rather than losing what this phone observed; a store that keeps failing is asked again at growing
- * intervals instead of on every flush.
+ * intervals instead of on every flush. A batch is kept whole: a row the store will not take means the
+ * store, not that row, so nothing here retries one record apart from the rest.
  */
 class DomainRecorder(private val write: (List<JiumiStore.Lookup>) -> Unit) {
     private val pending = LinkedHashMap<Triple<Int, String, Int>, JiumiStore.Lookup>()
@@ -433,13 +434,20 @@ class DomainRecorder(private val write: (List<JiumiStore.Lookup>) -> Unit) {
     /**
      * Writes what is waiting. [now] is the caller's clock; [force] ignores the wait after a failure,
      * which the last flush as the service shuts down has no next attempt to spend it on.
+     *
+     * Synchronized because that last flush runs while the scheduled one may still be inside the store.
      */
+    @Synchronized
     fun flush(now: Long = System.currentTimeMillis(), force: Boolean = false) {
         if (!force && now < nextAttempt) return
         val batch = synchronized(pending) { pending.values.toList().also { pending.clear() } }
         if (batch.isEmpty()) return
         runCatching { write(batch) }
-            .onSuccess { failures = 0; nextAttempt = 0; dropped = 0 }
+            .onSuccess {
+                failures = 0; nextAttempt = 0
+                // Without this, a storm that filled the queue and then cleared would leave no trace.
+                if (dropped > 0) { Log.w(TAG, "$dropped lookups were dropped while the queue was full"); dropped = 0 }
+            }
             .onFailure { e ->
                 synchronized(pending) { for (l in batch) requeue(l) }
                 failures++

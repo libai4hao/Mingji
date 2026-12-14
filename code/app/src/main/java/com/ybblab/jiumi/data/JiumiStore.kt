@@ -255,6 +255,7 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
                 if (policy.blocks(l.uid, null, l.t, l.end)) continue
                 // insertOrThrow rather than insert, which turns a failure into -1 and logs it: a row that
                 // did not reach the disk must raise here, or the caller takes it for written and drops it.
+                // executeInsert can also answer -1 without throwing, so the promise is checked as well.
                 val row = db.insertOrThrow("dns", null, ContentValues().apply {
                     put("t", l.t); put("end_t", l.end); put("uid", l.uid); put("domain", l.domain); put("qtype", l.type)
                     put("answers", l.answers.joinToString(",")); put("rcode", l.rcode); put("count", l.count)
