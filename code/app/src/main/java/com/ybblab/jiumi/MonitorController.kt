@@ -523,7 +523,9 @@ class MonitorController(
         /** The phone maker refuses to change this app; its own sentence is quoted as evidence. */
         VENDOR_BLOCKED,
         /** The phone's policy blocked the change without naming the app as protected. */
-        POLICY_BLOCKED
+        POLICY_BLOCKED,
+        /** Another change still held the management lock, so this one was not attempted at all. */
+        BUSY
     }
 
     /** [asRoot]: the change was tried as root, not by the monitor as the shell. [vendor]: the phone
@@ -633,7 +635,7 @@ class MonitorController(
             } finally {
                 manageLock.unlock()
             }
-        } ?: return@withContext ManageResult(ManageStatus.NO_MONITOR)
+        } ?: return@withContext ManageResult(ManageStatus.BUSY)
         return@withContext answer
     }
 

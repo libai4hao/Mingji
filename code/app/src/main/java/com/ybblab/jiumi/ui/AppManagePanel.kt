@@ -130,6 +130,7 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
             ManageStatus.RESET_ONLY -> R.string.manage_reset_only_explanation
             ManageStatus.VENDOR_BLOCKED -> R.string.manage_vendor_blocked_explanation
             ManageStatus.POLICY_BLOCKED -> R.string.manage_policy_blocked_explanation
+            ManageStatus.BUSY -> R.string.manage_busy_explanation
             ManageStatus.FAILED -> R.string.manage_failed_explanation
             else -> null
         }
@@ -139,6 +140,7 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
             status == ManageStatus.BACKUP_NOT_CREATED -> R.string.manage_backup_not_created
             status == ManageStatus.VENDOR_BLOCKED -> R.string.manage_vendor_blocked
             status == ManageStatus.RESET_ONLY -> R.string.manage_reset_only
+            status == ManageStatus.BUSY -> R.string.manage_busy
             explanation != null -> R.string.manage_failed
             else -> null
         }

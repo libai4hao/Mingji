@@ -584,6 +584,8 @@
     <string name="manage_vendor_blocked">The phone maker blocks changes to this app</string>
     <string name="manage_vendor_blocked_explanation">The phone’s own log records a refusal for this app, quoted below. Jiumi cannot carry the change out; nothing was done.</string>
     <string name="manage_policy_blocked_explanation">The installer reports the change blocked by the phone’s policy. No refusal from the phone maker was found in the system log, so Jiumi does not name a reason.</string>
+    <string name="manage_busy">Another change has not finished</string>
+    <string name="manage_busy_explanation">A change to an app began more than two minutes ago and has not finished, so this one was not attempted. It may be a slow backup, or a phone that stopped answering; try again in a moment.</string>
     <string name="manage_backup_deleted_explanation">Tap Restore to reinstall the app from its backup. The original app data was cleared.</string>
     <string name="manage_process_stopped">No process associated with this app was running when the action finished.</string>
     <string name="manage_process_running">A process associated with this app was still running when the action finished.</string>

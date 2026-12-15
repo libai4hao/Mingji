@@ -576,6 +576,8 @@
     <string name="manage_vendor_blocked">手机厂商阻止了对该应用的更改</string>
     <string name="manage_vendor_blocked_explanation">手机自己的日志里记录了针对该应用的拒绝，原文见下。Jiumi 无法完成这次更改，也没有执行任何改动。</string>
     <string name="manage_policy_blocked_explanation">安装器报告这次更改被手机的策略阻止，但系统日志里没有厂商的拒绝原文，因此 Jiumi 不替它给出原因。</string>
+    <string name="manage_busy">上一次更改还没结束</string>
+    <string name="manage_busy_explanation">上一次对应用的更改开始已超过两分钟仍未结束，所以这次没有执行。可能是备份较慢，或手机没有回应；稍后再试。</string>
     <string name="manage_backup_deleted_explanation">点「恢复」可从备份重新安装。原应用数据已清除。</string>
     <string name="manage_process_stopped">操作完成时，未发现与此应用关联的运行进程。</string>
     <string name="manage_process_running">操作完成时，仍发现与此应用关联的运行进程。</string>
