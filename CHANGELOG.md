@@ -6,6 +6,14 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.15.9] - 2026-12-15
+
+- The address behind a by-hand download now comes from the published release notes rather than from the installed build: a share link belongs to the one file it was uploaded with, so the only current address is the one the manifest was published with. A new package no longer needs a new version before the app can point at it.
+
+- Publishing copies `docs/download-pages.json` into the manifest, and `sync-pages` writes the same list into the copy committed under `docs/`, so uploading a package and editing one file is the whole job.
+
+- About and the update sheet take those pages once a check succeeds, so a link that changed after the build appears without waiting for the next version.
+
 ## [0.15.8] - 2026-12-15
 
 - Checking for updates no longer takes half a minute and then fails on a network where github.com answers but its file host does not: the release notes are read from a static copy of the same file first, and the waits are shorter, so a source that does not answer is left quickly instead of being waited on.
