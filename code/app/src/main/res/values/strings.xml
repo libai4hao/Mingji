@@ -577,6 +577,7 @@
     <string name="manage_lapsed_explanation">Jiumi found that this app was enabled again after being disabled. You can disable it again. The timeline shows when Jiumi detected the change.</string>
     <string name="manage_suspended_explanation">Android restricts the app from opening its screens or showing notifications. It may still have background activity.</string>
     <string name="manage_preinstalled_deleted_explanation">This app was uninstalled for the current user. The factory copy and app data are still on the phone. Tap Restore to reinstall it.</string>
+    <string name="manage_preinstalled_deleted_this_user_explanation">This phone\'s installer interface was not available, so the change was carried out for the current user only. The work profile and other users still have the app, and the factory copy is still on the phone. Tap Restore to reinstall it here.</string>
     <string name="manage_removed_everywhere_explanation">This app was uninstalled for every user from here. The factory copy is gone, so Restore has nothing to install from; only a system update or factory reset brings it back.</string>
     <string name="manage_reset_only">Updates were removed; the app is still installed</string>
     <string name="manage_reset_only_explanation">Android rolled the app back to its factory version for every user, but Jiumi could not confirm that the app itself was removed. Its data was cleared by the rollback. Check the installed version on this page.</string>

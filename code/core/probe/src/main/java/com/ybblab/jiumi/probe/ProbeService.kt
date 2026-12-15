@@ -488,10 +488,14 @@ internal class ProbeService(
             SystemInstaller(pkg, user)
         } catch (error: Exception) {
             if (resetUpdates) return manageResult(false, error.toString(), PackageChangeFailure.UNVERIFIED)
-            return changePackageAbsence(
-                listOf("pm", "uninstall") + (if (keepData) listOf("-k") else emptyList()) + listOf("--user", "$user", pkg),
-                user, pkg, checkRunning = true
-            )
+            // The framework's installer is not reachable on this phone: the shell's pm carries the change
+            // out for this user alone. The answer names that, so it is never reported as the whole phone.
+            return JSONObject(
+                changePackageAbsence(
+                    listOf("pm", "uninstall") + (if (keepData) listOf("-k") else emptyList()) + listOf("--user", "$user", pkg),
+                    user, pkg, checkRunning = true
+                )
+            ).put("scope", SCOPE_USER).toString()
         }
         val removal = try {
             removeSystemApp(keepData, resetUpdates, installer::target, ::installed, installer::uninstall)
@@ -822,6 +826,8 @@ internal class ProbeService(
         const val STOPPED_EXIT_MS = 60_000L
         /** Takes a preinstalled app off the whole phone, which "remove" never does. */
         const val REMOVE_SYSTEM = "removeSystem"
+        /** The change reached one user where the whole phone was asked for; the app records it as such. */
+        const val SCOPE_USER = "user"
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }
 }

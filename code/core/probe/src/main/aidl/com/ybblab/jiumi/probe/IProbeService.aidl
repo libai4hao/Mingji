@@ -56,6 +56,10 @@ interface IProbeService {
      * "RESET_ONLY" (the updates were taken off for every user and the app is still installed) or
      * "VENDOR_BLOCKED" (the phone maker's own refusal was found in its system log, quoted in "vendor").
      * "running", when available after a verified disable or removal, reports the observed process state.
+     * "scope":"user", when present, says the change reached the calling user where "removeSystem" asked
+     * for the whole phone: the framework's installer was not reachable, so the shell's pm carried it out
+     * for this user alone and the shared APK is still there. Absent means the whole phone was asked for
+     * and nothing narrowed it.
      * For disable and enable, "path" lists the attempted shell command and, when used, framework Binder;
      * for "removeSystem" it names the installer that was asked.
      */

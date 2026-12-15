@@ -529,7 +529,9 @@ class MonitorController(
     /** [asRoot]: the change was tried as root, not by the monitor as the shell. [vendor]: the phone
      * maker's own refusal line, when it left one in the system log; null means no evidence was found. */
     data class ManageResult(
-        val status: ManageStatus, val running: Boolean? = null, val asRoot: Boolean = false, val vendor: String? = null
+        val status: ManageStatus, val running: Boolean? = null, val asRoot: Boolean = false, val vendor: String? = null,
+        /** [SCOPE_USER] when the change reached one user where the whole phone was asked for. */
+        val scope: String? = null
     )
 
     private val manageLock = Mutex()
@@ -565,62 +567,74 @@ class MonitorController(
         ) return@withContext ManageResult(ManageStatus.FAILED)
         val service = ensureMonitor() ?: return@withContext ManageResult(ManageStatus.NO_MONITOR)
         // The lock is waited for, not for good: a change that holds it and stopped answering would
-        // otherwise leave every later change queued behind it with nothing to end the wait.
-        withTimeoutOrNull(MANAGE_LOCK_TIMEOUT_MS) { manageLock.lock(); true }
-            ?: return@withContext ManageResult(ManageStatus.NO_MONITOR)
-        try {
-            val failed = ManageResult(ManageStatus.FAILED)
-            val m = managedNow(pkg) ?: return@withContext failed
-            if (action !in m.actions) return@withContext failed
-            if (action == ManageAction.UNINSTALL) {
-                val pm = context.packageManager
-                val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return@withContext failed
-                val icon = runCatching { pm.getApplicationIcon(app).toBitmap(192, 192) }.getOrNull()
-                // The monitor names and streams the APKs; the app never reads a path of its own.
-                val apks = BackupApks.read(service, pkg, app.uid)
-                    ?: return@withContext ManageResult(ManageStatus.BACKUP_NOT_CREATED)
-                backups.create(app, app.loadLabel(pm).toString(), icon, apks)
-                    ?: return@withContext ManageResult(ManageStatus.BACKUP_NOT_CREATED)
+        // otherwise leave every later change queued behind it with nothing to end the wait. The wait owns
+        // the lock: a cancel that lands once the lock is taken still runs the release in the same block.
+        val answer = withTimeoutOrNull(MANAGE_LOCK_TIMEOUT_MS) {
+            manageLock.lock()
+            try {
+                val failed = ManageResult(ManageStatus.FAILED)
+                val m = managedNow(pkg) ?: return@withTimeoutOrNull failed
+                if (action !in m.actions) return@withTimeoutOrNull failed
+                if (action == ManageAction.UNINSTALL) {
+                    val pm = context.packageManager
+                    val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return@withTimeoutOrNull failed
+                    val icon = runCatching { pm.getApplicationIcon(app).toBitmap(192, 192) }.getOrNull()
+                    // The monitor names and streams the APKs; the app never reads a path of its own.
+                    val apks = BackupApks.read(service, pkg, app.uid)
+                        ?: return@withTimeoutOrNull ManageResult(ManageStatus.BACKUP_NOT_CREATED)
+                    backups.create(app, app.loadLabel(pm).toString(), icon, apks)
+                        ?: return@withTimeoutOrNull ManageResult(ManageStatus.BACKUP_NOT_CREATED)
+                }
+                val backupIdentity = if (action == ManageAction.REINSTALL) {
+                    backups.identity(pkg) ?: return@withTimeoutOrNull ManageResult(ManageStatus.BACKUP_UNAVAILABLE)
+                } else ""
+                val response = changePackage(service, pkg, action, backupIdentity, keepData, resetUpdates, m.facts)
+                val ok = response?.optBoolean("ok") == true
+                // Set when the phone carried the change out for one user where the whole phone was asked for.
+                val scope = response?.optString("scope")?.takeIf { it.isNotEmpty() }
+                val stillInstalled = if (action == ManageAction.UNINSTALL && !ok) runCatching {
+                    JSONObject(service.packageState(pkg, false)).opt("installed") as? Boolean
+                }.getOrNull() else null
+                if (ok && action == ManageAction.REINSTALL) backups.delete(pkg)
+                shellReadAt = 0L
+                val status = when (response?.optString("failure")) {
+                    PackageChangeFailure.PERMISSION_DENIED.name -> ManageStatus.PERMISSION_DENIED
+                    PackageChangeFailure.NOT_APPLIED.name -> ManageStatus.NOT_APPLIED
+                    PackageChangeFailure.UNVERIFIED.name -> ManageStatus.UNVERIFIED
+                    PackageChangeFailure.BACKUP_UNVERIFIED.name -> ManageStatus.BACKUP_UNAVAILABLE
+                    PackageChangeFailure.RESET_ONLY.name -> ManageStatus.RESET_ONLY
+                    PackageChangeFailure.VENDOR_BLOCKED.name -> ManageStatus.VENDOR_BLOCKED
+                    PackageChangeFailure.POLICY_BLOCKED.name -> ManageStatus.POLICY_BLOCKED
+                    else -> if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) ManageStatus.UNVERIFIED else ManageStatus.FAILED
+                }
+                if (ok || status == ManageStatus.UNVERIFIED || status == ManageStatus.RESET_ONLY) runCatching { shellPackages() }
+                // The record keeps the change the phone made, not the one asked for, so a narrowed removal
+                // does not later read as the whole phone's.
+                if (ok) store.insertUserAction(
+                    JiumiStore.UserAction(
+                        System.currentTimeMillis(), m.facts?.uid ?: m.backup?.uid ?: -1, pkg, Management.recordedAction(action, scope)
+                    )
+                )
+                appsChanged()
+                refresh()
+                if (!ok) return@withTimeoutOrNull ManageResult(
+                    status,
+                    asRoot = response?.optBoolean("root") == true,
+                    // The phone maker's own refusal, when it wrote one; otherwise left empty.
+                    vendor = response?.optString("vendor")?.takeIf { it.isNotEmpty() },
+                    scope = scope
+                )
+                val running = response?.opt("running") as? Boolean
+                when (action) {
+                    ManageAction.DISABLE -> ManageResult(ManageStatus.DISABLED, running, scope = scope)
+                    ManageAction.REMOVE -> ManageResult(ManageStatus.REMOVED, running, scope = scope)
+                    else -> ManageResult(ManageStatus.DONE, scope = scope)
+                }
+            } finally {
+                manageLock.unlock()
             }
-            val backupIdentity = if (action == ManageAction.REINSTALL) {
-                backups.identity(pkg) ?: return@withContext ManageResult(ManageStatus.BACKUP_UNAVAILABLE)
-            } else ""
-            val response = changePackage(service, pkg, action, backupIdentity, keepData, resetUpdates, m.facts)
-            val ok = response?.optBoolean("ok") == true
-            val stillInstalled = if (action == ManageAction.UNINSTALL && !ok) runCatching {
-                JSONObject(service.packageState(pkg, false)).opt("installed") as? Boolean
-            }.getOrNull() else null
-            if (ok && action == ManageAction.REINSTALL) backups.delete(pkg)
-            shellReadAt = 0L
-            val status = when (response?.optString("failure")) {
-                PackageChangeFailure.PERMISSION_DENIED.name -> ManageStatus.PERMISSION_DENIED
-                PackageChangeFailure.NOT_APPLIED.name -> ManageStatus.NOT_APPLIED
-                PackageChangeFailure.UNVERIFIED.name -> ManageStatus.UNVERIFIED
-                PackageChangeFailure.BACKUP_UNVERIFIED.name -> ManageStatus.BACKUP_UNAVAILABLE
-                PackageChangeFailure.RESET_ONLY.name -> ManageStatus.RESET_ONLY
-                PackageChangeFailure.VENDOR_BLOCKED.name -> ManageStatus.VENDOR_BLOCKED
-                PackageChangeFailure.POLICY_BLOCKED.name -> ManageStatus.POLICY_BLOCKED
-                else -> if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) ManageStatus.UNVERIFIED else ManageStatus.FAILED
-            }
-            if (ok || status == ManageStatus.UNVERIFIED || status == ManageStatus.RESET_ONLY) runCatching { shellPackages() }
-            if (ok) store.insertUserAction(JiumiStore.UserAction(System.currentTimeMillis(), m.facts?.uid ?: m.backup?.uid ?: -1, pkg, action.id))
-            appsChanged()
-            refresh()
-            if (!ok) return@withContext ManageResult(
-                status,
-                asRoot = response?.optBoolean("root") == true,
-                // The phone maker's own refusal, when it wrote one; otherwise left empty.
-                vendor = response?.optString("vendor")?.takeIf { it.isNotEmpty() }
-            )
-            val running = response?.opt("running") as? Boolean
-            when (action) {
-                ManageAction.DISABLE -> ManageResult(ManageStatus.DISABLED, running)
-                ManageAction.REMOVE -> ManageResult(ManageStatus.REMOVED, running)
-                else -> ManageResult(ManageStatus.DONE)
-            }
-        } finally {
-            manageLock.unlock()
-        }
+        } ?: return@withContext ManageResult(ManageStatus.NO_MONITOR)
+        return@withContext answer
     }
 
     /**
@@ -1420,22 +1434,24 @@ class MonitorController(
             val work = scope.async(Dispatchers.IO) {
                 runCatching {
                 // The lock is waited for only as long as the stop itself may take: a change that holds it
-                // and stopped answering must not leave this stop queued for good.
-                withTimeoutOrNull(STOP_TIMEOUT_MS) { manageLock.lock(); true }
-                    ?: throw java.util.concurrent.TimeoutException("another change holds the management lock")
-                try {
-                    val service = probe.service.value ?: return@runCatching false
-                    val partial = syncLock.withLock {
-                        val traceIncomplete = service.finishRecording()
-                        sync.pullEvents(service)
-                        traceIncomplete
+                // and stopped answering must not leave this stop queued for good. The wait owns the lock:
+                // a cancel that lands once the lock is taken still runs the release in the same block.
+                withTimeoutOrNull(STOP_TIMEOUT_MS) {
+                    manageLock.lock()
+                    try {
+                        val service = probe.service.value ?: return@withTimeoutOrNull false
+                        val partial = syncLock.withLock {
+                            val traceIncomplete = service.finishRecording()
+                            sync.pullEvents(service)
+                            traceIncomplete
+                        }
+                        service.shutdown()
+                        check(withTimeoutOrNull(5_000) { probe.service.first { it == null }; true } == true)
+                        partial
+                    } finally {
+                        manageLock.unlock()
                     }
-                    service.shutdown()
-                    check(withTimeoutOrNull(5_000) { probe.service.first { it == null }; true } == true)
-                    partial
-                } finally {
-                    manageLock.unlock()
-                }
+                } ?: throw java.util.concurrent.TimeoutException("another change holds the management lock")
                 }
             }
             val stopped = withTimeoutOrNull(STOP_TIMEOUT_MS) { work.await() }

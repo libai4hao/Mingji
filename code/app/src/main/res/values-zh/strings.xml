@@ -569,6 +569,7 @@
     <string name="manage_lapsed_explanation">揪咪发现之前停用的应用又被启用了。你可以再次停用，时间线里有发现时间。</string>
     <string name="manage_suspended_explanation">Android 限制了应用打开界面和显示通知，后台仍可能有活动。</string>
     <string name="manage_preinstalled_deleted_explanation">此应用仅为当前用户卸载，出厂安装包和应用数据仍在手机上。点「恢复」可重新安装。</string>
+    <string name="manage_preinstalled_deleted_this_user_explanation">这台手机的安装器接口不可用，所以这次只对当前用户执行了更改。工作资料与其他用户仍保留该应用，出厂安装包也还在手机上。点「恢复」可重新安装到当前用户。</string>
     <string name="manage_removed_everywhere_explanation">此应用已从这里对所有用户卸载，出厂安装包不再存在，「恢复」没有可安装的来源；只有系统更新或恢复出厂设置能把它装回来。</string>
     <string name="manage_reset_only">已移除更新，应用仍在</string>
     <string name="manage_reset_only_explanation">Android 已为所有用户把应用回退出厂版本，但 Jiumi 无法确认应用本身已卸载。回退已清除其数据。请在本页核对当前安装版本。</string>

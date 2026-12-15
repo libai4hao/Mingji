@@ -116,6 +116,17 @@ class ManageRules(
 object Management {
     const val FIRST_APP_UID = 10_000
 
+    /** The monitor's answer when the change reached one user where the whole phone was asked for. */
+    const val SCOPE_USER = "user"
+
+    /**
+     * What the record says was done. A whole-phone removal the phone narrowed to this user is recorded as
+     * this user's removal, so the app does not later offer it as the change the whole phone saw: the
+     * restore entry and the page both hang on that.
+     */
+    fun recordedAction(action: ManageAction, scope: String?): String =
+        if (scope == SCOPE_USER && action == ManageAction.REMOVE_SYSTEM) ManageAction.REMOVE.id else action.id
+
     /**
      * Why [f] is left alone, or null. [expert] mode lets through core components, the rules' protected
      * packages and default home, SMS and phone apps. What would leave no way back stays refused even

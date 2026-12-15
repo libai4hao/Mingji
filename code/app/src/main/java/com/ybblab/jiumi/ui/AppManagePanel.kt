@@ -173,7 +173,13 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
             facts?.installed == false && m.removedEverywhere ->
                 ManageNotice(R.string.state_deleted, R.string.manage_removed_everywhere_explanation, warning = true)
             facts?.installed == false && facts.preinstalled ->
-                ManageNotice(R.string.state_deleted, R.string.manage_preinstalled_deleted_explanation, process, warning = outcome?.running == true)
+                ManageNotice(
+                    R.string.state_deleted,
+                    // A whole-phone removal the phone carried out for this user alone says so, and offers Restore.
+                    if (outcome?.scope == Management.SCOPE_USER) R.string.manage_preinstalled_deleted_this_user_explanation
+                    else R.string.manage_preinstalled_deleted_explanation,
+                    process, warning = outcome?.running == true
+                )
             discard -> ManageNotice(R.string.state_deleted, R.string.manage_backup_deleted_explanation)
             facts?.installed == false -> ManageNotice(R.string.state_deleted, null)
             facts?.installed == true && facts.suspendedByShell ->
