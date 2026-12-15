@@ -1,24 +1,24 @@
 {
-  "version_name": "0.15.8",
-  "version_code": 37,
+  "version_name": "0.15.9",
+  "version_code": 38,
   "package": "com.ybblab.jiumi",
   "min_sdk": 30,
-  "tag": "v0.15.8",
-  "commit": "6b392da72bc862cae0ba0f4e49d3e68ccd6ed28e",
+  "tag": "v0.15.9",
+  "commit": "816aa166ac4c5d37d6214db42c5af4ef7f352343",
   "prerelease": false,
-  "apk": "jiumi-0.15.8.apk",
+  "apk": "jiumi-0.15.9.apk",
   "size_bytes": 5941022,
-  "sha256": "2a83c8711ff2a82cde62198d034df0594aba1ab4aefb13161019ef0597d1a3d6",
+  "sha256": "8bf7cda420b199969457a7a6bb6cca02c3812c41442447319c737facd31c3ee2",
   "signing_certificate_sha256": "45e78766a5c9364392e4d67396fe50e850b2cf25f9d99b545f2b1cb7e02d25a8",
   "release_notes": {
-    "en": "- Checking for updates no longer takes half a minute and then fails on a network where github.com answers but its file host does not: the release notes are read from a static copy of the same file first, and the waits are shorter, so a source that does not answer is left quickly instead of being waited on.\n\n- The About page now lists a place where the update can be fetched by hand, and the update sheet offers the same link: a file host only a browser can download from is offered as a page to open rather than claimed as a mirror the app can fetch, which is what Lanzou is, since its share page runs a script before it answers. Which pages are offered, and in which order an update is looked for, comes from a configuration file, so another host is added without touching the code.",
-    "zh": "- 检查更新不再转半分钟才失败：版本清单先读一份国内也能取到的静态副本，连不上的来源会很快被跳过。\n- 关于页新增「蓝奏云」下载入口，更新弹窗里也有同一条，由浏览器完成下载。\n- 更新从哪找、按什么顺序找、额外提供哪些下载页，都写在配置文件里，换一个网盘不必改代码。"
+    "en": "- The address behind a by-hand download now comes from the published release notes rather than from the installed build: a share link belongs to the one file it was uploaded with, so the only current address is the one the manifest was published with. A new package no longer needs a new version before the app can point at it.\n\n- Publishing copies `docs/download-pages.json` into the manifest, and `sync-pages` writes the same list into the copy committed under `docs/`, so uploading a package and editing one file is the whole job.\n\n- About and the update sheet take those pages once a check succeeds, so a link that changed after the build appears without waiting for the next version.",
+    "zh": "- 手动下载的地址改为跟随已发布的版本清单，不再固定在安装包里：换包后不用发新版也能指向新包。\n- 发布时把 docs/download-pages.json 并进清单，sync-pages 再把同一份写进 docs/ 下的静态副本。\n- 关于页与更新弹窗在检查更新成功后立刻用清单里的地址。"
   },
   "download_pages": [
     {
       "id": "lanzou",
       "name": "蓝奏云",
-      "url": "https://libai4hao.lanzoub.com/ihcnW4jt5kve"
+      "url": "https://libai4hao.lanzoub.com/i1S7l4jt8agh"
     }
   ]
 }
