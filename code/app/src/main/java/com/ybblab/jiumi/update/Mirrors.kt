@@ -96,17 +96,26 @@ object Mirrors {
     }
 
     /**
-     * The pages offered for a hand download, in the order the configuration puts them. A page is a
-     * convenience beside the update itself, so one unusable entry is left out rather than taking the
-     * others down with it; a missing list is simply no page to offer.
+     * The pages this build ships with, in the order the asset puts them. They are a floor, not the
+     * answer: a share link belongs to one uploaded file, so the only current address is the one the
+     * published manifest names. This list carries whatever was current when the build was made, for
+     * a first run that has never reached a manifest.
      */
     fun pages(context: Context): List<DownloadPage> =
         runCatching { context.assets.open(ASSET).bufferedReader().use { it.readText() } }
             .mapCatching { parsePages(it) }
             .getOrElse { emptyList() }
 
-    fun parsePages(json: String): List<DownloadPage> = runCatching {
-        val array = JSONObject(json).optJSONArray("downloadPages") ?: return emptyList()
+    fun parsePages(json: String): List<DownloadPage> = pagesIn(json, "downloadPages")
+
+    /**
+     * The pages a published manifest names. Same rules as the asset: one unusable entry is left out,
+     * a file without the list has none.
+     */
+    fun parseReleasePages(json: String): List<DownloadPage> = pagesIn(json, "download_pages")
+
+    private fun pagesIn(json: String, key: String): List<DownloadPage> = runCatching {
+        val array = JSONObject(json).optJSONArray(key) ?: return emptyList()
         val seen = mutableSetOf<String>()
         (0 until array.length()).mapNotNull { index ->
             val o = runCatching { array.getJSONObject(index) }.getOrNull() ?: return@mapNotNull null
@@ -119,4 +128,14 @@ object Mirrors {
             DownloadPage(id, name, url)
         }
     }.getOrElse { emptyList() }
+
+    /**
+     * The manifest's pages, with this build's own filling in the platforms the manifest does not name
+     * yet. The manifest wins on an id it repeats: its address is the one that matches the file it was
+     * published with, while the asset's is only as new as the build.
+     */
+    fun merge(published: List<DownloadPage>, builtIn: List<DownloadPage>): List<DownloadPage> {
+        val named = published.map { it.id }.toSet()
+        return published + builtIn.filter { it.id !in named }
+    }
 }

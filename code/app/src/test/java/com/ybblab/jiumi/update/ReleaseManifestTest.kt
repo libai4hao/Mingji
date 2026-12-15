@@ -6,6 +6,7 @@ package com.ybblab.jiumi.update
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -21,8 +22,11 @@ class ReleaseManifestTest {
         sha: String = SHA,
         packageName: String = PACKAGE,
         en: String = "Notes",
-        zh: String = "更新说明"
-    ) = """
+        zh: String = "更新说明",
+        pages: String = ""
+    ): String {
+        val pagesField = if (pages.isBlank()) "" else ", \"download_pages\": $pages"
+        return """
         {
           "tag": "$tag",
           "version_name": "$version",
@@ -30,9 +34,10 @@ class ReleaseManifestTest {
           "size_bytes": $size,
           "sha256": "$sha",
           "package": "$packageName",
-          "release_notes": { "en": "$en", "zh": "$zh" }
+          "release_notes": { "en": "$en", "zh": "$zh" }$pagesField
         }
-    """.trimIndent()
+        """.trimIndent()
+    }
 
     private fun parse(json: String = manifest(), current: String = "0.7.1") =
         ReleaseManifest.parse(json, REPOSITORY, PACKAGE, current)
@@ -92,8 +97,23 @@ class ReleaseManifestTest {
         }
     }
 
-    @Test fun notesFallBackToEnglish() {
-        val release = parse()
+    @Test fun theManifestCarriesThePagesForAHandDownload() {
+        val release = parse(manifest(pages = """[{"id":"lanzou","name":"蓝奏云","url":"https://libai4hao.lanzoub.com/ihcnW4jt5kve"}]"""))
+        assertEquals(listOf("lanzou"), release.pages.map { it.id })
+        assertEquals("libai4hao.lanzoub.com", release.pages.single().host)
+    }
+
+    @Test fun anUnusablePageIsLeftOutWithoutFailingTheManifest() {
+        val release = parse(manifest(pages = """[{"id":"lanzou","name":"蓝奏云","url":"http://old.example/a"},"""
+            + """{"id":"ok","name":"备用","url":"https://ok.example/a"}]"""))
+        assertEquals(listOf("ok"), release.pages.map { it.id })
+    }
+
+    @Test fun aManifestWithoutPagesStillParses() {
+        assertTrue(parse().pages.isEmpty())
+    }
+
+    @Test fun notesFallBackToEnglish() {        val release = parse()
         assertEquals("更新说明", release.notesFor("zh-CN"))
         assertEquals("更新说明", release.notesFor("zh-Hans-CN"))
         assertEquals("Notes", release.notesFor("en-US"))

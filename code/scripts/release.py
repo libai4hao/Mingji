@@ -5,7 +5,10 @@ Reused from Droidance. `identity --tag vX.Y.Z --output DIR` checks that the tag 
 versionName on a clean checkout with a higher versionCode than every earlier release, and writes the
 English notes from the changelog and Chinese notes from RELEASE_NOTES_ZH. `verify-apk` then checks the signed APK's package,
 version, alignment and signing certificate, and writes release.json, the manifest the app reads to
-offer the update (size, SHA-256 and both languages' notes), next to the APK.
+offer the update (size, SHA-256 and both languages' notes), next to the APK. It also copies the pages
+a person uses for a hand download from docs/download-pages.json, so the manifest carries the address
+of the package actually uploaded rather than one frozen into the build; `sync-pages` writes the same
+pages into the manifest already committed to docs/ after a package is uploaded.
 """
 from pathlib import Path
 import argparse
@@ -18,6 +21,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 GRADLE = "code/app/build.gradle.kts"
+DOWNLOAD_PAGES = "docs/download-pages.json"
+DOCS_MANIFEST = "docs/release.json"
 SEMVER = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?')
 
 
@@ -88,6 +93,38 @@ def check_release_body(body):
             raise ValueError("Release body needs Chinese first and English second")
 
 
+def load_download_pages(root=ROOT):
+    """The hand-download pages, from the one file a person edits after uploading a package.
+
+    A share link belongs to the file it was uploaded with, so this list cannot live in the APK: it is
+    read here and carried in the manifest, which is republished whenever a new package goes up.
+    """
+    path = root / DOWNLOAD_PAGES
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding='utf-8'))
+    pages = data.get('pages') if isinstance(data, dict) else None
+    if not isinstance(pages, list):
+        raise ValueError(f'{DOWNLOAD_PAGES} needs a "pages" list')
+    seen, clean = set(), []
+    for entry in pages:
+        if not isinstance(entry, dict):
+            raise ValueError(f'{DOWNLOAD_PAGES}: every page must be an object')
+        page_id = str(entry.get('id', '')).strip()
+        name = str(entry.get('name', '')).strip()
+        url = str(entry.get('url', '')).strip()
+        if not page_id or not name or not url.startswith('https://'):
+            raise ValueError(f'{DOWNLOAD_PAGES}: a page needs id, name and an https url: {entry!r}')
+        if page_id in seen:
+            raise ValueError(f'{DOWNLOAD_PAGES}: duplicate page id {page_id}')
+        seen.add(page_id)
+        page = dict(id=page_id, name=name, url=url)
+        if entry.get('enabled') is False:
+            page['enabled'] = False
+        clean.append(page)
+    return clean
+
+
 def verify_apk(apk, expected, sdk, certificate):
     analyzer = sdk / 'cmdline-tools/latest/bin/apkanalyzer'
     tools = sorted((sdk / 'build-tools').iterdir())[-1]
@@ -124,10 +161,22 @@ def main():
     verify.add_argument('--sdk', type=Path, required=True)
     verify.add_argument('--certificate', required=True)
     sub.add_parser('check-body')
+    sync = sub.add_parser('sync-pages')
+    sync.add_argument('--manifest', type=Path, default=ROOT / DOCS_MANIFEST)
     args = parser.parse_args()
     if args.command == 'check-body':
         check_release_body(sys.stdin.read())
         print('Release body has Chinese then English bullets')
+    elif args.command == 'sync-pages':
+        manifest_path = args.manifest.resolve()
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        pages = load_download_pages()
+        if pages:
+            manifest['download_pages'] = pages
+        else:
+            manifest.pop('download_pages', None)
+        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+        print(f'Wrote {len(pages)} download page(s) into {manifest_path.name} for {manifest.get("version_name")}')
     elif args.command == 'identity':
         data, notes = tagged_identity(args.tag)
         notes_zh = os.environ.get('RELEASE_NOTES_ZH', '').strip()
@@ -148,6 +197,9 @@ def main():
             parser.error('Prepared Chinese update notes are empty')
         metadata = verify_apk(args.apk, expected, args.sdk, args.certificate)
         metadata['release_notes'] = {'en': notes, 'zh': notes_zh}
+        pages = load_download_pages()
+        if pages:
+            metadata['download_pages'] = pages
         args.apk.with_suffix('.apk.sha256').write_text(f"{metadata['sha256']}  {args.apk.name}\n")
         (args.apk.parent / 'release.json').write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + '\n')
         print('Final APK identity, alignment, signing certificate and SHA-256 verified')

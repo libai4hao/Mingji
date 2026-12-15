@@ -60,7 +60,9 @@ class Acknowledgements(val entries: List<Entry>) {
 fun AboutScreen(labels: AppLabels, onBack: () -> Unit, onOpenLicenses: () -> Unit) {
     val context = LocalContext.current
     val updates = remember { com.ybblab.jiumi.update.Updates(context.applicationContext) }
-    val pages = remember { com.ybblab.jiumi.update.Mirrors.pages(context.applicationContext) }
+    // The pages the last manifest named, with this build's own filling in. They change with a check,
+    // since a share link belongs to the file it was published with and only the manifest knows it.
+    var pages by remember { androidx.compose.runtime.mutableStateOf(updates.pages()) }
     SubScreen(stringResource(R.string.settings_about), onBack) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -79,7 +81,7 @@ fun AboutScreen(labels: AppLabels, onBack: () -> Unit, onOpenLicenses: () -> Uni
                 val repo = com.ybblab.jiumi.BuildConfig.REPOSITORY.ifBlank { "ybblab/Jiumi" }
                 val sourceUrl = "https://github.com/$repo"
                 Card {
-                    UpdateRows(updates, pages)
+                    UpdateRows(updates, pages, onChecked = { pages = updates.pages() })
                     pages.forEach { page ->
                         InsetDivider()
                         DownloadPageRow(page)
@@ -192,7 +194,8 @@ private fun open(context: Context, url: String) {
  * known, opens its sheet. Beneath it, whether the app checks on its own when opened.
  */
 @Composable
-private fun UpdateRows(updates: com.ybblab.jiumi.update.Updates, pages: List<com.ybblab.jiumi.update.DownloadPage>) {
+private fun UpdateRows(updates: com.ybblab.jiumi.update.Updates, pages: List<com.ybblab.jiumi.update.DownloadPage>,
+                       onChecked: () -> Unit = {}) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val available by com.ybblab.jiumi.update.UpdateNotice.available.collectAsStateWithLifecycle()
     var checking by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -208,6 +211,7 @@ private fun UpdateRows(updates: com.ybblab.jiumi.update.Updates, pages: List<com
                 checking = true
                 // A check that throws still has to put the row back to its resting state.
                 try { found = updates.check() } finally { checking = false }
+                onChecked()
                 if (found is com.ybblab.jiumi.update.UpdateCheck.Available) showing = true
             }
             Unit

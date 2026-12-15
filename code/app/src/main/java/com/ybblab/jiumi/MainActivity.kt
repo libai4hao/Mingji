@@ -164,7 +164,9 @@ class MainActivity : AppCompatActivity() {
                         offered = release
                     }
                 }
-                offered?.let { if (setupDone) com.ybblab.jiumi.ui.UpdateDialog(updates, it, onClose = { offered = null }) }
+                offered?.let {
+                    if (setupDone) com.ybblab.jiumi.ui.UpdateDialog(updates, it, updates.pages(), onClose = { offered = null })
+                }
                 if (top != null) BackHandler(onBack = pop)
                 pages.SaveableStateProvider(pageKey(stack.size)) { when {
                     top == null && !setupDone -> SetupScreen(controller, onPair = ::pair,

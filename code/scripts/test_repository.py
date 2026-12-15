@@ -12,7 +12,7 @@ from check_repository import (
     APP, BUILD, PROBE, PROTOCOL, ROOT, STORE, localization_errors, migration_steps,
     native_provenance_errors, readme_errors, repository_errors, version_errors,
 )
-from release import build_identity, check_release_body
+from release import build_identity, check_release_body, load_download_pages
 
 
 class RepositoryContractsTest(unittest.TestCase):
@@ -119,6 +119,23 @@ class RepositoryContractsTest(unittest.TestCase):
         self.assertEqual(list(readme_errors(self.root)), [])
         self.put(Path("docs/readme/README.de.md"), page.replace("| One | First |\n", ""))
         self.assertIn("keep the sections and table rows of README.md", "\n".join(readme_errors(self.root)))
+
+    def test_download_pages_come_from_the_one_hand_edited_file(self):
+        self.put(Path("docs/download-pages.json"),
+                 '{"pages": [{"id": "lanzou", "name": "蓝奏云", "url": "https://host.lanzoub.com/iabc"}]}')
+        self.assertEqual(load_download_pages(self.root),
+                         [dict(id="lanzou", name="蓝奏云", url="https://host.lanzoub.com/iabc")])
+        # A file that is not there simply names no page; the app then keeps its built-in one.
+        (self.root / "docs/download-pages.json").unlink()
+        self.assertEqual(load_download_pages(self.root), [])
+        # A page that cannot be opened is refused here rather than published into the manifest.
+        for broken in ('{"pages": [{"id": "lanzou", "name": "蓝奏云", "url": "http://host/iabc"}]}',
+                       '{"pages": [{"id": "a", "name": "A", "url": "https://a.example/x"},'
+                       ' {"id": "a", "name": "B", "url": "https://b.example/x"}]}',
+                       '{"pages": {}}'):
+            self.put(Path("docs/download-pages.json"), broken)
+            with self.assertRaises(ValueError):
+                load_download_pages(self.root)
 
     def test_repository_rejects_force_added_ignored_files(self):
         self.put(Path(".gitignore"), "/ignored.txt\n")

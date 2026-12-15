@@ -57,4 +57,27 @@ class DownloadPagesTest {
         assertTrue(Mirrors.parsePages("not json at all").isEmpty())
         assertTrue(Mirrors.parsePages("").isEmpty())
     }
+
+    @Test fun thePublishedManifestNamesItsOwnPages() {
+        val pages = Mirrors.parseReleasePages("""{"tag":"v0.15.9","download_pages":[${page()}]}""")
+        assertEquals(listOf("lanzou"), pages.map { it.id })
+        assertEquals("host.lanzoub.com", pages.single().host)
+    }
+
+    @Test fun aManifestWithoutTheListHasNoPages() {
+        assertTrue(Mirrors.parseReleasePages("""{"tag":"v0.15.9"}""").isEmpty())
+        assertTrue(Mirrors.parseReleasePages("""{"download_pages":"nope"}""").isEmpty())
+        assertTrue(Mirrors.parseReleasePages("not json at all").isEmpty())
+    }
+
+    @Test fun theManifestsAddressWinsOverTheOneBuiltIn() {
+        val published = listOf(DownloadPage("lanzou", "蓝奏云", "https://new.lanzoub.com/new"))
+        val builtIn = listOf(
+            DownloadPage("lanzou", "蓝奏云", "https://old.lanzoub.com/old"),
+            DownloadPage("pan123", "123 云盘", "https://www.123pan.com/s/abc")
+        )
+        val merged = Mirrors.merge(published, builtIn)
+        assertEquals(listOf("lanzou", "pan123"), merged.map { it.id })
+        assertEquals("new.lanzoub.com", merged.first().host)
+    }
 }
