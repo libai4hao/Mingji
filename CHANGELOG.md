@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The download page a fresh install offers is the releases page instead of a package link: a build cannot know the address of the package it will become, and a link written in at build time is already one version old by the time anyone reads it.
+
 ## [0.15.9] - 2026-12-15
 
 - The address behind a by-hand download now comes from the published release notes rather than from the installed build: a share link belongs to the one file it was uploaded with, so the only current address is the one the manifest was published with. A new package no longer needs a new version before the app can point at it.
