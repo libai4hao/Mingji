@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.15.7] - 2026-12-15
+
 - A long range no longer has to fit in memory at once: the report asks which apps the window holds and builds one app's records at a time, adding the totals up as it goes. Thirty days cost about 70 MB instead of about 130, and the build takes about 150 ms longer. What the report counts is unchanged.
 
 - The report for a long range is built faster: whether the system's own note for a piece of data stood beside a traced call is now found by time instead of by reading every note of that app for each call. Over thirty days the build went from about two seconds to about one and a half. What the report counts is unchanged.
