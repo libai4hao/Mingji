@@ -164,7 +164,7 @@ class Updates(
     private val githubManifest get() = "https://github.com/$repository/releases/latest/download/release.json"
 
     /** Reads one manifest, saying plainly whether the source has no release or could not be read. */
-    private fun readManifest(url: String): String = get(url).use { c ->
+    private fun readManifest(url: String): String = get(url, READ_MANIFEST_MS).use { c ->
         val code = c.responseCode
         requireHttps(c)
         when {
@@ -258,12 +258,19 @@ class Updates(
             candidate.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty())
     }.getOrDefault(false)
 
-    /** HTTPS only, following GitHub's redirect to its download host; identifies only as the app. */
-    private fun get(url: String): HttpURLConnection {
+    /**
+     * HTTPS only, following GitHub's redirect to its download host; identifies only as the app.
+     *
+     * The waits are short on purpose. Where a host is reachable but its file host is not, the request
+     * sits until the read wait runs out, and a check that takes half a minute reads as the app hanging
+     * rather than a source that does not answer. The package download keeps the longer wait, since a
+     * big file over a slow connection is a different thing from a twelve-kilobyte one that never comes.
+     */
+    private fun get(url: String, readMs: Int = READ_FILE_MS): HttpURLConnection {
         require(url.startsWith("https://")) { "updates are fetched over HTTPS only" }
         return (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
+            connectTimeout = CONNECT_MS
+            readTimeout = readMs
             instanceFollowRedirects = true
             useCaches = false
             setRequestProperty("User-Agent", "Jiumi-AppUpdate/${BuildConfig.VERSION_NAME}")
@@ -285,6 +292,9 @@ class Updates(
         const val KEY_CHECKED_AT = "checked_at"
         const val KEY_ANNOUNCED = "announced"
         const val AUTO_INTERVAL_MS = 6 * 60 * 60 * 1000L
+        const val CONNECT_MS = 8_000
+        const val READ_MANIFEST_MS = 12_000
+        const val READ_FILE_MS = 30_000
     }
 
     private inline fun <T> HttpURLConnection.use(block: (HttpURLConnection) -> T): T = try { block(this) } finally { disconnect() }

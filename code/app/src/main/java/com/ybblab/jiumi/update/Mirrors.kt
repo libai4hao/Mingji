@@ -21,8 +21,9 @@ data class Mirror(
     val apk: String,
     val code: String
 ) {
-    /** Whether this entry names a manifest at all; the GitHub entry leaves it to the repository. */
+    /** Whether this entry names a manifest, either its own or the repository's latest release. */
     val hasManifest: Boolean get() = provider == "github" || manifest.startsWith("https://")
+    /** Whether this entry names a package, either its own or the one the release points at. */
     val hasApk: Boolean get() = provider == "github" || apk.startsWith("https://")
 }
 
@@ -77,8 +78,19 @@ object Mirrors {
         require(mirrors.isNotEmpty()) { "no enabled mirror" }
         require(mirrors.map { it.id }.toSet().size == mirrors.size) { "duplicate mirror id" }
         mirrors.forEach { mirror ->
-            require(mirror.hasManifest) { "mirror ${mirror.id} has no https manifest" }
-            require(mirror.hasApk) { "mirror ${mirror.id} has no https apk" }
+            // An address that is present but not HTTPS is a typo, not an omission: refuse it here
+            // rather than leave it out quietly and let the entry fall back to the other address.
+            require(mirror.manifest.isBlank() || mirror.manifest.startsWith("https://")) {
+                "mirror ${mirror.id} has a manifest that is not https"
+            }
+            require(mirror.apk.isBlank() || mirror.apk.startsWith("https://")) {
+                "mirror ${mirror.id} has an apk that is not https"
+            }
+            // A mirror may carry either file alone: where the notes are readable is not always where
+            // the package is reachable. It has to carry one of them.
+            require(mirror.provider == "github" || mirror.hasManifest || mirror.hasApk) {
+                "mirror ${mirror.id} gives neither a manifest nor an apk"
+            }
         }
         return mirrors
     }

@@ -72,6 +72,7 @@ python3 scripts/check_repository.py --base origin/main
 - 只有浏览器能取回的网盘（蓝奏云即如此：它的分享页要跑一段脚本算出 `acw_sc__v2` 才放行，纯 HTTP 请求只会拿到挑战页）不写进 `mirrors`，写进同一个文件的 `downloadPages`：那是一串给人点的地址，App 在「关于」页列出、在更新弹窗里给一条「或从蓝奏云下载」的入口，由浏览器完成下载。把它写进 `mirrors` 等于承诺一个永远不会成功的自动下载。
 - 新增一个能自动取回的平台：在 `Mirrors.PROVIDERS` 加一个名字，新建一个解析类，其余不动。名字未在白名单、或缺 `https` 地址的条目会让整份配置被拒，退回只走 GitHub——宁可不启用，也不悄悄换个来源。反过来说，把占位的 `pan123` 直接改成 `true` 也会被整份拒绝：它要先有解析器和平台凭证。
 - `downloadPages` 里坏掉的一条只是不显示，不会牵连其他条目：页面是便利入口，不是更新本身。
+- `docs/release.json` 是同一份清单的静态副本，给"连得上 `github.com`、取不到 release 资产"的网络用（国内移动网就是这样：302 一秒就到，跟下去超时）。发布时把当次的 `release.json` 一并提交到 `docs/`，再 `curl https://purge.jsdelivr.net/gh/用户/仓库@main/docs/release.json` 刷掉 CDN 缓存；不刷最多滞后约 12 小时。清单里的 `apk` 仍指向 GitHub 的资产，所以这条路只解决"检查得到有没有新版"，包体还得靠 `downloadPages` 手动下。
 - 关掉某一条用 `"enabled": false`，不要留下空的 `https` 地址。
 
 ### 协议与数据库
@@ -167,6 +168,7 @@ The database and spool-sync tests run on the Android runtime Robolectric provide
 - A netdisk only a browser can fetch from (Lanzou is one: its share page runs a script that computes `acw_sc__v2` before it serves anything, and a plain HTTP request gets the challenge page instead) does not belong under `mirrors`; it belongs under `downloadPages` in the same file. Those are addresses a person opens: About lists them, the update sheet offers "Or download from Lanzou", and the browser does the fetching. Writing such a page into `mirrors` would promise an automatic download that never succeeds.
 - Adding a platform the app can fetch from: one name in `Mirrors.PROVIDERS`, one resolver class, nothing else. An unknown name, or an entry without an `https` address, makes the whole file refused and falls back to GitHub alone — better to leave a mirror off than to change where updates come from without saying so. Flipping the `pan123` placeholder to `true` is refused for the same reason: it needs a resolver and platform credentials first.
 - An unusable entry under `downloadPages` is only left out, never takes the others with it: a page is a convenience, not the update itself.
+- `docs/release.json` is a static copy of the same manifest, for networks that reach `github.com` but not its release assets (a mainland mobile network answers the redirect in a second and then times out following it). Publish it with each release by committing that release's `release.json` to `docs/`, then refresh the CDN with `curl https://purge.jsdelivr.net/gh/user/repo@main/docs/release.json`; without the refresh it lags by up to about twelve hours. The manifest still names the APK on GitHub, so this path only settles whether there is a newer version — the package itself still comes from `downloadPages` by hand.
 - Turn an entry off with `"enabled": false` instead of leaving an empty `https` address.
 
 ### Protocol and database

@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Checking for updates no longer takes half a minute and then fails on a network where github.com answers but its file host does not: the release notes are read from a static copy of the same file first, and the waits are shorter, so a source that does not answer is left quickly instead of being waited on.
+
 - The About page now lists a place where the update can be fetched by hand, and the update sheet offers the same link: a file host only a browser can download from is offered as a page to open rather than claimed as a mirror the app can fetch, which is what Lanzou is, since its share page runs a script before it answers. Which pages are offered, and in which order an update is looked for, comes from a configuration file, so another host is added without touching the code.
 
 ## [0.15.7] - 2026-12-15
