@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-from release import build_identity
+from release import build_identity, load_download_pages
 
 ROOT = Path(__file__).resolve().parents[2]
 README = Path("README.md")
@@ -217,6 +217,54 @@ def readme_errors(root):
                    f"(headings {len(headings)} of {len(reference[0])}, table rows {tables} instead of {reference[1]})")
 
 
+def page_shape(entries):
+    """The parts of a download page both files have to agree on, in the order they are listed."""
+    shaped = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("every download page must be an object")
+        page = {key: str(entry.get(key, "")).strip() for key in ("id", "name", "url")}
+        if entry.get("enabled") is False:
+            page["enabled"] = False
+        shaped.append(page)
+    return shaped
+
+
+def manifest_errors(root):
+    """The published manifest has to name this release and the pages the hand-edited file names.
+
+    A package is uploaded before its share link exists, so the manifest published with it carries the
+    pages current at build time; filling the link in later is `release.py sync-pages`, and forgetting
+    that step is what this check exists for. The version here is the manifest's own, not the build's:
+    the two differ between a version bump and the manifest published with it.
+    """
+    path = root / "docs/release.json"
+    if not path.exists():
+        return
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        yield "docs/release.json: the manifest must be an object"
+        return
+    tag, version, apk = (str(manifest.get(key, "")) for key in ("tag", "version_name", "apk"))
+    if not version or tag != f"v{version}":
+        yield f"docs/release.json: tag {tag!r} does not name version {version!r}"
+    if apk and apk != f"jiumi-{version}.apk":
+        yield f"docs/release.json: apk {apk!r} is not the asset of version {version!r}"
+    wanted = page_shape(load_download_pages(root))
+    published = manifest.get("download_pages")
+    if published is None:
+        if wanted:
+            yield (f"docs/release.json: names no download_pages while docs/download-pages.json names "
+                   f"{len(wanted)}: run python code/scripts/release.py sync-pages")
+        return
+    if not isinstance(published, list):
+        yield "docs/release.json: download_pages must be a list"
+        return
+    if page_shape(published) != wanted:
+        yield ("docs/release.json: download_pages differ from docs/download-pages.json: "
+               "run python code/scripts/release.py sync-pages")
+
+
 def repository_errors(root, base):
     ignored = git(root, "ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore", "-z")
     for path in ignored.split("\0")[:-1]:
@@ -235,6 +283,7 @@ def main():
         errors.extend(rule_field_errors(ROOT))
         errors.extend(native_provenance_errors(ROOT))
         errors.extend(readme_errors(ROOT))
+        errors.extend(manifest_errors(ROOT))
         errors.extend(repository_errors(ROOT, args.base))
     except (ValueError, OSError, ElementTree.ParseError, subprocess.CalledProcessError) as exc:
         sys.exit(str(exc))

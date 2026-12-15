@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from check_repository import (
-    APP, BUILD, PROBE, PROTOCOL, ROOT, STORE, localization_errors, migration_steps,
+    APP, BUILD, PROBE, PROTOCOL, ROOT, STORE, localization_errors, manifest_errors, migration_steps,
     native_provenance_errors, readme_errors, repository_errors, version_errors,
 )
 from release import build_identity, check_release_body, load_download_pages
@@ -136,6 +136,27 @@ class RepositoryContractsTest(unittest.TestCase):
             self.put(Path("docs/download-pages.json"), broken)
             with self.assertRaises(ValueError):
                 load_download_pages(self.root)
+
+    def test_the_published_manifest_matches_the_hand_edited_pages(self):
+        page = '{"id": "lanzou", "name": "蓝奏云", "url": "https://host.lanzoub.com/iabc"}'
+        self.put(Path("docs/download-pages.json"), '{"pages": [' + page + ']}')
+        agreed = '{"tag": "v0.1.0", "version_name": "0.1.0", "apk": "jiumi-0.1.0.apk", ' \
+                 '"download_pages": [' + page + ']}'
+        self.put(Path("docs/release.json"), agreed)
+        self.assertEqual(list(manifest_errors(self.root)), [])
+        # A link filled in by hand but never synced into the manifest is what this check exists for.
+        self.put(Path("docs/release.json"), agreed.replace("host.lanzoub.com/iabc", "host.lanzoub.com/inew"))
+        self.assertIn("run python code/scripts/release.py sync-pages", "\n".join(manifest_errors(self.root)))
+        # So is a handle-edited file the manifest does not name at all.
+        self.put(Path("docs/release.json"), agreed.replace(', "download_pages": [' + page + ']', ""))
+        self.assertIn("names no download_pages", "\n".join(manifest_errors(self.root)))
+        # The manifest's own version has to match its tag and its asset, whatever the build says.
+        self.put(Path("docs/release.json"), agreed.replace('"apk": "jiumi-0.1.0.apk"', '"apk": "jiumi-0.1.1.apk"'))
+        self.assertIn("is not the asset of version", "\n".join(manifest_errors(self.root)))
+        # A manifest without the list and without any page to name is simply an older one.
+        (self.root / "docs/download-pages.json").unlink()
+        self.put(Path("docs/release.json"), agreed.replace(', "download_pages": [' + page + ']', ""))
+        self.assertEqual(list(manifest_errors(self.root)), [])
 
     def test_repository_rejects_force_added_ignored_files(self):
         self.put(Path(".gitignore"), "/ignored.txt\n")

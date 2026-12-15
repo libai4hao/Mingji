@@ -31,12 +31,7 @@ data class ReleaseInfo(
     val apkName: String,
     val sizeBytes: Long,
     val sha256: String,
-    val notes: Map<String, String>,
-    /**
-     * Where this release itself can be fetched by hand, as the manifest names them. A share link
-     * belongs to one uploaded file, so this is the only place the current address can come from.
-     */
-    val pages: List<DownloadPage> = emptyList()
+    val notes: Map<String, String>
 ) {
     /** The notes in the app's language: Chinese for any zh locale, English otherwise. */
     fun notesFor(languageTag: String): String =
@@ -77,8 +72,7 @@ object ReleaseManifest {
         require(o.getString("package") == packageName) { "release is for another package" }
         require(ASSET.matches(apk) && size > 0 && SHA256.matches(sha)) { "invalid APK asset, size or digest" }
         require(notes.values.none { it.isBlank() }) { "release notes missing a language" }
-        return ReleaseInfo(tag, version, "https://github.com/$repository/releases/download/$tag/$apk", apk, size, sha.lowercase(), notes,
-            Mirrors.parseReleasePages(json))
+        return ReleaseInfo(tag, version, "https://github.com/$repository/releases/download/$tag/$apk", apk, size, sha.lowercase(), notes)
     }
 }
 
@@ -113,9 +107,10 @@ class Updates(
 
     /**
      * Where a person can fetch this app by hand: the pages the last manifest named, with this build's
-     * own list filling in a platform the manifest does not name yet. Taken from the same cached
-     * manifest a check leaves behind, so it follows the release rather than the build: a new package
-     * gets a new share link, and only the manifest published with it knows the new address.
+     * own list filling in a platform the manifest does not name yet. Read from the cached manifest
+     * rather than from an [UpdateCheck.Available], because the pages belong to the published release
+     * as much as to a newer one: an app already up to date still has to say where it can be fetched.
+     * A new package gets a new share link, and only the manifest published with it knows the address.
      */
     fun pages(): List<DownloadPage> {
         val published = prefs.getString(KEY_MANIFEST, null)?.let { Mirrors.parseReleasePages(it) }.orEmpty()
