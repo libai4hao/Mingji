@@ -1,0 +1,29 @@
+{
+  "comment": "Where an update is looked for, in order. Each entry names a provider that turns what it is given into a direct link: github reads this repository's own release, direct takes the address as written, lanzou and pan123 resolve a share page of that platform before the file can be fetched. The first entry that answers is used; the rest are tried only when it fails. Order decides which is preferred, so put a mirror that is fast where the user is first. Edit this file to change the order or add a mirror; a provider already known to the app needs no code change, a new platform needs one entry here and one resolver class.",
+  "mirrors": [
+    {
+      "id": "github",
+      "provider": "github",
+      "enabled": true,
+      "manifest": "",
+      "apk": "",
+      "code": ""
+    },
+    {
+      "id": "lanzou",
+      "provider": "lanzou",
+      "enabled": false,
+      "manifest": "",
+      "apk": "",
+      "code": ""
+    },
+    {
+      "id": "pan123",
+      "provider": "pan123",
+      "enabled": false,
+      "manifest": "",
+      "apk": "",
+      "code": ""
+    }
+  ]
+}

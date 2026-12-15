@@ -64,6 +64,14 @@ python3 scripts/check_repository.py --base origin/main
 - 新增类别、操作或被跟踪的方法时，同时在 `values/strings.xml`（英文）和 `values-zh/strings.xml`（中文）补齐名称与说明。
 - 面向用户的文字一律放进字符串资源，中英文两份都要完整。
 
+### 更新镜像
+
+- 更新从哪里找，写在 `code/app/src/main/assets/update/mirrors.json`，不在代码里：顺序即优先级，第一条答不上来才试下一条。
+- 每一条给出 `provider`、`manifest`、`apk` 与可选的 `code`（提取码）。`provider` 决定怎么把它变成直链：`github` 指本仓库的 latest 发布，`direct` 视作现成直链，`lanzou`、`pan123` 需要先解析分享页。
+- 填分享链接而不是直链：网盘的直链约一小时就失效，配置里留不住。
+- 新增一个平台：在 `Mirrors.PROVIDERS` 加一个名字，新建一个解析类，其余不动。名字写错或缺少 `https` 地址的条目会让整份配置被拒，退回只走 GitHub——宁可不启用，也不悄悄换个来源。
+- 关掉某一条用 `"enabled": false`，不要留下空的 `https` 地址。
+
 ### 协议与数据库
 
 - 修改 AIDL 或探针启动参数时，把 `ProbeProtocol.VERSION` 加 1。
@@ -148,6 +156,14 @@ The database and spool-sync tests run on the Android runtime Robolectric provide
 
 - When adding a category, operation or traced method, add its names and descriptions to both `values/strings.xml` (English) and `values-zh/strings.xml` (Chinese).
 - All user-facing text goes in string resources, complete in both languages.
+
+### Update mirrors
+
+- Where an update is looked for lives in `code/app/src/main/assets/update/mirrors.json`, not in code: the order is the priority, and the next entry is tried only when the one before it cannot answer.
+- Each entry names a `provider`, a `manifest`, an `apk` and an optional `code` (share code). The provider decides how those become direct links: `github` reads this repository's latest release, `direct` takes the address as written, and `lanzou` or `pan123` resolve a share page first.
+- Put the share link in the file, not a direct link: a netdisk's direct link expires within about an hour and cannot be kept in a configuration file.
+- Adding a platform: one name in `Mirrors.PROVIDERS`, one resolver class, nothing else. An unknown name, or an entry without an `https` address, makes the whole file refused and falls back to GitHub alone — better to leave a mirror off than to change where updates come from without saying so.
+- Turn an entry off with `"enabled": false` instead of leaving an empty `https` address.
 
 ### Protocol and database
 

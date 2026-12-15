@@ -82,8 +82,14 @@ object ReleaseManifest {
  * every six hours unless turned off. The APK comes from the same release, is downloaded only when the
  * user chooses to, and is installed only if its size, digest, package and signing key match.
  */
-class Updates(private val context: Context, private val repository: String = BuildConfig.REPOSITORY) {
-    val enabled: Boolean get() = repository.isNotBlank()
+class Updates(
+    private val context: Context,
+    private val repository: String = BuildConfig.REPOSITORY,
+    private val mirrors: List<Mirror>? = null
+) {
+    /** Read on first use: the list is a small asset, and a build without one falls back to GitHub. */
+    private val configured by lazy { mirrors ?: Mirrors.builtIn(context) }
+    val enabled: Boolean get() = repository.isNotBlank() || configured.any { it.provider != "github" }
     val currentVersion: String get() = BuildConfig.VERSION_NAME
     private val updateDir get() = File(context.cacheDir, "updates")
     private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
@@ -115,28 +121,55 @@ class Updates(private val context: Context, private val repository: String = Bui
 
     suspend fun check(): UpdateCheck = withContext(Dispatchers.IO) {
         if (!enabled) return@withContext UpdateCheck.Disabled
-        try {
-            val body = get("https://github.com/$repository/releases/latest/download/release.json").use { c ->
-                // The response code is asked for first: it is what follows the redirects.
-                val code = c.responseCode
-                requireHttps(c)
-                when (code) {
-                    HttpURLConnection.HTTP_NOT_FOUND -> {
-                        prefs.edit().remove(KEY_MANIFEST).putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
-                        return@withContext UpdateCheck.NoRelease
-                    }
-                    in 200..299 -> c.inputStream.bufferedReader().use { it.readText() }
-                    else -> throw IOException("HTTP ${c.responseCode}")
-                }
+        var lastError: Exception? = null
+        for (url in manifestSources()) {
+            try {
+                val body = readManifest(url)
+                val release = ReleaseManifest.parse(body, repository, context.packageName, currentVersion)
+                prefs.edit().putString(KEY_MANIFEST, body).putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
+                val newer = VersionComparator.isNewer(release.tag, currentVersion)
+                UpdateNotice.available.value = release.takeIf { newer }
+                return@withContext if (newer) UpdateCheck.Available(release) else UpdateCheck.UpToDate(currentVersion)
+            } catch (e: ManifestMissing) {
+                // This source has no release at all; the next one is tried before giving up.
+                continue
+            } catch (e: Exception) {
+                android.util.Log.w(TAG, "update check failed at $url: ${e.javaClass.simpleName}: ${e.message}")
+                lastError = e
             }
-            val release = ReleaseManifest.parse(body, repository, context.packageName, currentVersion)
-            prefs.edit().putString(KEY_MANIFEST, body).putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
-            val newer = VersionComparator.isNewer(release.tag, currentVersion)
-            UpdateNotice.available.value = release.takeIf { newer }
-            if (newer) UpdateCheck.Available(release) else UpdateCheck.UpToDate(currentVersion)
-        } catch (e: Exception) {
-            android.util.Log.w(TAG, "update check failed: ${e.javaClass.simpleName}: ${e.message}")
-            UpdateCheck.Failed(e.message ?: e.javaClass.simpleName)
+        }
+        if (lastError != null) {
+            UpdateCheck.Failed(lastError.message ?: lastError.javaClass.simpleName)
+        } else {
+            // Every source said there is no release: drop what was cached and remember the check.
+            prefs.edit().remove(KEY_MANIFEST).putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
+            UpdateCheck.NoRelease
+        }
+    }
+
+    /** The release notes URLs, in the order the configuration puts them. */
+    private fun manifestSources(): List<String> = buildList {
+        configured.forEach { mirror ->
+            when (mirror.provider) {
+                "github" -> if (repository.isNotBlank()) add(githubManifest)
+                "direct" -> if (mirror.hasManifest) add(mirror.manifest)
+                // A share page needs its resolver first; until it has one the entry is skipped.
+                else -> Unit
+            }
+        }
+        if (repository.isNotBlank()) add(githubManifest)
+    }.distinct()
+
+    private val githubManifest get() = "https://github.com/$repository/releases/latest/download/release.json"
+
+    /** Reads one manifest, saying plainly whether the source has no release or could not be read. */
+    private fun readManifest(url: String): String = get(url).use { c ->
+        val code = c.responseCode
+        requireHttps(c)
+        when {
+            code == HttpURLConnection.HTTP_NOT_FOUND -> throw ManifestMissing(url)
+            code in 200..299 -> c.inputStream.bufferedReader().use { it.readText() }
+            else -> throw IOException("HTTP $code")
         }
     }
 
@@ -148,38 +181,53 @@ class Updates(private val context: Context, private val repository: String = Bui
         if (!updateDir.isDirectory && !updateDir.mkdirs()) return@withContext null
         updateDir.listFiles()?.forEach { it.delete() }
         val target = File(updateDir, release.apkName)
-        repeat(3) { attempt ->
-            val ok = runCatching {
-                val digest = MessageDigest.getInstance("SHA-256")
-                var received = 0L
-                get(release.apkUrl).use { c ->
-                    val code = c.responseCode
-                    requireHttps(c)
-                    if (code !in 200..299) throw IOException("HTTP $code")
-                    c.inputStream.use { input ->
-                        target.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                received += n
-                                if (received > release.sizeBytes) throw IOException("larger than the release says")
-                                digest.update(buffer, 0, n)
-                                output.write(buffer, 0, n)
-                                onProgress(received, release.sizeBytes)
+        for (url in apkSources(release)) {
+            repeat(3) { attempt ->
+                val ok = runCatching {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var received = 0L
+                    get(url).use { c ->
+                        val code = c.responseCode
+                        requireHttps(c)
+                        if (code !in 200..299) throw IOException("HTTP $code")
+                        c.inputStream.use { input ->
+                            target.outputStream().use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    received += n
+                                    if (received > release.sizeBytes) throw IOException("larger than the release says")
+                                    digest.update(buffer, 0, n)
+                                    output.write(buffer, 0, n)
+                                    onProgress(received, release.sizeBytes)
+                                }
                             }
                         }
                     }
-                }
-                val hex = digest.digest().joinToString("") { "%02x".format(it) }
-                received == release.sizeBytes && hex == release.sha256 && isUpgradeOfThisApp(target)
-            }.getOrDefault(false)
-            if (ok) return@withContext target
-            target.delete()
-            if (attempt < 2) kotlinx.coroutines.delay(1_000L * (attempt + 1))
+                    val hex = digest.digest().joinToString("") { "%02x".format(it) }
+                    received == release.sizeBytes && hex == release.sha256 && isUpgradeOfThisApp(target)
+                }.getOrDefault(false)
+                if (ok) return@withContext target
+                target.delete()
+                if (attempt < 2) kotlinx.coroutines.delay(1_000L * (attempt + 1))
+            }
         }
         null
     }
+
+    /** The APK URLs, in the order the configuration puts them, with the release's own last. */
+    private fun apkSources(release: ReleaseInfo): List<String> = buildList {
+        configured.forEach { mirror ->
+            when (mirror.provider) {
+                "github" -> if (repository.isNotBlank()) add(release.apkUrl)
+                "direct" -> if (mirror.hasApk) add(mirror.apk)
+                // A share page needs its resolver first; until it has one the entry is skipped.
+                else -> Unit
+            }
+        }
+        add(release.apkUrl)
+    }.distinct()
 
     /** The system lets this app open the installer only once the user has allowed it. */
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
@@ -241,6 +289,9 @@ class Updates(private val context: Context, private val repository: String = Bui
 
     private inline fun <T> HttpURLConnection.use(block: (HttpURLConnection) -> T): T = try { block(this) } finally { disconnect() }
 }
+
+/** A source that answered, and holds no release at all: not an error, just nothing there yet. */
+internal class ManifestMissing(url: String) : IOException("no release at $url")
 
 /** The candidate is signed by exactly the installed app's signers, no more and no fewer. */
 internal fun sameSigners(installed: List<ByteArray>, candidate: List<ByteArray>): Boolean =
