@@ -67,9 +67,11 @@ python3 scripts/check_repository.py --base origin/main
 ### 更新镜像
 
 - 更新从哪里找，写在 `code/app/src/main/assets/update/mirrors.json`，不在代码里：顺序即优先级，第一条答不上来才试下一条。
-- 每一条给出 `provider`、`manifest`、`apk` 与可选的 `code`（提取码）。`provider` 决定怎么把它变成直链：`github` 指本仓库的 latest 发布，`direct` 视作现成直链，`lanzou`、`pan123` 需要先解析分享页。
+- 每一条给出 `provider`、`manifest`、`apk` 与可选的 `code`（提取码）。`provider` 决定怎么把它变成直链：`github` 指本仓库的 latest 发布，`direct` 视作现成直链。只有这两类：`mirrors` 里放的都是 App 自己能取回文件的地方。
 - 填分享链接而不是直链：网盘的直链约一小时就失效，配置里留不住。
-- 新增一个平台：在 `Mirrors.PROVIDERS` 加一个名字，新建一个解析类，其余不动。名字写错或缺少 `https` 地址的条目会让整份配置被拒，退回只走 GitHub——宁可不启用，也不悄悄换个来源。
+- 只有浏览器能取回的网盘（蓝奏云即如此：它的分享页要跑一段脚本算出 `acw_sc__v2` 才放行，纯 HTTP 请求只会拿到挑战页）不写进 `mirrors`，写进同一个文件的 `downloadPages`：那是一串给人点的地址，App 在「关于」页列出、在更新弹窗里给一条「或从蓝奏云下载」的入口，由浏览器完成下载。把它写进 `mirrors` 等于承诺一个永远不会成功的自动下载。
+- 新增一个能自动取回的平台：在 `Mirrors.PROVIDERS` 加一个名字，新建一个解析类，其余不动。名字未在白名单、或缺 `https` 地址的条目会让整份配置被拒，退回只走 GitHub——宁可不启用，也不悄悄换个来源。反过来说，把占位的 `pan123` 直接改成 `true` 也会被整份拒绝：它要先有解析器和平台凭证。
+- `downloadPages` 里坏掉的一条只是不显示，不会牵连其他条目：页面是便利入口，不是更新本身。
 - 关掉某一条用 `"enabled": false`，不要留下空的 `https` 地址。
 
 ### 协议与数据库
@@ -160,9 +162,11 @@ The database and spool-sync tests run on the Android runtime Robolectric provide
 ### Update mirrors
 
 - Where an update is looked for lives in `code/app/src/main/assets/update/mirrors.json`, not in code: the order is the priority, and the next entry is tried only when the one before it cannot answer.
-- Each entry names a `provider`, a `manifest`, an `apk` and an optional `code` (share code). The provider decides how those become direct links: `github` reads this repository's latest release, `direct` takes the address as written, and `lanzou` or `pan123` resolve a share page first.
+- Each entry names a `provider`, a `manifest`, an `apk` and an optional `code` (share code). The provider decides how those become direct links: `github` reads this repository's latest release, `direct` takes the address as written. Only those two: everything under `mirrors` is a place the app can fetch a file from by itself.
 - Put the share link in the file, not a direct link: a netdisk's direct link expires within about an hour and cannot be kept in a configuration file.
-- Adding a platform: one name in `Mirrors.PROVIDERS`, one resolver class, nothing else. An unknown name, or an entry without an `https` address, makes the whole file refused and falls back to GitHub alone — better to leave a mirror off than to change where updates come from without saying so.
+- A netdisk only a browser can fetch from (Lanzou is one: its share page runs a script that computes `acw_sc__v2` before it serves anything, and a plain HTTP request gets the challenge page instead) does not belong under `mirrors`; it belongs under `downloadPages` in the same file. Those are addresses a person opens: About lists them, the update sheet offers "Or download from Lanzou", and the browser does the fetching. Writing such a page into `mirrors` would promise an automatic download that never succeeds.
+- Adding a platform the app can fetch from: one name in `Mirrors.PROVIDERS`, one resolver class, nothing else. An unknown name, or an entry without an `https` address, makes the whole file refused and falls back to GitHub alone — better to leave a mirror off than to change where updates come from without saying so. Flipping the `pan123` placeholder to `true` is refused for the same reason: it needs a resolver and platform credentials first.
+- An unusable entry under `downloadPages` is only left out, never takes the others with it: a page is a convenience, not the update itself.
 - Turn an entry off with `"enabled": false` instead of leaving an empty `https` address.
 
 ### Protocol and database

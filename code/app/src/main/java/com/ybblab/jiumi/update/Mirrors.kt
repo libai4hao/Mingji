@@ -8,8 +8,8 @@ import org.json.JSONObject
 
 /**
  * One place an update can come from: [provider] says how to turn the two addresses into files,
- * [manifest] is the release notes file and [apk] the package, [code] the share code some platforms
- * ask for before they answer.
+ * [manifest] is the release notes file, [apk] the package and [code] a share code, for a platform
+ * that asks for one before it answers; no provider this build has asks.
  *
  * The addresses are the ones the platform shows, not direct links, because a direct link lives for
  * about an hour and cannot be kept in a configuration file.
@@ -27,6 +27,16 @@ data class Mirror(
 }
 
 /**
+ * A page a person opens to download by hand, for a platform the app cannot fetch by itself: some
+ * file hosts answer only a browser that runs their script first, so the app hands the page over
+ * instead of pretending to resolve it.
+ */
+data class DownloadPage(val id: String, val name: String, val url: String) {
+    /** The host, shown under the name so it is clear where the link goes before it is opened. */
+    val host: String get() = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("")
+}
+
+/**
  * The mirror list, read from assets/update/mirrors.json so that adding a platform or changing which
  * one comes first is an edit to a configuration file, not to the update code.
  *
@@ -36,7 +46,7 @@ data class Mirror(
  */
 object Mirrors {
     /** Providers this build knows how to resolve. A new platform adds one class and one name here. */
-    val PROVIDERS = setOf("github", "direct", "lanzou", "pan123")
+    val PROVIDERS = setOf("github", "direct")
     private const val ASSET = "update/mirrors.json"
 
     fun builtIn(context: Context): List<Mirror> =
@@ -72,4 +82,29 @@ object Mirrors {
         }
         return mirrors
     }
+
+    /**
+     * The pages offered for a hand download, in the order the configuration puts them. A page is a
+     * convenience beside the update itself, so one unusable entry is left out rather than taking the
+     * others down with it; a missing list is simply no page to offer.
+     */
+    fun pages(context: Context): List<DownloadPage> =
+        runCatching { context.assets.open(ASSET).bufferedReader().use { it.readText() } }
+            .mapCatching { parsePages(it) }
+            .getOrElse { emptyList() }
+
+    fun parsePages(json: String): List<DownloadPage> = runCatching {
+        val array = JSONObject(json).optJSONArray("downloadPages") ?: return emptyList()
+        val seen = mutableSetOf<String>()
+        (0 until array.length()).mapNotNull { index ->
+            val o = runCatching { array.getJSONObject(index) }.getOrNull() ?: return@mapNotNull null
+            if (!o.optBoolean("enabled", true)) return@mapNotNull null
+            val id = o.optString("id").trim()
+            val name = o.optString("name").trim()
+            val url = o.optString("url").trim()
+            if (id.isEmpty() || name.isEmpty() || !url.startsWith("https://")) return@mapNotNull null
+            if (!seen.add(id)) return@mapNotNull null
+            DownloadPage(id, name, url)
+        }
+    }.getOrElse { emptyList() }
 }

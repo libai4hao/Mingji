@@ -1,18 +1,10 @@
 {
-  "comment": "Where an update is looked for, in order. Each entry names a provider that turns what it is given into a direct link: github reads this repository's own release, direct takes the address as written, lanzou and pan123 resolve a share page of that platform before the file can be fetched. The first entry that answers is used; the rest are tried only when it fails. Order decides which is preferred, so put a mirror that is fast where the user is first. Edit this file to change the order or add a mirror; a provider already known to the app needs no code change, a new platform needs one entry here and one resolver class.",
+  "comment": "Where an update is looked for, in order, and where a person can fetch it by hand. mirrors: each entry names a provider that turns what it is given into a direct link; github reads this repository's own release, direct takes the address as written. The first entry that answers is used, the rest are tried only when it fails, and a mistyped entry is rejected whole rather than trusted, which falls back to GitHub alone. A platform whose files can only be fetched by a browser that runs its own script belongs in downloadPages instead: that is an address the app opens for the user, not one it can resolve, so putting such a page in mirrors would promise an automatic download that never happens. pan123 is the shape such a mirror takes once its platform credentials and a resolver exist; it stays off until then, and turning it on now would be rejected as an unknown provider. Edit this file to change the order, add a mirror or add a page; a provider already known to the app needs no code change, a new platform needs one entry here and one resolver in Mirrors.",
   "mirrors": [
     {
       "id": "github",
       "provider": "github",
       "enabled": true,
-      "manifest": "",
-      "apk": "",
-      "code": ""
-    },
-    {
-      "id": "lanzou",
-      "provider": "lanzou",
-      "enabled": false,
       "manifest": "",
       "apk": "",
       "code": ""
@@ -24,6 +16,14 @@
       "manifest": "",
       "apk": "",
       "code": ""
+    }
+  ],
+  "downloadPages": [
+    {
+      "id": "lanzou",
+      "name": "蓝奏云",
+      "enabled": true,
+      "url": "https://libai4hao.lanzoub.com/iu5MN4jsvnvc"
     }
   ]
 }

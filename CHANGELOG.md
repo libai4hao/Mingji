@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The About page now lists a place where the update can be fetched by hand, and the update sheet offers the same link: a file host only a browser can download from is offered as a page to open rather than claimed as a mirror the app can fetch, which is what Lanzou is, since its share page runs a script before it answers. Which pages are offered, and in which order an update is looked for, comes from a configuration file, so another host is added without touching the code.
+
 ## [0.15.7] - 2026-12-15
 
 - A long range no longer has to fit in memory at once: the report asks which apps the window holds and builds one app's records at a time, adding the totals up as it goes. Thirty days cost about 70 MB instead of about 130, and the build takes about 150 ms longer. What the report counts is unchanged.

@@ -742,6 +742,7 @@
     <string name="update_title">新版本 %1$s</string>
     <string name="update_install">下载并安装</string>
     <string name="update_later">稍后</string>
+    <string name="update_manual_download">或从 %1$s 下载</string>
     <string name="apps_stat_store">应用商店</string>
     <string name="apps_stat_sideloaded">自行安装</string>
     <string name="apps_stat_preinstalled">系统预装</string>

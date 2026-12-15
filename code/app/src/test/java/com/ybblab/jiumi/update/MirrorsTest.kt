@@ -15,27 +15,27 @@ import org.junit.Test
  */
 class MirrorsTest {
     private fun entry(
-        id: String = "lanzou",
-        provider: String = "lanzou",
+        id: String = "m2",
+        provider: String = "direct",
         enabled: Boolean = true,
-        manifest: String = "https://example.lanzou.com/iabc",
-        apk: String = "https://example.lanzou.com/iabd",
+        manifest: String = "https://host/release.json",
+        apk: String = "https://host/a.apk",
         code: String = ""
     ) = """{"id":"$id","provider":"$provider","enabled":$enabled,"manifest":"$manifest","apk":"$apk","code":"$code"}"""
 
     private fun config(vararg entries: String) = """{"mirrors":[${entries.joinToString(",")}]}"""
 
     @Test fun orderIsKept() {
-        val mirrors = Mirrors.parse(config(entry(id = "pan123", provider = "pan123"), entry(id = "github", provider = "github", manifest = "", apk = "")))
-        assertEquals(listOf("pan123", "github"), mirrors.map { it.id })
-        assertEquals("pan123", mirrors.first().provider)
+        val mirrors = Mirrors.parse(config(entry(), entry(id = "github", provider = "github", manifest = "", apk = "")))
+        assertEquals(listOf("m2", "github"), mirrors.map { it.id })
+        assertEquals("direct", mirrors.first().provider)
     }
 
     @Test fun aDisabledEntryIsLeftOut() {
         val mirrors = Mirrors.parse(
             config(
                 entry(id = "github", provider = "github", manifest = "", apk = ""),
-                entry(id = "lanzou", enabled = false)
+                entry(id = "m2", enabled = false)
             )
         )
         assertEquals(listOf("github"), mirrors.map { it.id })
@@ -49,12 +49,12 @@ class MirrorsTest {
     }
 
     @Test fun aDirectEntryNeedsHttpsAddresses() {
-        assertTrue(Mirrors.parse(config(entry(provider = "direct", manifest = "https://host/release.json", apk = "https://host/a.apk"))).single().hasApk)
+        assertTrue(Mirrors.parse(config(entry(manifest = "https://host/release.json", apk = "https://host/a.apk"))).single().hasApk)
         assertThrows(IllegalArgumentException::class.java) {
-            Mirrors.parse(config(entry(provider = "direct", manifest = "http://host/release.json", apk = "https://host/a.apk")))
+            Mirrors.parse(config(entry(manifest = "http://host/release.json", apk = "https://host/a.apk")))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            Mirrors.parse(config(entry(provider = "direct", manifest = "https://host/r.json", apk = "")))
+            Mirrors.parse(config(entry(manifest = "https://host/r.json", apk = "")))
         }
     }
 
@@ -63,9 +63,15 @@ class MirrorsTest {
         assertTrue(e.message.orEmpty().contains("mega"))
     }
 
+    /** A platform whose page only a browser can fetch is not a mirror; the list refuses the name. */
+    @Test fun aPlatformWithoutAResolverIsRefused() {
+        assertThrows(IllegalArgumentException::class.java) { Mirrors.parse(config(entry(provider = "lanzou"))) }
+        assertThrows(IllegalArgumentException::class.java) { Mirrors.parse(config(entry(provider = "pan123"))) }
+    }
+
     @Test fun aRepeatedIdIsRefused() {
         assertThrows(IllegalArgumentException::class.java) {
-            Mirrors.parse(config(entry(id = "same"), entry(id = "same", provider = "direct", manifest = "https://h/r.json", apk = "https://h/a.apk")))
+            Mirrors.parse(config(entry(id = "same"), entry(id = "same", provider = "direct")))
         }
     }
 
@@ -75,7 +81,7 @@ class MirrorsTest {
 
     @Test fun aListWithNothingEnabledIsRefused() {
         assertThrows(IllegalArgumentException::class.java) {
-            Mirrors.parse(config(entry(enabled = false), entry(id = "pan123", provider = "pan123", enabled = false)))
+            Mirrors.parse(config(entry(enabled = false), entry(id = "m3", enabled = false)))
         }
     }
 

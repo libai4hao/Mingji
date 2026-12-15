@@ -153,7 +153,8 @@ class Updates(
             when (mirror.provider) {
                 "github" -> if (repository.isNotBlank()) add(githubManifest)
                 "direct" -> if (mirror.hasManifest) add(mirror.manifest)
-                // A share page needs its resolver first; until it has one the entry is skipped.
+                // Mirrors.parse accepts only the names handled above; a name it does not know never
+                // reaches this list, so it is skipped rather than guessed at.
                 else -> Unit
             }
         }
@@ -222,7 +223,6 @@ class Updates(
             when (mirror.provider) {
                 "github" -> if (repository.isNotBlank()) add(release.apkUrl)
                 "direct" -> if (mirror.hasApk) add(mirror.apk)
-                // A share page needs its resolver first; until it has one the entry is skipped.
                 else -> Unit
             }
         }

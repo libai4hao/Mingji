@@ -60,6 +60,7 @@ class Acknowledgements(val entries: List<Entry>) {
 fun AboutScreen(labels: AppLabels, onBack: () -> Unit, onOpenLicenses: () -> Unit) {
     val context = LocalContext.current
     val updates = remember { com.ybblab.jiumi.update.Updates(context.applicationContext) }
+    val pages = remember { com.ybblab.jiumi.update.Mirrors.pages(context.applicationContext) }
     SubScreen(stringResource(R.string.settings_about), onBack) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -78,7 +79,11 @@ fun AboutScreen(labels: AppLabels, onBack: () -> Unit, onOpenLicenses: () -> Uni
                 val repo = com.ybblab.jiumi.BuildConfig.REPOSITORY.ifBlank { "ybblab/Jiumi" }
                 val sourceUrl = "https://github.com/$repo"
                 Card {
-                    UpdateRows(updates)
+                    UpdateRows(updates, pages)
+                    pages.forEach { page ->
+                        InsetDivider()
+                        DownloadPageRow(page)
+                    }
                     InsetDivider()
                     AboutLinkRow(stringResource(R.string.about_website), JiumiIcons.Link, WEBSITE)
                     InsetDivider()
@@ -96,6 +101,22 @@ fun AboutScreen(labels: AppLabels, onBack: () -> Unit, onOpenLicenses: () -> Uni
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DownloadPageRow(page: com.ybblab.jiumi.update.DownloadPage) {
+    val context = LocalContext.current
+    ListRow(
+        page.name,
+        leading = { IconTile(JiumiIcons.Download) },
+        onClick = { open(context, page.url) },
+        extra = {
+            Text(page.host, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+        }
+    ) {
+        Chevron()
     }
 }
 
@@ -171,7 +192,7 @@ private fun open(context: Context, url: String) {
  * known, opens its sheet. Beneath it, whether the app checks on its own when opened.
  */
 @Composable
-private fun UpdateRows(updates: com.ybblab.jiumi.update.Updates) {
+private fun UpdateRows(updates: com.ybblab.jiumi.update.Updates, pages: List<com.ybblab.jiumi.update.DownloadPage>) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val available by com.ybblab.jiumi.update.UpdateNotice.available.collectAsStateWithLifecycle()
     var checking by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -213,7 +234,7 @@ private fun UpdateRows(updates: com.ybblab.jiumi.update.Updates) {
         }
     }
     val release = available
-    if (showing && release != null) UpdateDialog(updates, release, onClose = { showing = false })
+    if (showing && release != null) UpdateDialog(updates, release, pages, onClose = { showing = false })
 }
 
 /** The small red mark of something new, as iOS marks an update waiting. */
@@ -238,6 +259,7 @@ private sealed interface Fetch {
  */
 @Composable
 fun UpdateDialog(updates: com.ybblab.jiumi.update.Updates, release: com.ybblab.jiumi.update.ReleaseInfo,
+                 pages: List<com.ybblab.jiumi.update.DownloadPage> = emptyList(),
                  onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -261,6 +283,18 @@ fun UpdateDialog(updates: com.ybblab.jiumi.update.Updates, release: com.ybblab.j
                     Fetch.Failed -> Text(stringResource(R.string.update_download_failed), style = MaterialTheme.typography.bodySmall,
                         color = com.ybblab.jiumi.ui.theme.StatusWarning, modifier = Modifier.padding(top = 12.dp))
                     Fetch.Idle -> Unit
+                }
+                // A page the app cannot fetch by itself, offered where the download would otherwise be
+                // the only way: opening it hands the update to a browser, which the platform accepts.
+                pages.forEach { page ->
+                    androidx.compose.material3.TextButton(
+                        onClick = { open(context, page.url) },
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        Text(stringResource(R.string.update_manual_download, page.name),
+                            style = MaterialTheme.typography.bodySmall, color = Ink.primary)
+                    }
                 }
             }
         },
