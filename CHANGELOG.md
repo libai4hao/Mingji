@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-17
+
 - The project is renamed from Jiumi to Mingji (明迹): the app name, Android package `com.libai4hao.mingji`, class and file names, release asset names (`mingji-<version>.apk`), update mirror addresses and documentation all follow the new name, and the probe protocol version rises to 36 for the renamed AIDL package. Because the package name changes, Mingji installs alongside Jiumi rather than over it: export your records from the old build before switching.
 
 - Robolectric's Android runtime jar is now resolved through Gradle and Robolectric runs offline, so a transient failure downloading it from Maven no longer fails the unit-test job in CI.
