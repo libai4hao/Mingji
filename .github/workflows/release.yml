@@ -124,3 +124,29 @@ jobs:
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${flags[@]}" \
             --notes-file "$release_dir/release-notes.md" \
             "$release_dir/"*.apk "$release_dir/"*.sha256 "$release_dir/release.json"
+      # The stable jsDelivr mirror address points at this branch's mingji.apk, so new installs no
+      # longer depend on github.com's release asset host. The manifest still carries the exact size,
+      # SHA-256 and signing certificate; a stale or tampered mirror copy is rejected and GitHub is tried.
+      - name: Refresh the jsDelivr APK mirror branch
+        if: ${{ !inputs.artifact_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/release/mingji-${RELEASE_TAG#v}.apk"
+          mirror="$RUNNER_TEMP/release-assets"
+          git init -b release-assets "$mirror"
+          cp "$apk" "$mirror/mingji.apk"
+          git -C "$mirror" config user.name "github-actions[bot]"
+          git -C "$mirror" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$mirror" add mingji.apk
+          git -C "$mirror" commit -m "Publish ${RELEASE_TAG} APK for the jsDelivr mirror"
+          git -C "$mirror" push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            release-assets:refs/heads/release-assets
+          for attempt in 1 2 3; do
+            if curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@release-assets/mingji.apk" >/dev/null; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then echo 'jsDelivr purge failed'; exit 1; fi
+            sleep 3
+          done

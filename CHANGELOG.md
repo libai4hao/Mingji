@@ -6,6 +6,12 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-17
+
+- Update downloads now try the jsDelivr-hosted `mingji.apk` mirror first and fall back to the GitHub Release asset; a connection that drops keeps the bytes already received so the next attempt resumes with an HTTP `Range` request, and the file still has to match the manifest's size, SHA-256, package name, version code and signing key before reaching the installer. The installer intent also carries the read grant in `ClipData` for OEM installers that hand the file to a second stage.
+
+- The retired Lanzou page is removed from the READMEs and download pages, replaced by the jsDelivr mirror page; release CI refreshes the stable `release-assets` mirror branch and purges its jsDelivr cache on every release.
+
 ## [0.16.1] - 2026-12-17
 
 - The launcher icon is redrawn for Mingji: a blue lens and activity trace with an amber attention dot on deep navy, split into adaptive foreground/background layers with a matching monochrome themed-icon layer and a matching README icon.

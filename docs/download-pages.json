@@ -1,10 +1,10 @@
 {
-  "comment": "Pages a person opens to fetch the app by hand. They are copied into release.json when a release is published, because a share link belongs to one uploaded file and a build cannot know the address of the package it will become. After uploading a new package: put its link here, run python code/scripts/release.py sync-pages, commit docs/ and refresh the CDN. The app shows whatever the published manifest names, so this file is the only place the link is written down. Another platform is one more entry with its own id, name and https url.",
+  "comment": "Pages a person opens to fetch the app by hand. They are copied into release.json when a release is published, and the app shows whatever the published manifest names. The jsDelivr mirror points at the stable mingji.apk on the release-assets branch, which release.yml replaces with each verified package; the app still checks the manifest's size, SHA-256, package name and signing key before installing. The old Lanzou page was removed on 2026-12-17 after it stopped working. Another platform is one more entry with its own id, name and https url.",
   "pages": [
     {
-      "id": "lanzou",
-      "name": "蓝奏云",
-      "url": "https://libai4hao.lanzoub.com/itlqe4jzi05c"
+      "id": "jsdelivr",
+      "name": "jsDelivr 镜像",
+      "url": "https://cdn.jsdelivr.net/gh/libai4hao/Mingji@release-assets/mingji.apk"
     }
   ]
 }

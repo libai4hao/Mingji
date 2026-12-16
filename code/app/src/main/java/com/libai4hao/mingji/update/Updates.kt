@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.update
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -188,7 +190,9 @@ class Updates(
 
     /**
      * Fetches [release]'s APK, reporting bytes received of the expected total, and returns it once its
-     * size, SHA-256, package and signing key are those expected; null and nothing kept otherwise.
+     * size, SHA-256, package and signing key are those expected; null and nothing kept otherwise. A
+     * connection that drops keeps what arrived so the next attempt resumes with a Range request;
+     * bytes are never trusted until the whole file matches the manifest.
      */
     suspend fun download(release: ReleaseInfo, onProgress: (Long, Long) -> Unit): File? = withContext(Dispatchers.IO) {
         if (!updateDir.isDirectory && !updateDir.mkdirs()) return@withContext null
@@ -196,37 +200,83 @@ class Updates(
         val target = File(updateDir, release.apkName)
         for (url in apkSources(release)) {
             repeat(3) { attempt ->
-                val ok = runCatching {
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    var received = 0L
-                    get(url).use { c ->
-                        val code = c.responseCode
-                        requireHttps(c)
-                        if (code !in 200..299) throw IOException("HTTP $code")
-                        c.inputStream.use { input ->
-                            target.outputStream().use { output ->
-                                val buffer = ByteArray(64 * 1024)
-                                while (true) {
-                                    val n = input.read(buffer)
-                                    if (n < 0) break
-                                    received += n
-                                    if (received > release.sizeBytes) throw IOException("larger than the release says")
-                                    digest.update(buffer, 0, n)
-                                    output.write(buffer, 0, n)
-                                    onProgress(received, release.sizeBytes)
-                                }
-                            }
-                        }
-                    }
-                    val hex = digest.digest().joinToString("") { "%02x".format(it) }
-                    received == release.sizeBytes && hex == release.sha256 && isUpgradeOfThisApp(target)
-                }.getOrDefault(false)
+                val ok = runCatching { fetchInto(url, release, target, onProgress) }.getOrDefault(false)
                 if (ok) return@withContext target
-                target.delete()
+                if (target.length() > release.sizeBytes) target.delete()
                 if (attempt < 2) kotlinx.coroutines.delay(1_000L * (attempt + 1))
             }
         }
+        target.delete()
         null
+    }
+
+    private fun fetchInto(url: String, release: ReleaseInfo, target: File,
+                          onProgress: (Long, Long) -> Unit): Boolean {
+        var existing = if (target.isFile) target.length() else 0L
+        if (existing > release.sizeBytes) { target.delete(); existing = 0L }
+        if (existing == release.sizeBytes) {
+            if (verifyDownload(target, release)) return true
+            target.delete(); existing = 0L
+        }
+        get(url, READ_FILE_MS, existing).use { c ->
+            val code = c.responseCode
+            requireHttps(c)
+            val append = when (code) {
+                HttpURLConnection.HTTP_PARTIAL -> {
+                    val start = contentRangeStart(c.getHeaderField("Content-Range"))
+                    if (existing == 0L || start != existing) {
+                        target.delete()
+                        throw IOException("unexpected Content-Range")
+                    }
+                    true
+                }
+                HttpURLConnection.HTTP_OK -> { target.delete(); existing = 0L; false }
+                416 -> { target.delete(); throw IOException("HTTP 416") }
+                else -> throw IOException("HTTP $code")
+            }
+            var received = existing
+            onProgress(received, release.sizeBytes)
+            c.inputStream.use { input ->
+                FileOutputStream(target, append).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        received += n
+                        if (received > release.sizeBytes) {
+                            output.close()
+                            target.delete()
+                            throw IOException("larger than the release says")
+                        }
+                        output.write(buffer, 0, n)
+                        onProgress(received, release.sizeBytes)
+                    }
+                }
+            }
+            // A connection that ends early leaves the part on disk so the next attempt can resume.
+            if (received < release.sizeBytes || target.length() != release.sizeBytes) {
+                throw IOException("download ended at $received of ${release.sizeBytes} bytes")
+            }
+        }
+        val ok = verifyDownload(target, release)
+        if (!ok) target.delete()
+        return ok
+    }
+
+    /** The whole file has to match the manifest before the installer ever sees it. */
+    private fun verifyDownload(apk: File, release: ReleaseInfo): Boolean {
+        if (apk.length() != release.sizeBytes) return false
+        val digest = MessageDigest.getInstance("SHA-256")
+        apk.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        val hex = digest.digest().joinToString("") { "%02x".format(it) }
+        return hex == release.sha256 && isUpgradeOfThisApp(apk)
     }
 
     /** The APK URLs, in the order the configuration puts them, with the release's own last. */
@@ -252,8 +302,11 @@ class Updates(
     fun install(apk: File): Boolean = runCatching {
         if (!isUpgradeOfThisApp(apk)) return false
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
-        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        // ClipData carries the same read grant on installers that hand the file to a second stage.
+        intent.clipData = ClipData.newRawUri(apk.name, uri)
+        context.startActivity(intent)
         true
     }.getOrDefault(false)
 
@@ -278,7 +331,7 @@ class Updates(
      * rather than a source that does not answer. The package download keeps the longer wait, since a
      * big file over a slow connection is a different thing from a twelve-kilobyte one that never comes.
      */
-    private fun get(url: String, readMs: Int = READ_FILE_MS): HttpURLConnection {
+    private fun get(url: String, readMs: Int = READ_FILE_MS, rangeStart: Long = 0L): HttpURLConnection {
         require(url.startsWith("https://")) { "updates are fetched over HTTPS only" }
         return (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = CONNECT_MS
@@ -286,6 +339,7 @@ class Updates(
             instanceFollowRedirects = true
             useCaches = false
             setRequestProperty("User-Agent", "Mingji-AppUpdate/${BuildConfig.VERSION_NAME}")
+            if (rangeStart > 0L) setRequestProperty("Range", "bytes=$rangeStart-")
         }
     }
 
@@ -306,7 +360,7 @@ class Updates(
         const val AUTO_INTERVAL_MS = 6 * 60 * 60 * 1000L
         const val CONNECT_MS = 8_000
         const val READ_MANIFEST_MS = 12_000
-        const val READ_FILE_MS = 30_000
+        const val READ_FILE_MS = 45_000
     }
 
     private inline fun <T> HttpURLConnection.use(block: (HttpURLConnection) -> T): T = try { block(this) } finally { disconnect() }
@@ -314,6 +368,14 @@ class Updates(
 
 /** A source that answered, and holds no release at all: not an error, just nothing there yet. */
 internal class ManifestMissing(url: String) : IOException("no release at $url")
+
+/** The first byte position of a 206 Content-Range header, or null when it is not a usable range. */
+internal fun contentRangeStart(header: String?): Long? {
+    val match = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""").matchEntire(header?.trim().orEmpty()) ?: return null
+    val start = match.groupValues[1].toLongOrNull() ?: return null
+    val end = match.groupValues[2].toLongOrNull() ?: return null
+    return start.takeIf { end >= it }
+}
 
 /** The candidate is signed by exactly the installed app's signers, no more and no fewer. */
 internal fun sameSigners(installed: List<ByteArray>, candidate: List<ByteArray>): Boolean =

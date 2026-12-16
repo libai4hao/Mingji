@@ -1,6 +1,6 @@
 # 产品需求文档（PRD）· 明迹 Mingji
 
-- 适用版本：`0.16.1`（versionCode 40，个人分支 `libai4hao/Mingji`）
+- 适用版本：`0.16.2`（versionCode 41，个人分支 `libai4hao/Mingji`）
 - 口径日期：2026-12-17
 - 口径来源：当前 `main` 代码、`README.md`、`CHANGELOG.md` 与 `docs/` 下既有设计文档。本文按当前实际行为反推需求，不包含虚构的路线图；若与代码不一致，以代码为准并同步修订本文。
 - 关联文档：[README](../README.md)（用户视角）、[ARCHITECTURE](ARCHITECTURE.md)（设计与不变量）、[DATA_MODEL](DATA_MODEL.md)（数据口径）、[COMPATIBILITY](COMPATIBILITY.md)（系统差异与未验证项）、[CODE_MAP](CODE_MAP.md)（代码落点）、[SECURITY](../SECURITY.md)（威胁模型）。
@@ -101,8 +101,8 @@
 | 设备 | 64 位 ARM（`arm64-v8a`）；安装包约 6 MB |
 | 语言 | 简体中文与英文；应用内可随系统或手动切换 |
 | 连接方式 | 无线调试（推荐）、网络调试、Shizuku、Root；四种都让探针以 shell 身份运行，仅 Root/以 Root 启动的 Shizuku 让应用管理以 root 执行 |
-| 网络 | 除更新检查（打开应用时最多每 6 小时一次，可关闭；可能连接 jsDelivr CDN 或 GitHub，网络服务可见 IP 与请求时间）与用户主动下载更新包（仅 GitHub Release 资产）外，不发起网络请求；监测记录不上传、不做统计 |
-| 分发 | 本分支已改名明迹 Mingji，使用独立包名 `com.libai4hao.mingji` 与独立自签证书，与上游 `ybblab/Jiumi` 官方包及旧版 Jiumi 构建的包名、签名均不同，不能互相覆盖安装；本仓 Releases 为正式下载入口，国内网络可通过已发布清单列出的蓝奏云手动下载页获取 |
+| 网络 | 除更新检查（打开应用时最多每 6 小时一次，可关闭；可能连接 jsDelivr CDN 或 GitHub，网络服务可见 IP 与请求时间）与用户主动下载更新包（优先 jsDelivr 镜像，回退 GitHub Release 资产）外，不发起网络请求；监测记录不上传、不做统计 |
+| 分发 | 本分支已改名明迹 Mingji，使用独立包名 `com.libai4hao.mingji` 与独立自签证书，与上游 `ybblab/Jiumi` 官方包及旧版 Jiumi 构建的包名、签名均不同，不能互相覆盖安装；本仓 Releases 为正式下载入口，国内网络可使用 jsDelivr 镜像页（原蓝奏云入口于 2026-12-17 停用） |
 | 数据保留 | 监测记录滚动保留 30 天；`user_action` 与 `package_event` 管理历史不随窗口删除；系统分时段计数保留 31 天 |
 
 ## 5. 功能需求
@@ -190,9 +190,9 @@
 |---|---|---|
 | UPD-01（P0） | 更新检查 | 打开应用时最多每 6 小时检查一次，可关闭；只读取 `release.json` 清单（不调用 GitHub API），来源按 `assets/update/mirrors.json` 顺序尝试（jsDelivr 静态副本 → GitHub latest release）；清单校验 tag=version、包名、APK 名、大小、SHA-256 后可信；文档须说明该请求会连接 jsDelivr 或 GitHub，可能暴露 IP 与请求时间，但不携带监测记录或统计信息 |
 | UPD-02（P0） | 下载与安装 | 仅用户选择更新后下载 APK，校验精确大小、SHA-256、包名与签名证书；系统版本低于 `minSdk` 时不提供更新；校验通过后交系统安装器 |
-| UPD-03（P1） | 手动下载页 | 更新弹窗提供「或从 <平台> 下载」和关于页列出下载页；地址来自已发布清单的 `download_pages`，读不到时退回出厂兜底（仅本仓 Releases 页，不含单包链接）；无清单缓存时也能显示兜底页；单条无效页只隐藏自身 |
-| UPD-04（P0） | 镜像配置 | `mirrors.json` 的 `mirrors` 条目只允许 `github`/`direct` 两类 provider，每条可只带清单、只带包或两者；未知 provider、缺 https 地址使整份配置被拒并退回仅 GitHub；`pan123` 为占位且关闭，启用前需解析器与平台凭证 |
-| UPD-05（P1） | 发布清单与下载页回填 | `docs/download-pages.json` 是人工维护下载页的唯一位置；发布时 `release.py verify-apk` 并入 `release.json` 的 `download_pages`；换包后用 `release.py sync-pages` 回填 `docs/release.json` 并刷新 jsDelivr、覆盖 release 资产的 `release.json`；`check_repository.py` 拒绝不一致清单；发布流程用 `release.py notice` 固定把蓝奏云等手动下载链接与“签名不兼容/切换前先导出”提示追加到 GitHub Releases 说明 |
+| UPD-03（P1） | 手动下载页 | 更新弹窗提供「或从 <平台> 下载」和关于页列出下载页；地址来自已发布清单的 `download_pages`，读不到时退回出厂兜底（仅本仓 Releases 页，不含单包链接）；无清单缓存时也能显示兜底页；单条无效页只隐藏自身；当前手动页为 jsDelivr 镜像（蓝奏云于 2026-12-17 停用） |
+| UPD-04（P0） | 镜像配置 | `mirrors.json` 的 `mirrors` 条目只允许 `github`/`direct` 两类 provider，每条可只带清单、只带包或两者；当前包体来源为 jsDelivr 镜像分支 `release-assets` 的稳定 `mingji.apk` 优先、GitHub Release 资产回退；未知 provider、缺 https 地址使整份配置被拒并退回仅 GitHub；`pan123` 为占位且关闭，启用前需解析器与平台凭证 |
+| UPD-05（P1） | 发布清单与下载页回填 | `docs/download-pages.json` 是人工维护下载页的唯一位置；发布时 `release.py verify-apk` 并入 `release.json` 的 `download_pages`；换包后用 `release.py sync-pages` 回填 `docs/release.json` 并刷新 jsDelivr、覆盖 release 资产的 `release.json`；`check_repository.py` 拒绝不一致清单；发布流程用 `release.py notice` 固定把手动下载链接与“签名不兼容/切换前先导出”提示追加到 GitHub Releases 说明；`release.yml` 同步刷新 `release-assets` 分支上的镜像 APK |
 | UPD-06（P1） | 版本与变更记录 | `CHANGELOG.md` 记录用户可见变化，`[Unreleased]` 为待发布；发布提交与 tag 规范见 `CONTRIBUTING.md`；应用内更新说明来自发布清单两语 `release_notes` |
 
 ### 5.7 隐私与安全（SEC）
@@ -231,7 +231,7 @@
 2. **系统/厂商限制**：部分系统清理 AppOps 历史、限制后台读取、裁剪连接表字段、拒绝 shell 修改某些 app op；界面表现为缺项或失败原因，不伪造结果。
 3. **应用内不提供清空 AppOps 历史入口**（系统无应用层命令；边界见 COMPATIBILITY 第 6 节）。
 4. **包名与签名隔离**：明迹与上游官方包及旧版 Jiumi 构建均不能互相覆盖安装或升级；从上游版本或旧版构建迁移到明迹（或反向）需卸载重装并丢失本地数据（卸载备份可恢复应用安装包本身，但不含监测数据库）。
-5. **国内网络更新**：发布清单的 APK 地址仍指向 GitHub 资产；jsDelivr 静态副本解决“检查得到更新”，下载失败时依赖蓝奏云手动下载页；123 云盘解析器尚未实现（`pan123` 占位关闭），自动下载在仅有 GitHub 资产的网络下可能不可用。
+5. **国内网络更新**：发布清单的 APK 地址仍指向 GitHub 资产；检查更新优先读 jsDelivr 静态清单，包体下载优先走 jsDelivr 镜像（`release-assets` 分支稳定 `mingji.apk`，断点续传），失败后回退 GitHub 资产，手动下载页也由 jsDelivr 镜像承接；123 云盘解析器尚未实现（`pan123` 占位关闭）。
 6. **未真机验收项**：Android 11 Conscrypt 配对路径、多厂商卸载/恢复输出差异、厂商网络调试端口复用、Android 14+ 流量统计机型差异、对所有用户卸载在 ColorOS/HyperOS/三星上的表现等，清单见 COMPATIBILITY 第 5、8 节；发布前需按该清单做真机回归。
 
 ## 9. 验收与度量
