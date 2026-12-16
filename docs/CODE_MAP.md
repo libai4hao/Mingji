@@ -195,8 +195,8 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 文件 | 作用 |
 |---|---|
-| `code/scripts/check_repository.py` | 仓库契约检查：`version_errors`（AIDL 契约/协议版本、数据库版本与迁移步骤随改动递增）、`localization_errors`（中英字符串键对齐）、`rule_field_errors`（规则文件字段完整性）、`native_provenance_errors`（libadb 溯源哈希）、`readme_errors`（11 语言 README 标题与表格行数同中文版）、`manifest_errors`（`docs/release.json` 的 tag/apk 名及 `download_pages` 与 `docs/download-pages.json` 一致）、`repository_errors`（未跟踪被忽略文件） |
-| `code/scripts/test_repository.py` | 上述契约脚本的自测（10 例） |
+| `code/scripts/check_repository.py` | 仓库契约检查：`version_errors`（AIDL 契约/协议版本、数据库版本与迁移步骤随改动递增）、`localization_errors`（中英字符串键对齐）、`rule_field_errors`（规则文件字段完整性）、`native_provenance_errors`（libadb 溯源哈希）、`readme_errors`（11 语言 README 标题与表格行数同中文版）、`readme_download_errors`（README 手动下载链接与 `docs/download-pages.json` 一致）、`manifest_errors`（`docs/release.json` 的 tag/apk 名及 `download_pages` 与 `docs/download-pages.json` 一致）、`repository_errors`（未跟踪被忽略文件） |
+| `code/scripts/test_repository.py` | 上述契约脚本的自测（13 例） |
 | `code/scripts/release.py` | 发布工具：`identity --tag vX.Y.Z --output DIR`（校验 tag 与 Gradle versionName/versionCode 并生成两语说明）、`verify-apk`（校验签名 APK 的包名/版本/对齐/证书并写 `release.json`，并入 `docs/download-pages.json`）、`check-body`、`sync-pages`（把下载页回填到 `docs/release.json`） |
 | `code/gradle/libs.versions.toml` | 依赖版本目录（Compose、Kotlin、AGP、Robolectric、Conscrypt/Shizuku 等） |
 | `code/app/build.gradle.kts` | 签名、`abiFilters arm64-v8a`、NDK `28.2.13676358`、CMake `3.22.1`、`BuildConfig.REPOSITORY` 等 |

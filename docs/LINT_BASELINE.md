@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 / 提交 | `0.15.9` / `9555442`（2026-12-16） |
+| 版本 / 提交 | `0.15.9` / `dd491fd`（2026-12-16 复验，计数与 `9555442` 基线一致） |
 | 工具链 | Gradle `8.14.5`、AGP `8.13.2`、Kotlin `2.1.0`、JDK 17、`compileSdk = 35`、`targetSdk = 35` |
 | 命令 | `cd code && ./gradlew :app:lintRelease`（Windows：`.\gradlew.bat :app:lintRelease`，需 `JAVA_HOME` 指向 JDK 17） |
 | 结果 | **0 error / 65 warning / 3 hint**，构建成功（报告路径：`code/app/build/reports/lint-results-release.{txt,html,xml}`，构建产物不入库） |

@@ -8,7 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - Repeated reads of the app list and usage records are folded under “Other routine reads” in Needs attention: they no longer crowd out sensitive reads on the first screen, do not colour the attention heatmap and do not post alerts.
 
-- “Uninstall for all users…” now appears only after Expert mode is turned on, and every management confirmation shows an impact card (scope, data, recovery and how far it has been verified), so an irreversible whole-phone removal is no longer next to current-user actions.
+- “Uninstall for all users…” now appears only when both Allow uninstalling preinstalled apps and Expert mode are on, and management action confirmations show an impact card (scope, data, recovery and how far it has been verified), so an irreversible whole-phone removal is no longer next to current-user actions. Discarding the backup of an uninstalled app explains that it clears only the backup and leaves the app itself untouched.
 
 - First setup shows a short preparation checklist (about 3–5 minutes, Wi-Fi, notifications, where the pairing code appears, and what to do after a restart), and the running monitor card shows a health line for heartbeat gaps or interruptions.
 

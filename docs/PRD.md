@@ -245,13 +245,13 @@
 来自 2026-12-16 全仓复查、代码文档一致性检验与设计与定位 review 的未决项：
 
 1. 国内网络自动下载更新：评估 123 云盘直链权益或自建镜像，实现 `pan123` 解析器后再在 `Mirrors.PROVIDERS` 启用（需平台凭证/流量权益，当前阻塞在缺少凭证）。
-2. 真机回归（R12）：`0.15.9` 的两处修复（整包卸载 identity 恢复、未监测时管理操作文案）、设计 review 改动后的首启流程/关注折叠/专家模式整机卸载入口，以及 COMPATIBILITY 未验证清单；整机卸载在 ColorOS/HyperOS/三星各走一次（当前电脑未连接 adb 设备，需接入真机后执行）。
+2. 真机回归（R12）：`0.15.9` 的两处修复（整包卸载 identity 恢复、未监测时管理操作文案）、设计 review 改动后的首启流程/关注折叠/双开关整机卸载入口与确认影响卡片，以及 COMPATIBILITY 未验证清单；整机卸载在 ColorOS/HyperOS/三星各走一次（当前电脑未连接 adb 设备，需接入真机后执行）。
 3. 持续重构：`MonitorController` 继续按生命周期、同步、应用管理、恢复的职责与状态所有权拆分（不按行数拆），新增纯判定继续配单测；`AirModePairingManager` 按 ARCHITECTURE 第 8 节已停在 `AdbConnectAttempt` 边界（配对执行与状态机耦合过紧），不再强拆。
 4. 长期归档：按第 11 节评估结论，暂不开发；若推进，先做导出 ZIP 的只读查看器。
 
 已决议：旧蓝奏云包（0.15.7/0.15.8 与 `jiumi-0.15.7-release.txt`）**保留**，遵循 CONTRIBUTING「旧包不必删，历史版本还能下」；README 手动下载链接与 `docs/download-pages.json` 的同步已由 `check_repository.py` 自动校验，不再依赖发版前人工确认。
 
-已完成（2026-12-16）：README 定位/首屏/网络口径与 11 语言 README 说明修订（提交 `87bbda5`）；`lintRelease` 基线留档于 [LINT_BASELINE](LINT_BASELINE.md)；README 下载入口统一到本仓 Releases 并补充蓝奏云手动下载页说明（`docs/download-pages.json`）；方案 B 的 P0–P2 文档/产品收口：关注低敏感折叠（R5）、危险操作分级与影响范围卡片（R6）、首启准备清单与监测健康行（R7）、[ADR 0005](ADR/0005-app-management-boundaries.md)/[ADR 0006](ADR/0006-update-distribution.md)（R8）、产品定义补充（R9）、Releases 固定下载提示与 README 直链（R10）。
+已完成（2026-12-16，对应提交 `87bbda5`、`136b760`、`eeda47b`、`dd491fd`）：README 定位/首屏/网络口径与 11 语言 README 说明修订（`87bbda5`）；`lintRelease` 基线留档于 [LINT_BASELINE](LINT_BASELINE.md)；方案 B 的 P0–P2 文档/产品收口：关注低敏感折叠（R5）、危险操作分级与影响范围卡片（R6）、首启准备清单与监测健康行（R7）、[ADR 0005](ADR/0005-app-management-boundaries.md)/[ADR 0006](ADR/0006-update-distribution.md)（R8）、产品定义补充（R9）、Releases 固定下载提示与 README 直链（R10）（`136b760`）；README 下载入口统一到本仓 Releases、补充蓝奏云手动下载页说明并纳入契约校验（`eeda47b`）；收口改动 review R-1～R-7 修复与文档同步（`dd491fd`）。
 
 ## 11. 长期归档评估（R11，结论：暂不开发）
 

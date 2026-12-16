@@ -9,7 +9,7 @@
 - **只观察，不干预。** 监测服务以 shell 身份运行，只读取系统已经产生的信号：不注入应用、不拦截或修改调用、不代理网络流量。会改变这一点的改动不会被接受。
 - **宁可漏报，不误报。** 只写测到的事实，不推测动机。没把握判定的记录宁可不提醒。
 - **规则写在配置里。** 类别、阈值、提醒和受保护应用都在 `code/app/src/main/assets/rules/*.json`，Kotlin 代码不按具体应用、厂商或包名硬编码判断。
-- **数据只在本机。** 不新增任何上报、统计或第三方网络请求。
+- **数据只在本机。** 不新增任何上报、统计或网络请求；既有唯一例外是默认开启、可关闭、只读取更新清单（`release.json`）且不携带监测数据的更新检查（jsDelivr 或 GitHub）。
 
 ## 报告问题
 
@@ -32,7 +32,7 @@ cd code
 
 ```sh
 cd code
-./gradlew :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+./gradlew :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
 ```
 
 涉及监测行为的改动请在真机上验证，并在 PR 里写明机型、系统版本和连接方式；构建通过不等于功能可用。
@@ -111,7 +111,7 @@ Thanks for helping improve Jiumi. Please read the following before opening an is
 - **Observe, never interfere.** The monitor runs as the shell user and only reads signals the system already produces: no injection into apps, no intercepting or changing calls, no proxying of traffic. Changes that break this will not be accepted.
 - **Rather miss than misreport.** Record only what was measured, never guess at motives. When a judgement is uncertain, leave it unraised.
 - **Rules live in configuration.** Categories, thresholds, attention items and protected apps are in `code/app/src/main/assets/rules/*.json`; Kotlin code does not hard-code judgements for particular apps, makers or packages.
-- **Data stays on the phone.** No reporting, analytics or third-party network requests.
+- **Data stays on the phone.** No reporting, analytics or network requests beyond the one existing exception: the on-by-default, opt-out update check that only reads the update manifest (`release.json`) from jsDelivr or GitHub and never carries monitoring data.
 
 ### Reporting problems
 
@@ -132,7 +132,7 @@ Before opening a pull request, run the same checks as CI:
 
 ```sh
 cd code
-./gradlew :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+./gradlew :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
 ```
 
 Changes to monitoring behaviour should be tried on a real phone; say which model, system version and connection method in the pull request. A passing build alone does not show that a feature works.
