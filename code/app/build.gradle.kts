@@ -63,6 +63,21 @@ android {
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
+// Robolectric downloads its Android runtime jar itself from repo1.maven.org on first use, with no
+// Gradle cache or retries, so one network failure fails every Robolectric test (as happened in CI).
+// Resolve that jar as a normal dependency and point Robolectric's offline resolver at the copy.
+val robolectricAndroidRuntime by configurations.creating
+val robolectricAndroidRuntimeDirectory = layout.buildDirectory.dir("robolectric-android-runtime")
+val prepareRobolectricAndroidRuntime by tasks.registering(Copy::class) {
+    from(robolectricAndroidRuntime)
+    into(robolectricAndroidRuntimeDirectory)
+}
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    dependsOn(prepareRobolectricAndroidRuntime)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricAndroidRuntimeDirectory.get().asFile.absolutePath)
+}
+
 dependencies {
     implementation(project(":core:adb"))
     implementation(project(":core:probe"))
@@ -81,4 +96,5 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
     testImplementation(libs.robolectric)
+    robolectricAndroidRuntime(libs.robolectric.android.all)
 }
