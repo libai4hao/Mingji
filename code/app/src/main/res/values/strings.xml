@@ -21,7 +21,7 @@
     <string name="cap_unknown">Other</string>
     <string name="error_connect">Could not open the debugging connection. Make sure Wi-Fi and Wireless debugging are on.</string>
     <string name="error_service_start">The monitor did not start, or did not answer after starting. Try again; if it still fails, restart the phone and try once more.</string>
-    <string name="monitor_saving">Saving the final records…</string>
+    <string name="monitor_saving">Saving the final records (up to 30 seconds)…</string>
     <string name="error_service_stop">Could not confirm the final records were saved. Try again while the monitor is connected.</string>
     <string name="error_service_ended_unconfirmed">Monitoring ended. The last records could not be confirmed as saved, so a short stretch before the end may be missing.</string>
     <string name="action_end_anyway">End anyway</string>
@@ -1147,4 +1147,8 @@
     <string name="monitor_health_ok">No interruptions in this session; monitoring is running</string>
     <string name="monitor_health_trace">Some call records were missed this session; monitoring time is unaffected</string>
     <string name="monitor_health_interrupted">Interruptions this session: %1$d (only covered time is counted)</string>
+    <string name="interrupted_wireless_hint">Common causes: Wi‑Fi was disconnected or switched, Wireless debugging was turned off by the system, or the debugging service was stopped. Make sure Wi‑Fi and Wireless debugging are on before resuming.</string>
+    <string name="interrupted_wireless_hint_usb">With only Wireless debugging on, leaving or switching Wi‑Fi can let the system turn off the debugging service and end monitoring. Make sure Wi‑Fi and Wireless debugging are on; turning on USB debugging as well avoids this interruption.</string>
+    <string name="action_open_usb_debugging">Turn on USB debugging</string>
+    <string name="attention_manage_hint">Tap an app to see its records: on its page you can restrict background activity, turn off permissions, disable or uninstall it, and turn off network access on supported devices. Each change is confirmed first and read back from the system afterwards.</string>
 </resources>

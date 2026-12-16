@@ -41,6 +41,10 @@ fun AttentionScreen(controller: MonitorController, labels: AppLabels, id: String
                         modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp))
                 }
             }
+            item {
+                Text(stringResource(R.string.attention_manage_hint), style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp))
+            }
             if (apps.isEmpty()) {
                 item { EmptyCard(stringResource(R.string.attention_none)) }
             } else item {

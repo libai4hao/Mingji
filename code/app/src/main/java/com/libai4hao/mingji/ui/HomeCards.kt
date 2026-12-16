@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +31,7 @@ import com.libai4hao.mingji.MonitorController
 import com.libai4hao.mingji.MonitorController.Busy
 import com.libai4hao.mingji.MonitorController.Problem
 import com.libai4hao.mingji.R
+import com.libai4hao.mingji.access.AccessMethod
 import com.libai4hao.mingji.access.RootShell
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingState
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingTrustState
@@ -48,9 +50,14 @@ internal fun InterruptedCard(
     state: MonitorController.UiState, session: MonitorController.SessionView, controller: MonitorController,
     onOpenNetwork: () -> Unit
 ) {
-    val network = state.method == com.libai4hao.mingji.access.AccessMethod.NETWORK
+    val method = state.method
+    val network = method == AccessMethod.NETWORK
+    val wireless = method == AccessMethod.WIRELESS
     // Looking for a monitor that may still run, starting one, or connecting to start one.
     val recovering = state.awaitingMonitor || state.busy == Busy.STARTING || state.pairingState == PairingState.CONNECTING
+    val context = LocalContext.current
+    // Null when the system will not say, so the USB line is only shown when it is known to be off.
+    val usbOn = if (wireless) controller.usbDebuggingEnabled() else null
     Column {
         MonitorCapsule(
             tone = StatusWarning, live = false,
@@ -77,8 +84,26 @@ internal fun InterruptedCard(
         if (network && !recovering && (state.problem != null || !state.ready)) {
             androidx.compose.material3.TextButton(onClick = onOpenNetwork) { Text(stringResource(R.string.network_adb_connection_settings)) }
         }
+        // Wireless debugging is the way the system turns off on its own (leaving Wi-Fi, a restart);
+        // say what usually causes it, and lead straight to the two settings that restore it.
+        if (showWirelessInterruptionHint(method, recovering)) {
+            Text(stringResource(if (usbOn == false) R.string.interrupted_wireless_hint_usb else R.string.interrupted_wireless_hint),
+                style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
+            Row(Modifier.padding(start = 8.dp)) {
+                androidx.compose.material3.TextButton(onClick = { openDeveloperOptions(context, KEY_WIRELESS_DEBUGGING) }) {
+                    Text(stringResource(R.string.action_open_wireless_debugging))
+                }
+                if (usbOn == false) androidx.compose.material3.TextButton(onClick = { openDeveloperOptions(context, KEY_USB_DEBUGGING) }) {
+                    Text(stringResource(R.string.action_open_usb_debugging))
+                }
+            }
+        }
     }
 }
+
+internal fun showWirelessInterruptionHint(method: AccessMethod, recovering: Boolean): Boolean =
+    method == AccessMethod.WIRELESS && !recovering
 
 /**
  * Not monitoring: start, once Wireless debugging is paired; until then the card says so and leads to

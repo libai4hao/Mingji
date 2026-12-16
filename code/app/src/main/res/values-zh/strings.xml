@@ -21,7 +21,7 @@
     <string name="cap_unknown">其他</string>
     <string name="error_connect">无法建立调试连接，请确认已连接 Wi-Fi 并打开无线调试。</string>
     <string name="error_service_start">监测没有启动，或启动后没有回应。请重试；仍不行时可以重启手机后再试。</string>
-    <string name="monitor_saving">正在保存最后一批记录…</string>
+    <string name="monitor_saving">正在保存最后一批记录（最多等待 30 秒）…</string>
     <string name="error_service_stop">停止监测时未能确认最后一批记录已保存。监测仍连接时可以重试。</string>
     <string name="error_service_ended_unconfirmed">监测已结束。最后一批记录未能确认保存，结束前的一小段可能缺失。</string>
     <string name="action_end_anyway">仍然结束</string>
@@ -1136,4 +1136,8 @@
     <string name="monitor_health_ok">本次会话无中断，监测运行中</string>
     <string name="monitor_health_trace">本次会话部分调用记录中断，监测时长不受影响</string>
     <string name="monitor_health_interrupted">本次会话中断次数：%1$d（只计入实际覆盖时长）</string>
+    <string name="interrupted_wireless_hint">常见原因：Wi‑Fi 已断开或切换、无线调试被系统关闭，或调试服务被回收。恢复前请确认已连接 Wi‑Fi 并打开无线调试。</string>
+    <string name="interrupted_wireless_hint_usb">仅开启无线调试时，断开或切换 Wi‑Fi 可能让系统关闭调试服务并结束监测。恢复前请确认 Wi‑Fi 和无线调试已打开；同时开启 USB 调试可避免这种中断。</string>
+    <string name="action_open_usb_debugging">开启 USB 调试</string>
+    <string name="attention_manage_hint">点按应用查看记录：在应用页可以限制后台、关闭权限、停用或卸载，支持的设备上还能关闭联网。每项改动先确认，改后从系统读回状态。</string>
 </resources>
