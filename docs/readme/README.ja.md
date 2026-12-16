@@ -5,7 +5,7 @@
 # Jiumi 揪咪
 
 アプリが前面とバックグラウンドで何をしているかを確かめ、残すか、制限するか、無効化やアンインストールをするかを決められます。
-<br>Root もパソコンも不要で、記録はスマートフォン内に保存されます。
+<br>スマートフォンで一度だけワイヤレスデバッグを設定する方向けです。Root もパソコンも不要で、記録は端末内に保存されます。
 
 **[APK をダウンロード](https://github.com/libai4hao/Jiumi/releases/latest)** · [ガイド](https://jiumi.ybblab.com/en/download/) · [ウェブサイト](https://jiumi.ybblab.com/en/)
 
@@ -18,6 +18,8 @@
 > **このリポジトリは個人ビルドです。** [ybblab/Jiumi](https://github.com/ybblab/Jiumi) の個人的なフォークで、APK は独自に生成した証明書で署名しています。パッケージ名は公式版と同じですが署名鍵が異なるため、互いに上書きインストールやアップデートはできません。上の「APK をダウンロード」は[このリポジトリのリリース](https://github.com/libai4hao/Jiumi/releases/latest)へのリンクです。上流プロジェクトの公式リリースは [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest) にあります。
 
 > 本ページは英語版の翻訳です。
+
+> アプリの画面は現在、中国語と英語のみに対応しています。上の「ガイド」と「ウェブサイト」は上流プロジェクトの資料へのリンクで、この個人ビルドと完全には一致しない場合があります。
 
 ## アプリの概要
 

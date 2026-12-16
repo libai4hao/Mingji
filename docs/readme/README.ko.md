@@ -5,7 +5,7 @@
 # Jiumi 揪咪
 
 앱이 포그라운드와 백그라운드에서 무엇을 하는지 확인하고, 유지, 제한, 비활성화 또는 제거를 결정하세요.
-<br>루트 권한이나 컴퓨터가 필요하지 않습니다. 기록은 휴대전화에 저장됩니다.
+<br>휴대전화에서 한 번 무선 디버깅을 설정할 의향이 있는 Android 사용자를 위한 도구입니다. 루트 권한이나 컴퓨터가 필요하지 않으며 기록은 휴대전화에 저장됩니다.
 
 **[APK 다운로드](https://github.com/libai4hao/Jiumi/releases/latest)** · [사용 가이드](https://jiumi.ybblab.com/en/download/) · [공식 웹사이트](https://jiumi.ybblab.com/en/)
 
@@ -18,6 +18,8 @@
 > **이 저장소는 개인 빌드입니다.** [ybblab/Jiumi](https://github.com/ybblab/Jiumi)의 개인 포크이며, APK는 별도로 생성한 자체 인증서로 서명합니다. 패키지 이름은 공식 버전과 같지만 서명 키가 달라 두 빌드를 서로 덮어 설치하거나 업데이트할 수 없습니다. 위의 “APK 다운로드” 링크는 [이 저장소의 릴리스](https://github.com/libai4hao/Jiumi/releases/latest)로 연결되며, 업스트림 프로젝트의 공식 릴리스는 [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest)에 있습니다.
 
 > 이 페이지는 영어판을 번역한 것입니다.
+
+> 앱 UI는 현재 중국어와 영어만 지원합니다. 위의 “사용 가이드”와 “공식 웹사이트” 링크는 업스트림 프로젝트 자료로 연결되며 이 개인 빌드와 완전히 일치하지 않을 수 있습니다.
 
 ## 앱 둘러보기
 

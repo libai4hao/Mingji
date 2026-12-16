@@ -38,7 +38,7 @@
 - 探针的 Binder 需要调用方持有 `DUMP` 权限（shell）并通过包名、UID 与协议版本校验；除协议版本查询外的敏感接口另有调用方 UID 校验。
 - 配对端口与调试端口在连接建立后向系统查询对端套接字的属主 UID：属于普通应用（UID ≥ 10000，且不是揪咪自己）时拒绝继续，配对码不会发出。本机地址只说明"连的是这台手机"，不能说明对端是系统的调试服务，所以需要这一步；系统无法回答时（首次配对前尚未获得「使用情况访问」权限）不拒绝。
 - 探针不注入、不 hook、不改写其他应用行为；DNS 走本地 VPN 时只处理 DNS 查询，并原样转发给当前网络的 DNS 服务器。
-- 记录只在本机：`allowBackup=false`，不上传、无账号；应用发起的网络请求只有更新检查（可关闭）。
+- 记录只在本机：`allowBackup=false`，不上传、无账号、无统计；应用发起的网络请求只有可关闭的更新检查与用户主动触发的更新包下载，均不携带监测记录或统计信息。
 - 导出的 zip 由用户自行保管；诊断文件只含版本、手机型号、启动方式（含配对状态）、报告与控制器构建耗时和日志，不含记录内容。
 - 事件缓冲放在 `/data/local/tmp/<包名>`：启动命令先 `umask 077` 再建目录并 `chmod 700`，缓冲文件因此只有 shell 可读；揪咪不直接读磁盘上的这些文件，而是经探针 Binder 分页取走。
 
@@ -47,6 +47,7 @@
 - 用户用 `adb tcpip` 等方式开放的调试端口，同网设备也可能访问，揪咪不会替你开启或关闭端口；
 - Root 或 Shizuku 授权本身带来的风险；
 - 私人 DNS 或应用自带加密 DNS 会绕过域名记录；
+- 更新检查（默认开启、可关闭）与更新包下载会连接 jsDelivr CDN 或 GitHub，这些网络服务可能看到你的 IP 与请求时间（请求不包含监测记录或统计信息）；
 - 被导出的文件离开手机后不再受揪咪保护。
 
 ## 关注范围
@@ -108,7 +109,7 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 - the monitor's binder requires `DUMP` (shell) on the caller, and checks the package, UID and protocol version; sensitive calls beyond the protocol version query check the calling UID as well;
 - once a pairing or debugging connection is open, the UID that owns the socket on the far side is asked of the system: when it is an ordinary app (UID 10000 or more, and not Jiumi itself) the connection is refused before the pairing code is sent. A local address only says the connection stays on this phone, not that the other end is the system's debugging service, which is why this step is needed; when the system cannot tell (usage access not granted yet, before the first pairing) the connection is not refused;
 - the monitor does not inject, hook or alter other apps; the local VPN handles DNS queries only and forwards them to the network's own DNS server;
-- records stay on the phone: `allowBackup=false`, no account, no upload; the app's only request is the update check, which can be turned off;
+- records stay on the phone: `allowBackup=false`, no account, no upload, no analytics; the app's only network requests are the update check, which can be turned off, and a package download the user asks for, neither of which carries monitoring records or analytics;
 - the exported zip is the user's to keep; the diagnostics file holds the app version, the phone model, how the monitor was started (including pairing state), how long a report and the app's own controller took to build, and the log, never records;
 - the event buffer sits in `/data/local/tmp/<package>`: the start command sets `umask 077` before creating the directory and then `chmod 700`, so the files are readable only by shell; the app never reads them from disk and pages through the monitor's binder instead.
 
@@ -117,6 +118,7 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 - a debugging port the user opened with `adb tcpip` is reachable from the same network; Jiumi neither opens nor closes it;
 - what root or Shizuku access itself allows;
 - private DNS or an app's own encrypted DNS bypasses domain recording;
+- the update check (on by default, can be turned off) and a package download contact the jsDelivr CDN or GitHub, so those services may see your IP address and request time (the requests carry no monitoring records or analytics);
 - an exported file is outside Jiumi's protection once it leaves the phone.
 
 ### Scope

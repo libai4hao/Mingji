@@ -5,7 +5,7 @@
 # Jiumi 揪咪
 
 Voyez ce que font les applications au premier plan et en arrière-plan, puis choisissez de les garder, de les restreindre, de les désactiver ou de les désinstaller.
-<br>Aucun accès root ni ordinateur nécessaire. Les données enregistrées restent sur le téléphone.
+<br>Pour les utilisateurs Android prêts à effectuer une configuration du débogage sans fil : ni root ni ordinateur, les données enregistrées restent sur le téléphone.
 
 **[Télécharger l’APK](https://github.com/libai4hao/Jiumi/releases/latest)** · [Guide](https://jiumi.ybblab.com/en/download/) · [Site web](https://jiumi.ybblab.com/en/)
 
@@ -18,6 +18,8 @@ Voyez ce que font les applications au premier plan et en arrière-plan, puis cho
 > **Ce dépôt est une compilation personnelle.** C’est une bifurcation personnelle de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Ses APK sont signés avec un certificat propre, généré localement : ils partagent le nom de paquet de la version officielle mais pas sa clé de signature, si bien qu’aucune des deux ne peut s’installer par-dessus l’autre ni la mettre à jour. Le lien « Télécharger l’APK » ci-dessus mène aux [versions de ce dépôt](https://github.com/libai4hao/Jiumi/releases/latest) ; les versions officielles du projet d’origine se trouvent dans [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest).
 
 > Cette page est une traduction de l’anglais.
+
+> L’interface de l’application ne prend en charge que le chinois et l’anglais pour l’instant. Les liens « Guide » et « Site web » ci-dessus renvoient à des ressources du projet d’origine et peuvent ne pas correspondre exactement à cette compilation personnelle.
 
 ## Aperçu de l’application
 

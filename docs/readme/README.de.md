@@ -5,7 +5,7 @@
 # Jiumi 揪咪
 
 Sieh, was Apps im Vorder- und Hintergrund tun, und entscheide, ob du sie behältst, einschränkst, deaktivierst oder deinstallierst.
-<br>Root-Zugriff und Computer sind nicht erforderlich. Die Aufzeichnungen bleiben auf deinem Smartphone.
+<br>Für Android-Nutzer, die eine einmalige Einrichtung von Drahtlos-Debugging akzeptieren: kein Root und kein Computer, die Aufzeichnungen bleiben auf deinem Smartphone.
 
 **[APK herunterladen](https://github.com/libai4hao/Jiumi/releases/latest)** · [Anleitung](https://jiumi.ybblab.com/en/download/) · [Website](https://jiumi.ybblab.com/en/)
 
@@ -18,6 +18,8 @@ Sieh, was Apps im Vorder- und Hintergrund tun, und entscheide, ob du sie behält
 > **Dieses Repository ist ein persönlicher Build.** Es ist eine persönliche Abspaltung von [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Die APKs werden mit einem eigenen, selbst erzeugten Zertifikat signiert; sie tragen denselben Paketnamen wie die offizielle Version, aber nicht denselben Signaturschlüssel, sodass sich beide nicht gegenseitig installieren oder aktualisieren lassen. Der Link „APK herunterladen“ oben führt zu den [Releases dieses Repositorys](https://github.com/libai4hao/Jiumi/releases/latest); die offiziellen Versionen des Upstream-Projekts stehen unter [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest).
 
 > Diese Seite ist eine Übersetzung der englischen Fassung.
+
+> Die App-Oberfläche unterstützt derzeit nur Chinesisch und Englisch. Die Links „Anleitung“ und „Website“ oben verweisen auf Material des Upstream-Projekts und können von diesem persönlichen Build abweichen.
 
 ## Die App im Überblick
 

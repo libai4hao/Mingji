@@ -5,7 +5,7 @@
 # Jiumi 揪咪
 
 See what apps do in the foreground and background, then decide to keep, restrict, disable or uninstall them.
-<br>No root or computer needed. Records stay on your phone.
+<br>For Android users willing to complete a one-time wireless debugging setup: no root or computer needed, records stay on your phone.
 
 **[Download APK](https://github.com/libai4hao/Jiumi/releases/latest)** · [Guide](https://jiumi.ybblab.com/en/download/) · [Website](https://jiumi.ybblab.com/en/)
 
@@ -16,6 +16,12 @@ See what apps do in the foreground and background, then decide to keep, restrict
 </div>
 
 > **This repository is a personal build.** It is a personal fork of [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Its APKs are signed with a separate, self-generated certificate, so they share the package name of the official release but not its signing key: neither can be installed over or upgraded to the other. The “Download APK” link above points to [this repository’s releases](https://github.com/libai4hao/Jiumi/releases/latest); the upstream project’s official releases are at [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest).
+
+> The app interface currently supports Chinese and English only. The Guide and Website links above point to the upstream project’s materials and may not fully match this personal build.
+
+**Three steps to start:** ① follow the setup to turn on wireless debugging and enter the 6-digit pairing code → ② tap Start monitoring on the Monitor page → ③ review Attention and the ranking by app, then decide whether to restrict, disable or uninstall.
+
+**Why trust it:** every record carries its source and an evidence level (missing a record beats a false alarm); management actions are read back from the system and reported as unconfirmed when that fails; apart from the update check, which can be turned off, nothing is uploaded and no other network request is made.
 
 ## A quick look at the app
 
@@ -134,7 +140,7 @@ When using wireless debugging, turning on USB debugging as well helps keep a run
 
 ## Privacy and limitations
 
-- **Records stay on your phone.** Jiumi has no accounts and does not upload monitoring records. The app can check GitHub for updates. If you choose to update, it downloads the APK and verifies its size, SHA-256 and signature. You can turn off update checks.
+- **Records stay on your phone.** Jiumi has no accounts, does not upload monitoring records and keeps no analytics. The update check is on by default and can be turned off; it contacts the jsDelivr CDN or GitHub, so those services may see your IP address and request time. The APK is downloaded only from a GitHub Release and its size, SHA-256 and signature are verified before installation.
 - **Records describe activity and connections.** Jiumi can show that a permission was used or an access was denied. It cannot see messages, passwords or the contents of network transfers.
 - **Coverage depends on the system.** Short connections can end between samples, and actions such as direct file reads may produce no usable signal. Per-connection traffic requires Android 14 or later and system support. Jiumi leaves out some activity it cannot confirm to reduce false reports.
 - **The overview and ranking count differently.** The overview adds counts Android keeps by time span, which can include some time before monitoring began. The ranking counts only Jiumi’s individual records. In a session longer than 30 days, the Session overview and notification summary count only the most recent 30 days that are still kept, the same span as 30 days.

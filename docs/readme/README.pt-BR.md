@@ -5,7 +5,7 @@
 # Jiumi 揪咪
 
 Veja o que os apps fazem em primeiro e segundo plano e decida se quer mantê-los, restringi-los, desativá-los ou desinstalá-los.
-<br>Não precisa de root nem de computador. Os registros ficam no celular.
+<br>Para usuários de Android dispostos a concluir uma configuração de depuração sem fio: não precisa de root nem de computador, os registros ficam no celular.
 
 **[Baixar o APK](https://github.com/libai4hao/Jiumi/releases/latest)** · [Guia](https://jiumi.ybblab.com/en/download/) · [Site oficial](https://jiumi.ybblab.com/en/)
 
@@ -18,6 +18,8 @@ Veja o que os apps fazem em primeiro e segundo plano e decida se quer mantê-los
 > **Este repositório é uma compilação pessoal.** É um fork pessoal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Os APK são assinados com um certificado próprio, gerado localmente: têm o mesmo nome de pacote da versão oficial, mas não a mesma chave de assinatura, então um não pode ser instalado por cima do outro nem atualizado a partir dele. O link “Baixar o APK” acima leva às [versões deste repositório](https://github.com/libai4hao/Jiumi/releases/latest); as versões oficiais do projeto original ficam em [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest).
 
 > Esta página é uma tradução do inglês.
+
+> A interface do app só tem chinês e inglês por enquanto. Os links “Guia” e “Site oficial” acima apontam para materiais do projeto original e podem não corresponder exatamente a esta compilação pessoal.
 
 ## Visão geral do app
 

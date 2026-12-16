@@ -5,7 +5,7 @@
 # Jiumi 揪咪
 
 Descubre qué hacen las aplicaciones en primer y segundo plano y decide si conservarlas, restringirlas, deshabilitarlas o desinstalarlas.
-<br>No requiere root ni computadora. Los registros se guardan en el teléfono.
+<br>Para usuarios de Android dispuestos a completar una configuración de depuración inalámbrica: sin root ni computadora, los registros se guardan en el teléfono.
 
 **[Descargar el APK](https://github.com/libai4hao/Jiumi/releases/latest)** · [Guía](https://jiumi.ybblab.com/en/download/) · [Sitio web](https://jiumi.ybblab.com/en/)
 
@@ -18,6 +18,8 @@ Descubre qué hacen las aplicaciones en primer y segundo plano y decide si conse
 > **Este repositorio es una compilación personal.** Es una bifurcación personal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Sus APK se firman con un certificado propio, generado localmente: comparten el nombre de paquete de la versión oficial pero no su clave de firma, así que ninguna de las dos puede instalarse encima de la otra ni actualizarla. El enlace «Descargar el APK» de arriba lleva a las [versiones de este repositorio](https://github.com/libai4hao/Jiumi/releases/latest); las versiones oficiales del proyecto original están en [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest).
 
 > Esta página es una traducción del inglés.
+
+> La interfaz de la app solo admite chino e inglés por ahora. Los enlaces «Guía» y «Sitio web» de arriba apuntan a material del proyecto original y pueden no coincidir del todo con esta compilación personal.
 
 ## Vistazo a la aplicación
 

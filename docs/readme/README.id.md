@@ -5,7 +5,7 @@
 # Jiumi 揪咪
 
 Lihat apa yang dilakukan aplikasi di latar depan dan latar belakang, lalu putuskan untuk mempertahankan, membatasi, menonaktifkan, atau mencopotnya.
-<br>Tidak memerlukan akses root atau komputer. Catatan tetap tersimpan di ponsel.
+<br>Untuk pengguna Android yang bersedia menyelesaikan pengaturan debug nirkabel sekali: tidak memerlukan akses root atau komputer, catatan tetap tersimpan di ponsel.
 
 **[Unduh APK](https://github.com/libai4hao/Jiumi/releases/latest)** · [Panduan](https://jiumi.ybblab.com/en/download/) · [Situs resmi](https://jiumi.ybblab.com/en/)
 
@@ -18,6 +18,8 @@ Lihat apa yang dilakukan aplikasi di latar depan dan latar belakang, lalu putusk
 > **Repositori ini adalah build pribadi.** Ini adalah fork pribadi dari [ybblab/Jiumi](https://github.com/ybblab/Jiumi). APK-nya ditandatangani dengan sertifikat sendiri yang dibuat terpisah: nama paketnya sama dengan versi resmi tetapi kunci tanda tangannya berbeda, sehingga keduanya tidak dapat dipasang menimpa atau diperbarui satu sama lain. Tautan “Unduh APK” di atas mengarah ke [rilis repositori ini](https://github.com/libai4hao/Jiumi/releases/latest); rilis resmi proyek asal ada di [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest).
 
 > Halaman ini terjemahan dari versi Inggris.
+
+> Antarmuka aplikasi saat ini hanya tersedia dalam bahasa Mandarin dan Inggris. Tautan “Panduan” dan “Situs resmi” di atas mengarah ke materi proyek asal dan mungkin tidak sepenuhnya sama dengan build pribadi ini.
 
 ## Sekilas tentang aplikasi
 
