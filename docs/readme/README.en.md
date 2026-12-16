@@ -19,8 +19,6 @@ See what apps do in the foreground and background, then decide to keep, restrict
 
 > **This repository is a personal build.** It is a personal fork of [ybblab/Jiumi](https://github.com/ybblab/Jiumi), renamed Mingji, with its own package name `com.libai4hao.mingji` and a self-generated signing certificate. It shares neither package name nor signing key with the upstream Jiumi or earlier builds, so none of them can be installed over or upgraded to another. The “Download APK” link above points to [this repository’s releases](https://github.com/libai4hao/Mingji/releases/latest). Before switching from an earlier build, export your records in the app: uninstalling loses local monitoring data, while exported files stay where you saved them.
 
-> **Language note:** the links above are README translations; the app interface currently supports Chinese and English only.
-
 **Three steps to start:** ① follow the setup to turn on wireless debugging and enter the 6-digit pairing code → ② tap Start monitoring on the Monitor page → ③ review Attention and the ranking by app, then decide whether to restrict, disable or uninstall.
 
 **Why trust it:** every record carries its source and an evidence level (missing a record beats a false alarm); management actions are read back from the system and reported as unconfirmed when that fails; apart from the update check, which can be turned off, nothing is uploaded and no other network request is made.

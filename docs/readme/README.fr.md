@@ -21,7 +21,7 @@ Voyez ce que font les applications au premier plan et en arrière-plan, puis cho
 
 > Cette page est une traduction de l’anglais.
 
-> L’interface de l’application ne prend en charge que le chinois et l’anglais pour l’instant. Note sur les changements récents : « Désinstaller pour tous les utilisateurs » n’apparaît qu’en mode expert ; les lectures répétées de la liste des applications sont repliées par défaut dans « À surveiller » ; exportez les données avant de changer de version.
+> Note sur les changements récents : « Désinstaller pour tous les utilisateurs » n’apparaît qu’en mode expert ; les lectures répétées de la liste des applications sont repliées par défaut dans « À surveiller » ; exportez les données avant de changer de version.
 
 ## Aperçu de l’application
 

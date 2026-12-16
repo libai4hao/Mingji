@@ -21,7 +21,7 @@ Descubre qué hacen las aplicaciones en primer y segundo plano y decide si conse
 
 > Esta página es una traducción del inglés.
 
-> La interfaz de la app solo admite chino e inglés por ahora. Nota sobre cambios recientes: «Desinstalar para todos los usuarios» solo aparece en el modo experto; las lecturas repetidas de la lista de apps se pliegan por defecto en «Atención»; exporta los datos antes de cambiar de compilación.
+> Nota sobre cambios recientes: «Desinstalar para todos los usuarios» solo aparece en el modo experto; las lecturas repetidas de la lista de apps se pliegan por defecto en «Atención»; exporta los datos antes de cambiar de compilación.
 
 ## Vistazo a la aplicación
 
