@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- CI now runs `lintRelease`, the task the lint baseline is measured with, instead of `lintDebug`, and the unverified-device paths in the compatibility page are checklists that record what was tried on which phone. No app behaviour changes.
+
 - Repeated reads of the app list and usage records are folded under “Other routine reads” in Needs attention: they no longer crowd out sensitive reads on the first screen, do not colour the attention heatmap and do not post alerts.
 
 - “Uninstall for all users…” now appears only when both Allow uninstalling preinstalled apps and Expert mode are on, and management action confirmations show an impact card (scope, data, recovery and how far it has been verified), so an irreversible whole-phone removal is no longer next to current-user actions. Discarding the backup of an uninstalled app explains that it clears only the backup and leaves the app itself untouched.

@@ -1,6 +1,6 @@
 # `lintRelease` 基线
 
-用于后续 code review 对照：先看本次改动是否新增 lint 问题或抬高既有计数，不把既有告警数量当成新问题。基线以 `:app:lintRelease` 为准（CI 跑的是 `lintDebug`，两者人工检查时都用同一份基线衡量增量）。
+用于后续 code review 对照：先看本次改动是否新增 lint 问题或抬高既有计数，不把既有告警数量当成新问题。基线以 `:app:lintRelease` 为准，CI 也跑同一任务，本地与 CI 用同一份基线衡量增量。
 
 ## 当前基线
 
@@ -16,7 +16,7 @@
 | Issue ID | 级别 | 数量 | 归类 / 说明 |
 |---|---|---:|---|
 | `UseKtx` | Warning | 28 | 代码风格：可用 KTX 扩展替代的调用 |
-| `UnusedResources` | Warning | 17 | 未引用的字符串/资源（部分为跨语言或预留文案） |
+| `UnusedResources` | Warning | 17 | 未引用的字符串/资源，均为误报：`appop_*` 与 `access_group_*` 由 `getIdentifier("appop_${rule.label}", …)` / `getIdentifier("access_group_$key", …)` 动态取用（`ui/AppAccessScreen.kt`、`ui/AccessUi.kt`），不要按 lint 提示删除 |
 | `NewerVersionAvailable` | Warning | 5 | 依赖有更新版本（依赖升级提示，非缺陷） |
 | `PluralsCandidate` | Warning | 5 | 可改为 plurals 的字符串格式 |
 | `TrustAllX509TrustManager` | Warning | 2 | 来自第三方依赖 jar（配对链路使用的库），非本仓库源码 |

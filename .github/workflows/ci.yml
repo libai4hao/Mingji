@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 ybblab
 # SPDX-License-Identifier: Apache-2.0
 #
-# On every push and pull request, or on demand: repository contracts, unit tests, lint and a debug build.
+# On every push and pull request, or on demand: repository contracts, unit tests, lint and debug/release builds.
 name: CI
 on:
   push:
@@ -47,4 +47,6 @@ jobs:
       - name: Unit tests, lint and builds
         # assembleRelease matters: R8 and shrinking only run there, so a green debug build can still
         # ship a release that crashes.
-        run: ./gradlew --no-daemon :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+        # lintRelease is the task the lint baseline (docs/LINT_BASELINE.md) is measured with, so CI
+        # runs the same variant instead of lintDebug.
+        run: ./gradlew --no-daemon :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease
