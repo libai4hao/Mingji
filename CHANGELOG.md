@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The launcher icon is redrawn for Mingji: a blue lens and activity trace with an amber attention dot on deep navy, split into adaptive foreground/background layers with a matching monochrome themed-icon layer, refreshed legacy icons and a matching README icon.
+
 - The idle monitoring card carries a one-line battery note, and the remaining README translations now carry the language-support note and troubleshooting pointers.
 
 - The About page now shows the version and explains this build's identity — a personal fork of ybblab/Jiumi with package name `com.libai4hao.mingji` and a self-signed certificate — and reminds you to export records under Settings › Logs › Export logs before switching builds or uninstalling, since neither installs over the other and uninstalling clears local data. The whole-phone removal confirmation gains an error-toned warning icon and title, the domain recording description notes that named Private DNS and in-app encrypted DNS may bypass recording, and the README adds troubleshooting pointers to pairing/monitor diagnostics and the management log. CONTRIBUTING lists the rule files and notes that rules are not user-customizable (ADR 0004).
