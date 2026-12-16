@@ -616,7 +616,7 @@
     <string name="backup_size">Backup %1$s</string>
     <string name="manage_action_discard">Discard backup</string>
     <string name="confirm_discard_title">Discard the backup of “%1$s”?</string>
-    <string name="confirm_discard_body">The app can then no longer be restored from here.</string>
+    <string name="confirm_discard_body">The app can then no longer be restored from here. The uninstalled app itself is not affected.</string>
     <string name="manage_working">Working…</string>
     <string name="manage_done_reinstall">Restore the app</string>
     <string name="manage_done_lapsed">Detected that the app was re-enabled</string>
@@ -1117,7 +1117,7 @@
     <string name="setup_prep_wireless_2">Allow notifications so the pairing code can be typed from Jiumi’s notification.</string>
     <string name="setup_prep_wireless_3">After a restart, connect to Wi-Fi and turn Wireless debugging on again; Jiumi will try to resume monitoring.</string>
     <string name="setup_prep_other">Keep the connection you chose available after a restart; Jiumi will try to resume monitoring automatically.</string>
-    <string name="monitor_health_ok">Heartbeat normal; monitoring is running as expected</string>
-    <string name="monitor_health_trace">Some call records were missed; monitoring time is unaffected</string>
+    <string name="monitor_health_ok">No interruptions in this session; monitoring is running</string>
+    <string name="monitor_health_trace">Some call records were missed this session; monitoring time is unaffected</string>
     <string name="monitor_health_interrupted">Interruptions this session: %1$d (only covered time is counted)</string>
 </resources>

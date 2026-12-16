@@ -182,4 +182,15 @@ class ReportCategoriesTest {
         assertEquals("installed_apps", routine?.category)
         assertEquals(100, routine?.count)
     }
+
+    @Test
+    fun `an empty low sensitivity set raises no routine peak`() {
+        val rules = AttentionRules(
+            items = emptyList(), frequentPerHour = 60,
+            byCategory = mapOf("installed_apps" to 20),
+            lowSensitivityCategories = emptySet()
+        )
+        val accesses = (1..30).map { access(t = 1_000L * it) to "installed_apps" }
+        assertNull(ReportBuilder.peak(accesses, emptyList(), denied = false, rules, only = rules.lowSensitivityCategories))
+    }
 }

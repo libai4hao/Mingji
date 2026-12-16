@@ -607,7 +607,7 @@
     <string name="backup_size">备份 %1$s</string>
     <string name="manage_action_discard">清除备份</string>
     <string name="confirm_discard_title">清除「%1$s」的备份？</string>
-    <string name="confirm_discard_body">清除后就不能再从这里恢复这个应用。</string>
+    <string name="confirm_discard_body">清除后就不能再从这里恢复这个应用；已卸载的应用本身不受影响。</string>
     <string name="manage_working">正在处理…</string>
     <string name="manage_done_reinstall">恢复应用</string>
     <string name="manage_done_lapsed">发现应用已重新启用</string>
@@ -1106,7 +1106,7 @@
     <string name="setup_prep_wireless_2">允许通知权限，方便在揪咪通知栏输入配对码。</string>
     <string name="setup_prep_wireless_3">重启手机后需重新连上 Wi-Fi 并打开无线调试，揪咪会尝试自动恢复监测。</string>
     <string name="setup_prep_other">重启后需保持所选连接方式可用；揪咪会尝试自动恢复监测。</string>
-    <string name="monitor_health_ok">心跳正常，监测运行中</string>
-    <string name="monitor_health_trace">部分调用记录中断，监测时长不受影响</string>
+    <string name="monitor_health_ok">本次会话无中断，监测运行中</string>
+    <string name="monitor_health_trace">本次会话部分调用记录中断，监测时长不受影响</string>
     <string name="monitor_health_interrupted">本次会话中断次数：%1$d（只计入实际覆盖时长）</string>
 </resources>

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 ybblab
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import re
 import shutil
 import subprocess
@@ -10,9 +11,10 @@ from pathlib import Path
 
 from check_repository import (
     APP, BUILD, PROBE, PROTOCOL, ROOT, STORE, localization_errors, manifest_errors, migration_steps,
-    native_provenance_errors, readme_download_errors, readme_errors, repository_errors, version_errors,
+    native_provenance_errors, readme_download_errors, readme_errors, repository_errors, rule_field_errors,
+    version_errors,
 )
-from release import build_identity, check_release_body, load_download_pages
+from release import build_identity, check_release_body, download_notice, load_download_pages
 
 
 class RepositoryContractsTest(unittest.TestCase):
@@ -174,6 +176,49 @@ class RepositoryContractsTest(unittest.TestCase):
         self.put(Path("docs/download-pages.json"),
                  '{"pages": [{"id": "lanzou", "name": "蓝奏云", "url": "https://host.lanzoub.com/iabc", "enabled": false}]}')
         self.assertEqual(list(readme_download_errors(self.root)), [])
+
+    def test_low_sensitivity_attention_rules_are_checked(self):
+        rules = self.root / "code/app/src/main/assets/rules"
+        self.put(Path("code/app/src/main/assets/rules/manage.json"), json.dumps({
+            "sharedUsers": ["u0"], "corePackages": ["c"], "protectedPackages": ["p"],
+            "cautionPackages": ["k"], "cautionPrefixes": ["q."],
+        }))
+        self.put(Path("code/app/src/main/assets/rules/access_categories.json"), json.dumps({
+            "categories": [dict(id="installed_apps", ops=["READ"]), dict(id="clipboard_read", ops=["READ"])]
+        }))
+        attention = {
+            "items": [dict(id="frequent_low", notify=False, kinds=["third_party"])],
+            "frequentPerHour": 60, "lowSensitivityCategories": ["installed_apps"],
+        }
+        self.put(Path("code/app/src/main/assets/rules/attention.json"), json.dumps(attention))
+        self.assertEqual(list(rule_field_errors(self.root)), [])
+        # A typo or an emptied list silently changes which reads count as routine, so both are refused.
+        for low in ([], ["installed_app"]):
+            self.put(Path("code/app/src/main/assets/rules/attention.json"),
+                     json.dumps(dict(attention, lowSensitivityCategories=low)))
+            self.assertIn("lowSensitivityCategories", "\n".join(rule_field_errors(self.root)))
+        # The folded item must exist and must never be posted as an alert.
+        self.put(Path("code/app/src/main/assets/rules/attention.json"),
+                 json.dumps(dict(attention, items=[dict(id="frequent", notify=True, kinds=["third_party"])])))
+        self.assertIn("must include frequent_low", "\n".join(rule_field_errors(self.root)))
+        self.put(Path("code/app/src/main/assets/rules/attention.json"),
+                 json.dumps(dict(attention, items=[dict(id="frequent_low", notify=True, kinds=["third_party"])])))
+        self.assertIn("notify false", "\n".join(rule_field_errors(self.root)))
+
+    def test_download_notice_names_the_page_and_the_signing_switch(self):
+        page = '{"id": "lanzou", "name": "蓝奏云", "url": "https://host.lanzoub.com/iabc"}'
+        self.put(Path("docs/download-pages.json"), '{"pages": [' + page + ']}')
+        notice = download_notice(self.root)
+        self.assertIn("https://host.lanzoub.com/iabc", notice)
+        self.assertIn("手动下载与升级提示", notice)
+        self.assertIn("签名不同", notice)
+        self.assertIn("independent certificate", notice)
+        self.assertIn("export your records", notice)
+        # Without a page the footer still carries the signing/export warning, just no link.
+        (self.root / "docs/download-pages.json").unlink()
+        without = download_notice(self.root)
+        self.assertNotIn("lanzoub.com", without)
+        self.assertIn("签名不同", without)
 
     def test_repository_rejects_force_added_ignored_files(self):
         self.put(Path(".gitignore"), "/ignored.txt\n")

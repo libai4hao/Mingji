@@ -28,11 +28,11 @@ Jiumi-main/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=35`、`minSdk=30`、`targetSdk=35`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，360 例 |
+| `code/app` | Android application，`compileSdk=35`、`minSdk=30`、`targetSdk=35`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，363 例 |
 | `code/core/probe` | Android library（`com.ybblab.jiumi.probe`），含 `IProbeService.aidl` | 独立进程 `jiumi_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，151 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，117 例 |
 
-测试合计 628 例（0.15.9 实测，`:app` 含 debug/release 两个变体各跑 360 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 631 例（`:app` 含 debug/release 两个变体各跑 363 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -179,7 +179,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 路径 | 内容 |
 |---|---|
 | `code/app/src/main/assets/rules/access_categories.json` | 12 个一级分组、56 个类别：`ops`（AppOps）与 `calls`（Binder 方法/ContentProvider 操作）、`recordedAs`、`checkedOps`、`activeOnlyOps`、`callConfirmedOps`、`providerOperations` |
-| `.../rules/attention.json` | 4 条关注项（`sent_in_background`、`background`、`frequent`、`frequent_denied`）、阈值与类别特例、`routineKinds`、`locationProviderCategories`、`onBehalfAttributions` |
+| `.../rules/attention.json` | 5 条关注项（`sent_in_background`、`background`、`frequent`、`frequent_low`、`frequent_denied`）、阈值与类别特例、`lowSensitivityCategories`、`routineKinds`、`locationProviderCategories`、`onBehalfAttributions` |
 | `.../rules/manage.json` | 应用管理保护名单：`sharedUsers`、`corePackages`、`protectedPackages`、`cautionPackages`、`cautionPrefixes` |
 | `.../rules/app_ops.json` | 厂商 app-op 名称映射 |
 | `.../rules/permission_groups.json` | 权限概览的分组定义（location、camera、microphone 等 11 组） |

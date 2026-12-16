@@ -680,9 +680,10 @@ class ReportBuilder(
             denied: Boolean,
             rules: AttentionRules,
             exclude: Set<String> = emptySet(),
-            only: Set<String> = emptySet()
+            /** When present, only these categories count; an empty set therefore matches none. */
+            only: Set<String>? = null
         ): Peak? {
-            fun kept(category: String) = category !in exclude && (only.isEmpty() || category in only)
+            fun kept(category: String) = category !in exclude && (only == null || category in only)
             val byCategory = LinkedHashMap<String, MutableList<Pair<Long, Int>>>()
             for ((access, category) in accesses) {
                 if (access.denied != denied || !kept(category)) continue

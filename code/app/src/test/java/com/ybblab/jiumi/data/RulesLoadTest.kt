@@ -5,6 +5,7 @@ package com.ybblab.jiumi.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -39,6 +40,16 @@ class RulesLoadTest {
         first.remove("ops")
         first.remove("calls")
         assertTrue(runCatching { AccessRules.parse(root.toString()) }.isFailure)
+    }
+
+    @Test
+    fun theLowSensitivityAttentionRulesStayRoutine() {
+        val rules = AttentionRules.parse(rule("attention.json"))
+        val categoryIds = AccessRules.parse(rule("access_categories.json")).categories.map { it.id }.toSet()
+        assertTrue(rules.lowSensitivityCategories.isNotEmpty())
+        assertTrue(categoryIds.containsAll(rules.lowSensitivityCategories))
+        val low = rules.items.first { it.id == AttentionRules.FREQUENT_LOW }
+        assertFalse(low.notify)
     }
 
     @Test

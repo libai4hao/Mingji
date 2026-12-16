@@ -159,6 +159,25 @@ def rule_field_errors(root):
         for field in ("ops", "calls"):
             if field in category and not category[field]:
                 yield f"{RULES.as_posix()}/access_categories.json: category {category.get('id')} has an empty {field} list"
+    attention = json.loads((root / RULES / "attention.json").read_text(encoding="utf-8"))
+    category_ids = {category.get("id") for category in rules["categories"]}
+    low = attention.get("lowSensitivityCategories")
+    if not isinstance(low, list) or not low or any(not isinstance(category, str) for category in low):
+        yield f"{RULES.as_posix()}/attention.json: lowSensitivityCategories must be a non-empty list of category ids"
+    else:
+        unknown = [category for category in low if category not in category_ids]
+        if unknown:
+            yield (f"{RULES.as_posix()}/attention.json: lowSensitivityCategories names unknown categories: "
+                   + ", ".join(unknown))
+    items = attention.get("items")
+    if not isinstance(items, list):
+        yield f"{RULES.as_posix()}/attention.json: items must be a list"
+    else:
+        low_item = next((item for item in items if isinstance(item, dict) and item.get("id") == "frequent_low"), None)
+        if low_item is None:
+            yield f"{RULES.as_posix()}/attention.json: items must include frequent_low"
+        elif low_item.get("notify") is not False:
+            yield f"{RULES.as_posix()}/attention.json: frequent_low must have notify false"
 
 
 def matches_provenance(path, digest):
