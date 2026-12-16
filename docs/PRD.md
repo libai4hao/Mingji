@@ -178,7 +178,7 @@
 | 可靠性 | 探针崩溃由 supervisor 拉起；spool 裁剪/丢失可追踪；同步失败保留未写入批次并按退避重试；管理动作超时与结果不明如实上报 |
 | 兼容性 | 覆盖 Android 11–15 的已知差异（AppOps 历史、通知权限、前台服务类型、mDNS 解析 API、连接流量、API 33 安装器 flags 等）；未真机验证项列在 COMPATIBILITY 并不得在发布说明中当作已验收 |
 | 本地化 | 所有用户可见文字进字符串资源，英文（`values`）与中文（`values-zh`）成对完整；规则类别名称与说明同步维护 |
-| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、三模块单测、`lintDebug`、`assembleDebug` 与 `assembleRelease`（R8）；当前 628 例单测 0 失败、`lintRelease` 0 error（65 warning / 3 hint，0.15.9 基线） |
+| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、三模块单测、`lintDebug`、`assembleDebug` 与 `assembleRelease`（R8）；当前 628 例单测 0 失败、`lintRelease` 0 error（65 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)） |
 | 可维护性 | 纯判定与状态机尽量独立成可单测文件（见 ARCHITECTURE 第 8 节与 CODE_MAP）；规则与数据版本受契约脚本约束 |
 
 ## 8. 范围外与已知限制
@@ -202,5 +202,7 @@
 
 1. 国内网络自动下载更新：评估 123 云盘直链权益或自建镜像，实现 `pan123` 解析器后再在 `Mirrors.PROVIDERS` 启用（需平台凭证/流量权益）。
 2. 真机回归：`0.15.9` 的两处修复（整包卸载 identity 恢复、未监测时管理操作文案）及 COMPATIBILITY 未验证清单。
-3. 发布/文档维护：旧蓝奏云包（0.15.7/0.15.8 与 `jiumi-0.15.7-release.txt`）是否清理待定；README 下载入口已统一到本仓 Releases，后续可考虑补充国内手动下载说明；`lintRelease` 基线留档。
+3. 发布/文档维护：旧蓝奏云包（0.15.7/0.15.8 与 `jiumi-0.15.7-release.txt`）是否清理待定。
 4. 持续重构：`MonitorController` 与 `AirModePairingManager` 按职责与状态所有权继续拆分（不按行数拆），新增纯判定继续配单测。
+
+已完成的文档维护（2026-12-16）：README 下载入口统一到本仓 Releases 并补充蓝奏云手动下载页说明（`docs/download-pages.json`）；`lintRelease` 基线留档于 [LINT_BASELINE](LINT_BASELINE.md)。

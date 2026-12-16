@@ -240,6 +240,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | [SECURITY](../SECURITY.md) | 威胁模型、信任边界、残余风险、漏洞报告方式 |
 | [ADR](ADR/) | 四个关键决策：只观察、回读或如实说不知道、独立 shell 探针、规则放 JSON |
 | [CONTRIBUTING](../CONTRIBUTING.md) | 构建测试、检查脚本、代码结构、更新镜像、提交规范 |
+| [LINT_BASELINE](LINT_BASELINE.md) | `lintRelease` 当前基线（0 error / 65 warning / 3 hint）、问题分类与增量判断规则 |
 | [CHANGELOG](../CHANGELOG.md) | 各版本用户可见变化（含 `[Unreleased]`） |
 
 维护约定：新增模块、移动文件、改数据流或新增对外入口时，同步更新本文对应小节；架构级决策写 ADR；用户可见行为变化进 `CHANGELOG.md` 的 `[Unreleased]`。
