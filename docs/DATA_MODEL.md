@@ -48,14 +48,16 @@
 
 | 字段 | 含义 |
 |---|---|
-| `t`, `uid`, `pkg`, `action` | 时间、应用 UID/包名与实际动作；整机卸载被系统收窄为当前用户时按当前用户卸载记录 |
+| `t`, `uid`, `pkg`, `action` | 时间、应用 UID/包名与实际生效的动作；整机卸载被系统收窄为当前用户时 `action` 按当前用户卸载记录，原始请求见 `requested` |
+| `requested` | 用户请求的动作标识；与 `action` 不同时（整机卸载被收窄为当前用户）说明原本的请求 |
 | `ok` | 1 已生效，0 未生效或未执行（版本 12 之前的旧行只有成功操作，读取为 1） |
 | `result` | 结束状态名（`ManageStatus`，如 `DONE`、`VENDOR_BLOCKED`、`NO_MONITOR`、`FAILED`） |
-| `identity` | 执行身份：`shell` 或 `root`；未执行或答复丢失时为空 |
+| `identity` | 执行身份：`shell` 或 `root`；只记录了曾尝试执行的记录（未执行时为为空），答复丢失的尝试只可能来自 shell 通道，仍记为 `shell` |
 | `scope` | 影响范围：`user` 仅当前用户，`phone` 所有用户与工作资料 |
+| `keep_data`, `reset_updates` | 操作时选择的选项：是否保留数据、是否先移除更新（适用于卸载／移除；旧行为空） |
 | `detail` | 手机返回的原文或厂商拒绝证据（最多 4,000 字），为空表示没有 |
 
-`userActions()` 只返回 `ok = 1` 的行供冻结/恢复/时间线等既有逻辑使用；`managementLog()` 返回全部尝试，供设置 › 应用管理 ›「管理操作日志」与导出 `raw/user_actions.csv` 查看。
+`userActions()` 只返回 `ok = 1` 的行供冻结/恢复/时间线等既有逻辑使用；`managementLog()` 返回全部尝试，供设置 › 应用管理 ›「管理操作日志」与导出 `raw/user_actions.csv` 查看。版本 13 增加 `requested`、`keep_data`、`reset_updates` 三列。
 
 ### call / connection / process_start
 

@@ -75,8 +75,8 @@ class JiumiStoreTest {
     @Test fun aDowngradeStartsTheRecordOver() {
         val db = store.writableDatabase
         store.insertAccess(db, access())
-        // An older build opening a database written by a newer one: 12 is what this build reads.
-        store.onDowngrade(db, 13, 12)
+        // An older build opening a database written by a newer one: 13 is what this build reads.
+        store.onDowngrade(db, 14, 13)
         assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
         assertTrue(store.insertAccess(db, access(NOW + 1)))
     }
@@ -94,23 +94,30 @@ class JiumiStoreTest {
     }
 
     @Test fun managementLogKeepsEveryAttemptWhileActionsOnlyListWhatTookEffect() {
-        store.insertUserAction(JiumiStore.UserAction(NOW, UID, PKG, "removeSystem",
-            ok = true, result = "DONE", identity = "shell", scope = "user", detail = "Success"))
+        store.insertUserAction(JiumiStore.UserAction(NOW, UID, PKG, "remove",
+            ok = true, result = "DONE", identity = "shell", scope = "user", detail = "Success",
+            requested = "removeSystem", keepData = false, resetUpdates = true))
         store.insertUserAction(JiumiStore.UserAction(NOW + 1, UID, PKG, "removeSystem",
             ok = false, result = "VENDOR_BLOCKED", identity = "shell", scope = "phone",
-            detail = "OplusForbidUninstallAppManager: Cannot uninstall customize protect app $PKG"))
+            detail = "OplusForbidUninstallAppManager: Cannot uninstall customize protect app $PKG",
+            requested = "removeSystem", keepData = false, resetUpdates = true))
         store.insertUserAction(JiumiStore.UserAction(NOW + 2, UID, PKG, "uninstall",
-            ok = false, result = "NO_MONITOR", identity = null, scope = "user", detail = null))
-        assertEquals(listOf("removeSystem"), store.userActions(0, NOW + 10).map { it.action })
+            ok = false, result = "NO_MONITOR", identity = null, scope = "user", detail = null,
+            requested = "uninstall", keepData = true, resetUpdates = false))
+        assertEquals(listOf("remove"), store.userActions(0, NOW + 10).map { it.action })
         val log = store.managementLog(0, NOW + 10)
-        assertEquals(listOf("removeSystem", "removeSystem", "uninstall"), log.map { it.action })
+        assertEquals(listOf("remove", "removeSystem", "uninstall"), log.map { it.action })
+        assertEquals(listOf("removeSystem", "removeSystem", "uninstall"), log.map { it.requested })
         assertEquals(listOf(true, false, false), log.map { it.ok })
         assertEquals("VENDOR_BLOCKED", log[1].result)
         assertEquals("shell", log[1].identity)
         assertEquals("phone", log[1].scope)
         assertTrue(log[1].detail!!.startsWith("OplusForbidUninstallAppManager"))
+        assertEquals(false, log[0].keepData)
+        assertEquals(true, log[0].resetUpdates)
+        assertEquals(null, log[2].identity)
         assertEquals(3, store.managementLog(0, NOW + 10, pkg = PKG, uid = UID).size)
-        assertEquals(listOf("removeSystem"), store.userActions(0, NOW + 10, PKG).map { it.action })
+        assertEquals(listOf("remove"), store.userActions(0, NOW + 10, PKG).map { it.action })
     }
 
     @Test fun anOlderActionWithoutAuditFieldsStillReadsAsTakenEffect() {
@@ -121,6 +128,9 @@ class JiumiStoreTest {
         assertEquals(null, row.identity)
         assertEquals(null, row.scope)
         assertEquals(null, row.detail)
+        assertEquals(null, row.requested)
+        assertEquals(null, row.keepData)
+        assertEquals(null, row.resetUpdates)
         assertEquals(listOf("disable"), store.userActions(0, NOW + 1).map { it.action })
     }
 

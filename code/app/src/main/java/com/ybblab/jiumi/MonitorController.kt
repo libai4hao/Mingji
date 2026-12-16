@@ -572,7 +572,8 @@ class MonitorController(
                     started, auditUid, pkg,
                     if (ok) Management.recordedAction(action, answer.scope) else action.id,
                     ok = ok, result = answer.status.name, identity = identity,
-                    scope = Management.recordedScope(action, answer.scope), detail = detail
+                    scope = Management.recordedScope(action, answer.scope), detail = detail,
+                    requested = action.id, keepData = keepData, resetUpdates = resetUpdates
                 )
             )
             return answer
@@ -637,8 +638,10 @@ class MonitorController(
                 appsChanged()
                 refresh()
                 // The record keeps the change the phone made, not the one asked for, so a narrowed removal
-                // does not later read as the whole phone's. An answer lost in transit is not known to be
-                // root or shell, so its identity is left unrecorded.
+                // does not later read as the whole phone's; `requested` in the row keeps the original
+                // action. A lost answer can only have come from the shell path: root answers always
+                // come back, even when the command timed out, so an identity is recorded whenever the
+                // change was attempted; attempts that never ran leave it empty.
                 val identity = response?.let { Management.recordedIdentity(it.optBoolean("root")) }
                 val detail = detailOf(response)
                 if (!ok) return@withTimeoutOrNull record(

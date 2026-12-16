@@ -69,7 +69,8 @@ internal fun ManageLogScreen(controller: MonitorController, labels: AppLabels, o
                     val key = AppKey(row.uid, row.pkg)
                     val name = names[key] ?: row.pkg
                     val action = ManageAction.of(row.action)
-                    val actionName = action?.let { stringResource(actionLabel(it)) } ?: row.action
+                    val requested = row.requested?.let { ManageAction.of(it) } ?: action
+                    val actionName = requested?.let { stringResource(actionLabel(it)) } ?: row.action
                     CardSlice(first = index == 0, last = index == entries.lastIndex) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.Top) {
@@ -88,6 +89,16 @@ internal fun ManageLogScreen(controller: MonitorController, labels: AppLabels, o
                                     else R.string.manage_log_scope_user)) }
                                 row.identity?.let { add(stringResource(if (it == Management.IDENTITY_ROOT) R.string.manage_identity_root
                                     else R.string.manage_identity_shell)) }
+                                if (row.requested != null && row.requested != row.action) {
+                                    action?.let { add(stringResource(R.string.manage_log_effective, stringResource(actionLabel(it)))) }
+                                }
+                                val dataAction = requested == ManageAction.UNINSTALL || requested == ManageAction.REMOVE ||
+                                    requested == ManageAction.REMOVE_SYSTEM
+                                if (dataAction) {
+                                    row.keepData?.let { add(stringResource(if (it) R.string.manage_log_keep_data
+                                        else R.string.manage_log_clear_data)) }
+                                    if (row.resetUpdates == true) add(stringResource(R.string.manage_log_reset_updates))
+                                }
                             }.joinToString(" · ")
                             if (meta.isNotEmpty()) {
                                 Text(meta, style = MaterialTheme.typography.bodySmall,

@@ -97,6 +97,7 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         if (oldVersion < 10) createPackageEventTable(db)
         if (oldVersion < 11) indexRecordTimes(db)
         if (oldVersion < 12) addUserActionAudit(db)
+        if (oldVersion < 13) addUserActionRequestAndOptions(db)
     }
 
     /**
@@ -319,11 +320,23 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
     }
 
     /**
+     * Keeps the action the user asked for apart from the one that took effect (a whole-phone removal
+     * the phone narrowed to this user), and the choices made for it (whether data is kept, whether
+     * updates are rolled back first).
+     */
+    private fun addUserActionRequestAndOptions(db: SQLiteDatabase) {
+        addColumn(db, "user_action", "requested", "TEXT")
+        addColumn(db, "user_action", "keep_data", "INTEGER")
+        addColumn(db, "user_action", "reset_updates", "INTEGER")
+    }
+
+    /**
      * A management record of an app: something the user did to it from here (disable, enable,
      * uninstall, remove, restore and so on), or, from [insertPackageEvent], an [PackageEvent] seen after.
      * [ok] is false for an attempt that failed or did not run; [result] names how it ended, [identity]
      * who ran it (shell or root), [scope] how far it reached (this user or the whole phone), and
-     * [detail] holds any evidence or output the phone gave back.
+     * [detail] holds any evidence or output the phone gave back. [requested] is the action asked for
+     * when it differs from what took effect; [keepData] and [resetUpdates] are the choices made for it.
      */
     data class UserAction(
         val t: Long, val uid: Int, val pkg: String, val action: String,
@@ -331,7 +344,10 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         val result: String? = null,
         val identity: String? = null,
         val scope: String? = null,
-        val detail: String? = null
+        val detail: String? = null,
+        val requested: String? = null,
+        val keepData: Boolean? = null,
+        val resetUpdates: Boolean? = null
     )
 
     /** Seen about an app frozen from here, without the user asking here. */
@@ -347,6 +363,9 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
             put("t", a.t); put("uid", a.uid); put("pkg", a.pkg); put("action", a.action)
             put("ok", if (a.ok) 1 else 0); put("result", a.result); put("identity", a.identity)
             put("scope", a.scope); put("detail", a.detail?.take(MAX_ACTION_DETAIL))
+            put("requested", a.requested)
+            put("keep_data", a.keepData?.let { if (it) 1 else 0 })
+            put("reset_updates", a.resetUpdates?.let { if (it) 1 else 0 })
         })
         recordedIdentities.clear()
     }
@@ -381,14 +400,17 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         }
         val args = listOfNotNull(from.toString(), to.toString(), pkg, uid?.toString())
         return readableDatabase.rawQuery(
-            "SELECT t, uid, pkg, action, ok, result, identity, scope, detail FROM user_action WHERE $where ORDER BY t, rowid",
+            "SELECT t, uid, pkg, action, ok, result, identity, scope, detail, requested, keep_data, reset_updates " +
+                "FROM user_action WHERE $where ORDER BY t, rowid",
             args.toTypedArray()
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
                     add(UserAction(c.getLong(0), c.getInt(1), c.getString(2), c.getString(3),
                         ok = c.getInt(4) != 0, result = c.getString(5), identity = c.getString(6),
-                        scope = c.getString(7), detail = c.getString(8)))
+                        scope = c.getString(7), detail = c.getString(8), requested = c.getString(9),
+                        keepData = if (c.isNull(10)) null else c.getInt(10) != 0,
+                        resetUpdates = if (c.isNull(11)) null else c.getInt(11) != 0))
                 }
             }
         }
@@ -695,7 +717,7 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
 
     private companion object {
         const val TAG = "JiumiStore"
-        const val VERSION = 12
+        const val VERSION = 13
         /** How much of a phone's output or refusal a management log row keeps. */
         const val MAX_ACTION_DETAIL = 4_000
         /** How far before a range the monitor's rows are read for one that still covers its start. */

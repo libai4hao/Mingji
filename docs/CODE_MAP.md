@@ -2,7 +2,7 @@
 
 本文是仓库的导航图：模块怎么分、一件事从系统到界面经过哪些文件、想改某个功能该从哪里入手。设计意图与不变量见 [ARCHITECTURE](ARCHITECTURE.md)，产品需求见 [PRD](PRD.md)，表与事件格式见 [DATA_MODEL](DATA_MODEL.md)，系统差异见 [COMPATIBILITY](COMPATIBILITY.md)，威胁模型见 [SECURITY](../SECURITY.md)，构建与提交约定见 [CONTRIBUTING](../CONTRIBUTING.md)。
 
-当前基线：版本 `0.15.9`（versionCode 38，协议版本 `ProbeProtocol.VERSION`、数据库版本 `JiumiStore.VERSION = 12`）。
+当前基线：版本 `0.15.9`（versionCode 38，协议版本 `ProbeProtocol.VERSION`、数据库版本 `JiumiStore.VERSION = 13`）。
 
 ## 1. 仓库总览
 
@@ -28,11 +28,11 @@ Jiumi-main/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=35`、`minSdk=30`、`targetSdk=35`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，363 例 |
+| `code/app` | Android application，`compileSdk=35`、`minSdk=30`、`targetSdk=35`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，366 例 |
 | `code/core/probe` | Android library（`com.ybblab.jiumi.probe`），含 `IProbeService.aidl` | 独立进程 `jiumi_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，151 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，117 例 |
 
-测试合计 631 例（`:app` 含 debug/release 两个变体各跑 363 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 634 例（`:app` 含 debug/release 两个变体各跑 366 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -53,7 +53,7 @@ EventSpool（/data/local/tmp/<包名>，按序号分段、JSON 行、epoch）
 JiumiSync.pullEvents（游标、epoch、lost 缺口、失败重试）
   + 系统历史（readDiscreteHistory / readHistoricalOps）→ JiumiStore
         ▼
-JiumiStore（jiumi.db，版本 12）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
+JiumiStore（jiumi.db，版本 13）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
         ├── MonitorController.state（UiState.ledger / activity / live）→ Compose 界面
         └── LogExport（ZIP：timeline.csv、raw/*、sessions.csv、summary.md、app/profile.json…）
 ```
@@ -114,7 +114,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 分组 | 文件与职责 |
 |---|---|
-| 存储 | `JiumiStore.kt`（SQLite 表结构 v12、迁移、查询、写入、清理）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
+| 存储 | `JiumiStore.kt`（SQLite 表结构 v13、迁移、查询、写入、清理）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
 | 同步 | `JiumiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；系统逐条历史与分时段计数写入） |
 | 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace 缺口判定）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
 | 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |
