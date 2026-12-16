@@ -265,6 +265,25 @@ def manifest_errors(root):
                "run python code/scripts/release.py sync-pages")
 
 
+def readme_download_errors(root):
+    """Every manual download page a person can open is also linked from both first-class READMEs.
+
+    The README is what a reader sees before opening any JSON file; a package upload that changes
+    the share link must update README.md and docs/readme/README.en.md together with
+    docs/download-pages.json, so this contract fails the commit check instead of leaving a stale link.
+    """
+    pages = [page for page in load_download_pages(root) if page.get("enabled") is not False]
+    for relative in (README, READMES / "README.en.md"):
+        path = root / relative
+        if not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8")
+        for page in pages:
+            if page["url"] not in text:
+                yield (f"{relative}: manual download link for {page['name']} differs from docs/download-pages.json: "
+                       "update it after uploading a package")
+
+
 def repository_errors(root, base):
     ignored = git(root, "ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore", "-z")
     for path in ignored.split("\0")[:-1]:
@@ -283,6 +302,7 @@ def main():
         errors.extend(rule_field_errors(ROOT))
         errors.extend(native_provenance_errors(ROOT))
         errors.extend(readme_errors(ROOT))
+        errors.extend(readme_download_errors(ROOT))
         errors.extend(manifest_errors(ROOT))
         errors.extend(repository_errors(ROOT, args.base))
     except (ValueError, OSError, ElementTree.ParseError, subprocess.CalledProcessError) as exc:

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from check_repository import (
     APP, BUILD, PROBE, PROTOCOL, ROOT, STORE, localization_errors, manifest_errors, migration_steps,
-    native_provenance_errors, readme_errors, repository_errors, version_errors,
+    native_provenance_errors, readme_download_errors, readme_errors, repository_errors, version_errors,
 )
 from release import build_identity, check_release_body, load_download_pages
 
@@ -157,6 +157,23 @@ class RepositoryContractsTest(unittest.TestCase):
         (self.root / "docs/download-pages.json").unlink()
         self.put(Path("docs/release.json"), agreed.replace(', "download_pages": [' + page + ']', ""))
         self.assertEqual(list(manifest_errors(self.root)), [])
+
+    def test_readme_links_use_the_hand_edited_download_pages(self):
+        page = '{"id": "lanzou", "name": "蓝奏云", "url": "https://host.lanzoub.com/iabc"}'
+        self.put(Path("docs/download-pages.json"), '{"pages": [' + page + ']}')
+        self.put(Path("README.md"), "国内下载：[蓝奏云](https://host.lanzoub.com/iabc)\n")
+        self.put(Path("docs/readme/README.en.md"), "[Lanzou](https://host.lanzoub.com/iabc)\n")
+        self.assertEqual(list(readme_download_errors(self.root)), [])
+        # A package upload whose README link was not updated is caught before a reader sees it.
+        self.put(Path("README.md"), "国内下载：[蓝奏云](https://host.lanzoub.com/iold)\n")
+        errors = "\n".join(readme_download_errors(self.root))
+        self.assertIn("README.md: manual download link for 蓝奏云", errors)
+        self.assertNotIn("README.en.md", errors)
+        # A page disabled in the list is not required in the README.
+        self.put(Path("README.md"), "no link here\n")
+        self.put(Path("docs/download-pages.json"),
+                 '{"pages": [{"id": "lanzou", "name": "蓝奏云", "url": "https://host.lanzoub.com/iabc", "enabled": false}]}')
+        self.assertEqual(list(readme_download_errors(self.root)), [])
 
     def test_repository_rejects_force_added_ignored_files(self):
         self.put(Path(".gitignore"), "/ignored.txt\n")
