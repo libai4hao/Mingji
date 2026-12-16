@@ -484,31 +484,33 @@ internal class ProbeService(
     private fun changeWholePackage(pkg: String, user: Int, keepData: Boolean, resetUpdates: Boolean): String {
         fun installed() = runCatching { readPackageDump(pkg, user)?.userStates?.get(pkg)?.installed }.getOrNull()
         val token = Binder.clearCallingIdentity()
-        val installer = try {
-            SystemInstaller(pkg, user)
-        } catch (error: Exception) {
-            if (resetUpdates) return manageResult(false, error.toString(), PackageChangeFailure.UNVERIFIED)
-            // The framework's installer is not reachable on this phone: the shell's pm carries the change
-            // out for this user alone. The answer names that, so it is never reported as the whole phone.
-            return JSONObject(
-                changePackageAbsence(
-                    listOf("pm", "uninstall") + (if (keepData) listOf("-k") else emptyList()) + listOf("--user", "$user", pkg),
-                    user, pkg, checkRunning = true
-                )
-            ).put("scope", SCOPE_USER).toString()
-        }
-        val removal = try {
-            removeSystemApp(keepData, resetUpdates, installer::target, ::installed, installer::uninstall)
-        } catch (error: Exception) {
-            RemovalResult(PackageChangeFailure.UNVERIFIED, error.toString())
+        try {
+            val installer = try {
+                SystemInstaller(pkg, user)
+            } catch (error: Exception) {
+                if (resetUpdates) return manageResult(false, error.toString(), PackageChangeFailure.UNVERIFIED)
+                // The framework's installer is not reachable on this phone: the shell's pm carries the change
+                // out for this user alone. The answer names that, so it is never reported as the whole phone.
+                return JSONObject(
+                    changePackageAbsence(
+                        listOf("pm", "uninstall") + (if (keepData) listOf("-k") else emptyList()) + listOf("--user", "$user", pkg),
+                        user, pkg, checkRunning = true
+                    )
+                ).put("scope", SCOPE_USER).toString()
+            }
+            val removal = try {
+                removeSystemApp(keepData, resetUpdates, installer::target, ::installed, installer::uninstall)
+            } catch (error: Exception) {
+                RemovalResult(PackageChangeFailure.UNVERIFIED, error.toString())
+            }
+            if (removal.failure != null) ProbeMain.log("Whole-package removal of $pkg: ${removal.failure} ${removal.detail}")
+            return manageResult(
+                removal.failure == null, removal.detail, removal.failure,
+                running = if (removal.failure == null) packageProcessRunning(pkg, user) else null, path = "installer"
+            )
         } finally {
             Binder.restoreCallingIdentity(token)
         }
-        if (removal.failure != null) ProbeMain.log("Whole-package removal of $pkg: ${removal.failure} ${removal.detail}")
-        return manageResult(
-            removal.failure == null, removal.detail, removal.failure,
-            running = if (removal.failure == null) packageProcessRunning(pkg, user) else null, path = "installer"
-        )
     }
 
     private fun manageResult(
