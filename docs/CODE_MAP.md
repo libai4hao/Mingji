@@ -2,7 +2,7 @@
 
 本文是仓库的导航图：模块怎么分、一件事从系统到界面经过哪些文件、想改某个功能该从哪里入手。设计意图与不变量见 [ARCHITECTURE](ARCHITECTURE.md)，产品需求见 [PRD](PRD.md)，表与事件格式见 [DATA_MODEL](DATA_MODEL.md)，系统差异见 [COMPATIBILITY](COMPATIBILITY.md)，威胁模型见 [SECURITY](../SECURITY.md)，构建与提交约定见 [CONTRIBUTING](../CONTRIBUTING.md)。
 
-当前基线：版本 `0.16.0`（versionCode 39，协议版本 `ProbeProtocol.VERSION = 36`、数据库版本 `MingjiStore.VERSION = 13`）。
+当前基线：版本 `0.16.1`（versionCode 40，协议版本 `ProbeProtocol.VERSION = 36`、数据库版本 `MingjiStore.VERSION = 13`）。
 
 ## 1. 仓库总览
 
