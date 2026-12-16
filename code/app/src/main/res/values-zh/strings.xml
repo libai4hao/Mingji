@@ -1140,4 +1140,7 @@
     <string name="interrupted_wireless_hint_usb">仅开启无线调试时，断开或切换 Wi‑Fi 可能让系统关闭调试服务并结束监测。恢复前请确认 Wi‑Fi 和无线调试已打开；同时开启 USB 调试可避免这种中断。</string>
     <string name="action_open_usb_debugging">开启 USB 调试</string>
     <string name="attention_manage_hint">点按应用查看记录：在应用页可以限制后台、关闭权限、停用或卸载，支持的设备上还能关闭联网。每项改动先确认，改后从系统读回状态。</string>
+    <string name="log_section_related">同一时段的相关记录</string>
+    <string name="log_section_related_note">同一应用前后 30 秒内的其他记录，最多 8 条；点按可进入对应记录。</string>
+    <string name="network_limits_note">连接表按间隔读取（默认每 5 秒），两次读取之间结束的短连接可能看不到；按连接的流量需要 Android 14 及以上并受系统支持。开启域名记录后，指定服务商的「私人 DNS」或应用自带的加密 DNS 可能绕过记录。</string>
 </resources>

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +82,7 @@ fun LogDetailScreen(
     val list = rememberLazyListState()
     val restoringScroll = remember { list.firstVisibleItemIndex > 0 }
     if (segment != null) ObserveTimelineScroll(controller, list)
+    val related = remember(ledger, entry) { ledger?.let { relatedRecords(it.timeline, entry) }.orEmpty() }
     val members by produceState<TimelinePages<TimelineItem>?>(null, entry) {
         value = withContext(Dispatchers.Default) { segment?.pages }
     }
@@ -136,6 +138,31 @@ fun LogDetailScreen(
                 val counts = segment?.sameActionCalls ?: (item as? TimelineItem.AccessItem)?.calls.orEmpty()
                     .groupingBy { "${it.iface}.${it.method}" }.fold(0) { total, call -> total + call.count }
                 counts.map { (name, count) -> Field(name, "×${formatCount(count.toLong())}", code = true) }
+            }
+
+            if (head is TimelineItem.NetItem) {
+                item(key = "network-limits") {
+                    Text(stringResource(R.string.network_limits_note), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+                }
+            }
+
+            // Other records of the same app close in time, so a process start, the reads that followed
+            // and a connection they made can be read together without cross-checking tabs by hand.
+            if (related.isNotEmpty()) {
+                item { GroupTitle(stringResource(R.string.log_section_related), Modifier.padding(top = 24.dp)) }
+                item {
+                    Text(stringResource(R.string.log_section_related_note), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                }
+                val groupOf = ledger?.groupOf.orEmpty()
+                val groupIcons = ledger?.groupIcons.orEmpty()
+                itemsIndexed(related, key = { index, rel -> "related-$index-${rel.item.t}" }) { index, rel ->
+                    LogRow(rel.item, routine, recordIcon(rel.item, groupOf, groupIcons), app = null,
+                        first = index == 0, last = index == related.lastIndex, onClick = { onOpenLog(rel) })
+                }
             }
 
             if (segment != null) {
@@ -301,4 +328,23 @@ private fun fullTime(from: Long, to: Long): String {
     val seconds = DateFormat.format(if (DateFormat.is24HourFormat(context)) "HH:mm:ss" else "h:mm:ss a", from).toString()
     if (from == to) return DateUtils.formatDateTime(context, from, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH) + " " + seconds
     return DateUtils.formatDateRange(context, from, to, flags)
+}
+
+/**
+ * Other records of the same app within [windowMs] of [entry], nearest first and capped at [limit],
+ * returned in the timeline's newest-first order. A merged run is anchored at its first record.
+ */
+internal fun relatedRecords(
+    timeline: List<LogEntry>,
+    entry: LogEntry,
+    windowMs: Long = 30_000L,
+    limit: Int = 8
+): List<LogEntry> {
+    val anchor = (entry.item as? TimelineItem.Segment)?.first ?: entry.item.t
+    return timeline.asSequence()
+        .filter { it.key == entry.key && it != entry && kotlin.math.abs(it.item.t - anchor) <= windowMs }
+        .sortedBy { kotlin.math.abs(it.item.t - anchor) }
+        .take(limit)
+        .sortedByDescending { it.item.t }
+        .toList()
 }

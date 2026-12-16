@@ -299,6 +299,11 @@ fun AppDetailScreen(
                     }
                 }
             }
+            item {
+                Text(stringResource(R.string.network_limits_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+            }
             // Network records carry only the uid; say so when several components share it.
             val shared = detail?.sharedUid.orEmpty()
             if (shared.isNotEmpty()) item {

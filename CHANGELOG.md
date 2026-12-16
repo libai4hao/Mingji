@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The record detail page now lists other records of the same app within 30 seconds (up to 8, newest first, each opens its own record) so a process start, the reads that followed and a connection can be read together, and states the observation limits of network records (connection-table interval, per-connection traffic version requirement, encrypted DNS bypass). The app detail network section carries the same limits note.
+
 - The interrupted-monitoring card for Wireless debugging now names the usual causes (Wi‑Fi disconnected or switched, Wireless debugging turned off, or the debugging service stopped) and offers one-tap entries to Wireless debugging and, when USB debugging is off, USB debugging. The stop-in-progress message says the wait is at most 30 seconds, and the attention detail page explains that tapping an app leads to its restriction, permission, network, disable and uninstall actions.
 
 ## [0.16.2] - 2026-12-17

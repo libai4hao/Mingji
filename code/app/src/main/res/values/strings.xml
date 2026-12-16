@@ -1151,4 +1151,7 @@
     <string name="interrupted_wireless_hint_usb">With only Wireless debugging on, leaving or switching Wi‑Fi can let the system turn off the debugging service and end monitoring. Make sure Wi‑Fi and Wireless debugging are on; turning on USB debugging as well avoids this interruption.</string>
     <string name="action_open_usb_debugging">Turn on USB debugging</string>
     <string name="attention_manage_hint">Tap an app to see its records: on its page you can restrict background activity, turn off permissions, disable or uninstall it, and turn off network access on supported devices. Each change is confirmed first and read back from the system afterwards.</string>
+    <string name="log_section_related">Related records around this time</string>
+    <string name="log_section_related_note">Other records of this app within 30 seconds, up to 8; tap one to open it.</string>
+    <string name="network_limits_note">The connection table is read at an interval (5 seconds by default), so short connections that end between reads may be missed; per-connection traffic needs Android 14 or later with system support. With domain recording on, provider Private DNS or an app\'s own encrypted DNS may bypass it.</string>
 </resources>
