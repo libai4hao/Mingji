@@ -123,7 +123,7 @@ Android 在应用运行时会产生权限访问记录、连接表、系统跟踪
 
 ## 下载与开始监测
 
-1. 在运行 Android 11 或更高版本的 64 位 ARM 手机上，从 [GitHub Releases](https://github.com/libai4hao/Mingji/releases/latest) 下载并安装 APK。国内网络访问不了 GitHub 时，可从[蓝奏云手动下载](https://libai4hao.lanzoub.com/i1S7l4jt8agh)获取当前安装包（若链接失效，以本仓 Releases 说明及应用内更新弹窗 /「关于」页列出的最新地址为准）。
+1. 在运行 Android 11 或更高版本的 64 位 ARM 手机上，从 [GitHub Releases](https://github.com/libai4hao/Mingji/releases/latest) 下载并安装 APK。国内网络访问不了 GitHub 时，可从[蓝奏云手动下载](https://libai4hao.lanzoub.com/ic3Z04jzbegf)获取当前安装包（若链接失效，以本仓 Releases 说明及应用内更新弹窗 /「关于」页列出的最新地址为准）。
 2. 首次打开时选择启动方式。推荐使用无线调试：连接 Wi-Fi，按引导允许通知、开启开发者选项，并在明迹的通知里输入系统显示的 6 位配对码。通知栏输不了时，在第 3 步点「通知栏输不了配对码？」，改用分屏、小窗或快捷设置磁贴输入。手机已开启 ADB 端口时，也可以选择网络调试。
 3. 到「监测」页点「开始监测」。监测期间通知栏会显示常驻通知，可以从通知或 App 停止监测。
 

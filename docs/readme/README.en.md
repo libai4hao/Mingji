@@ -123,7 +123,7 @@ All four run the monitor as the shell user. Only root, or Shizuku started with r
 
 ## Download and start monitoring
 
-1. On an ARM64 phone running Android 11 or later, download and install the APK from [GitHub Releases](https://github.com/libai4hao/Mingji/releases/latest). If GitHub is unreachable, fetch the current package from the [Lanzou manual download page](https://libai4hao.lanzoub.com/i1S7l4jt8agh) (if that link expires, use the current address in this repository’s release notes, the in-app update sheet or About page).
+1. On an ARM64 phone running Android 11 or later, download and install the APK from [GitHub Releases](https://github.com/libai4hao/Mingji/releases/latest). If GitHub is unreachable, fetch the current package from the [Lanzou manual download page](https://libai4hao.lanzoub.com/ic3Z04jzbegf) (if that link expires, use the current address in this repository’s release notes, the in-app update sheet or About page).
 2. Choose a launch method on first opening Mingji. For wireless debugging, the recommended method, connect to Wi-Fi and follow the setup to allow notifications, turn on Developer options and enter the six-digit system pairing code in Mingji's notification. If the notification can’t be used, tap “Can’t type in the notification?” in step 3 and enter the code in split screen, a small window or the Quick Settings tile instead. If an ADB port is already open, you can choose network debugging instead.
 3. Tap Start monitoring on the Monitor page. A persistent notification appears while monitoring is running. You can stop monitoring from the notification or the app.
 

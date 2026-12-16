@@ -1,24 +1,24 @@
 {
-  "version_name": "0.15.9",
-  "version_code": 38,
+  "version_name": "0.16.0",
+  "version_code": 39,
   "package": "com.libai4hao.mingji",
   "min_sdk": 30,
-  "tag": "v0.15.9",
-  "commit": "816aa166ac4c5d37d6214db42c5af4ef7f352343",
+  "tag": "v0.16.0",
+  "commit": "e6bcc4f7b0fc416cf31e05d53753faa7ce98b340",
   "prerelease": false,
-  "apk": "mingji-0.15.9.apk",
-  "size_bytes": 5941022,
-  "sha256": "8bf7cda420b199969457a7a6bb6cca02c3812c41442447319c737facd31c3ee2",
+  "apk": "mingji-0.16.0.apk",
+  "size_bytes": 5969695,
+  "sha256": "685d63f87fdb87af7f58adb4cddf7df5d4beb4943f013879e8bf0af702787744",
   "signing_certificate_sha256": "45e78766a5c9364392e4d67396fe50e850b2cf25f9d99b545f2b1cb7e02d25a8",
   "release_notes": {
-    "en": "- The address behind a by-hand download now comes from the published release notes rather than from the installed build: a share link belongs to the one file it was uploaded with, so the only current address is the one the manifest was published with. A new package no longer needs a new version before the app can point at it.\n\n- Publishing copies `docs/download-pages.json` into the manifest, and `sync-pages` writes the same list into the copy committed under `docs/`, so uploading a package and editing one file is the whole job.\n\n- About and the update sheet take those pages once a check succeeds, so a link that changed after the build appears without waiting for the next version.",
-    "zh": "- 手动下载的地址改为跟随已发布的版本清单，不再固定在安装包里：换包后不用发新版也能指向新包。\n- 发布时把 docs/download-pages.json 并进清单，sync-pages 再把同一份写进 docs/ 下的静态副本。\n- 关于页与更新弹窗在检查更新成功后立刻用清单里的地址。"
+    "en": "- The project is renamed from Jiumi to Mingji (明迹): the app name, Android package `com.libai4hao.mingji`, class and file names, release asset names (`mingji-<version>.apk`), update mirror addresses and documentation all follow the new name, and the probe protocol version rises to 36 for the renamed AIDL package. Because the package name changes, Mingji installs alongside Jiumi rather than over it: export your records from the old build before switching.\n\n- Robolectric's Android runtime jar is now resolved through Gradle and Robolectric runs offline, so a transient failure downloading it from Maven no longer fails the unit-test job in CI.\n\n- Stopping monitoring no longer loses the current Perfetto trace or reports “some records could not be saved” when the 30-second trace session has not finished yet: the session is asked to end and write its trace at once instead of waiting 15 seconds and then killing it, which used to drop up to the last 30 seconds of system-call and packet records whenever monitoring was stopped early in a session.\n\n- Every management action is now kept in an audit log, including failures and attempts that never ran. Each row records when, what was asked for and what actually took effect, how it ended, whether shell or root ran it, whether it touched this user or the whole phone, the options chosen (keep data, roll back updates) and the phone's own output or refusal; the log survives the 30-day monitoring window, is shown under Settings › App management › Management log in pages of 50, and is exported as raw/user_actions.csv.\n\n- CI now runs `lintRelease`, the task the lint baseline is measured with, instead of `lintDebug`, and the unverified-device paths in the compatibility page are checklists that record what was tried on which phone. No app behaviour changes.\n\n- Repeated reads of the app list and usage records are folded under “Other routine reads” in Needs attention: they no longer crowd out sensitive reads on the first screen, do not colour the attention heatmap and do not post alerts.\n\n- “Uninstall for all users…” now appears only when both Allow uninstalling preinstalled apps and Expert mode are on, and management action confirmations show an impact card (scope, data, recovery and how far it has been verified), so an irreversible whole-phone removal is no longer next to current-user actions. Discarding the backup of an uninstalled app explains that it clears only the backup and leaves the app itself untouched.\n\n- First setup shows a short preparation checklist (about 3–5 minutes, Wi-Fi, notifications, where the pairing code appears, and what to do after a restart), and the running monitor card shows a health line for heartbeat gaps or interruptions.\n\n- GitHub release notes now always append the current manual download link and the signing/export warning, the README links Lanzou directly instead of pointing at a JSON file, and ADR 0005/0006 record the management and update-distribution decisions.\n\n- The download page a fresh install offers is the releases page instead of a package link: a build cannot know the address of the package it will become, and a link written in at build time is already one version old by the time anyone reads it.\n\n- Changing an app while monitoring is not running now says so and changes nothing: the page tells the user to start monitoring on the Monitor tab first, instead of claiming the monitor is starting and then blaming Wireless debugging.",
+    "zh": "- 项目改名为「明迹 Mingji」，包名改为 com.libai4hao.mingji：与旧版揪咪不能互相覆盖安装，切换前请先在应用内导出记录，卸载会丢失本机监测数据。\n- 新增管理操作审计日志：每次管理操作以及失败、未执行的尝试都会记录，可在 设置 › 应用管理 › 管理日志 查看，并随导出写入 raw/user_actions.csv。\n- 提前停止监测不再丢失当前 Perfetto 轨迹，也不会误报“部分记录无法保存”；重复读取应用列表与使用记录归入“其他常规读取”，不再挤占敏感读取提醒。\n- 「为所有用户卸载…」仅在同时开启“允许卸载预装应用”和专家模式时显示，确认页新增影响卡片；首次设置新增准备清单，运行中的监测卡片新增健康状态行。"
   },
   "download_pages": [
     {
       "id": "lanzou",
       "name": "蓝奏云",
-      "url": "https://libai4hao.lanzoub.com/i1S7l4jt8agh"
+      "url": "https://libai4hao.lanzoub.com/ic3Z04jzbegf"
     }
   ]
 }
