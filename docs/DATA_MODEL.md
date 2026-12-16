@@ -1,6 +1,6 @@
 # 数据模型
 
-本文描述揪咪在本机保存的内容：数据库表、事件格式、时间与来源口径、保留与清理策略。实现位于 `code/app/.../data/JiumiStore.kt`（表结构）与 `code/core/probe/.../EventSpool.kt`（事件缓冲）。
+本文描述揪咪在本机保存的内容：数据库表、事件格式、时间与来源口径、保留与清理策略。实现位于 `code/app/.../data/JiumiStore.kt`（表结构）与 `code/core/probe/.../EventSpool.kt`（事件缓冲）；文件级代码导航见 [CODE_MAP](CODE_MAP.md)，需求口径与验收见 [PRD](PRD.md)。
 
 ## 1. 存储位置与版本
 

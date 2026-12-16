@@ -7,7 +7,7 @@
 Voyez ce que font les applications au premier plan et en arrière-plan, puis choisissez de les garder, de les restreindre, de les désactiver ou de les désinstaller.
 <br>Aucun accès root ni ordinateur nécessaire. Les données enregistrées restent sur le téléphone.
 
-**[Télécharger l’APK](https://github.com/ybblab/Jiumi/releases/latest)** · [Guide](https://jiumi.ybblab.com/en/download/) · [Site web](https://jiumi.ybblab.com/en/)
+**[Télécharger l’APK](https://github.com/libai4hao/Jiumi/releases/latest)** · [Guide](https://jiumi.ybblab.com/en/download/) · [Site web](https://jiumi.ybblab.com/en/)
 
 <sub>Android 11 ou version ultérieure · ARM64 · APK d’environ 6 Mo · <a href="../../LICENSE">Apache 2.0</a></sub>
 
@@ -15,7 +15,7 @@ Voyez ce que font les applications au premier plan et en arrière-plan, puis cho
 
 </div>
 
-> **Ce dépôt est une compilation personnelle.** C’est une bifurcation personnelle de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Ses APK sont signés avec un certificat propre, généré localement : ils partagent le nom de paquet de la version officielle mais pas sa clé de signature, si bien qu’aucune des deux ne peut s’installer par-dessus l’autre ni la mettre à jour. Le lien « Télécharger l’APK » ci-dessus mène aux versions officielles ; les compilations de cette bifurcation se trouvent dans les [versions de ce dépôt](https://github.com/libai4hao/Jiumi/releases).
+> **Ce dépôt est une compilation personnelle.** C’est une bifurcation personnelle de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Ses APK sont signés avec un certificat propre, généré localement : ils partagent le nom de paquet de la version officielle mais pas sa clé de signature, si bien qu’aucune des deux ne peut s’installer par-dessus l’autre ni la mettre à jour. Le lien « Télécharger l’APK » ci-dessus mène aux [versions de ce dépôt](https://github.com/libai4hao/Jiumi/releases/latest) ; les versions officielles du projet d’origine se trouvent dans [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest).
 
 > Cette page est une traduction de l’anglais.
 
@@ -119,7 +119,7 @@ La **journalisation facultative des domaines** utilise un VPN local pour recevoi
 
 ## Télécharger et démarrer la surveillance
 
-1. Sur un téléphone ARM64 équipé d’Android 11 ou d’une version ultérieure, téléchargez et installez l’APK depuis [GitHub Releases](https://github.com/ybblab/Jiumi/releases/latest).
+1. Sur un téléphone ARM64 équipé d’Android 11 ou d’une version ultérieure, téléchargez et installez l’APK depuis [GitHub Releases](https://github.com/libai4hao/Jiumi/releases/latest).
 2. Au premier lancement de Jiumi, choisissez un mode de démarrage. Pour le débogage sans fil, qui est le mode recommandé, connectez-vous au Wi-Fi et suivez la procédure pour autoriser les notifications et activer les options pour les développeurs. Saisissez dans la notification de Jiumi le code d’association à six chiffres affiché par le système. Si la notification n’est pas utilisable, touchez “Can’t type in the notification?” à l’étape 3 et saisissez le code en écran partagé, dans une petite fenêtre ou via la vignette des Réglages rapides. Si un port ADB est déjà ouvert, vous pouvez aussi choisir le débogage réseau.
 3. Dans l’écran **Monitor**, appuyez sur **Start monitoring**. Une notification permanente s’affiche tant que la surveillance est active. Vous pouvez arrêter la surveillance depuis la notification ou l’application.
 

@@ -7,7 +7,7 @@
 看清应用在前台和后台做了什么，再决定留下、限制、停用还是卸载。
 <br>无需 Root，也无需电脑，记录保存在本机。
 
-**[下载 APK](https://github.com/ybblab/Jiumi/releases/latest)** · [使用指南](https://jiumi.ybblab.com/download/) · [官网](https://jiumi.ybblab.com)
+**[下载 APK](https://github.com/libai4hao/Jiumi/releases/latest)** · [使用指南](https://jiumi.ybblab.com/download/) · [官网](https://jiumi.ybblab.com)
 
 <sub>Android 11 及以上 · 64 位 ARM · 安装包约 6 MB · <a href="LICENSE">Apache 2.0</a></sub>
 
@@ -15,7 +15,7 @@
 
 </div>
 
-> **本仓是个人构建。** 这是 [ybblab/Jiumi](https://github.com/ybblab/Jiumi) 的个人分支，安装包用独立的自签证书签名，与上游官方包同包名、签名不同，两者不能互相覆盖安装或升级。上方「下载 APK」指向上游 Releases；本仓的构建产物见[本仓 Releases](https://github.com/libai4hao/Jiumi/releases)。
+> **本仓是个人构建。** 这是 [ybblab/Jiumi](https://github.com/ybblab/Jiumi) 的个人分支，安装包用独立的自签证书签名，与上游官方包同包名、签名不同，两者不能互相覆盖安装或升级。上方「下载 APK」指向[本仓 Releases](https://github.com/libai4hao/Jiumi/releases/latest)；上游官方发布见 [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest)。
 
 ## 界面速览
 
@@ -117,7 +117,7 @@ Android 在应用运行时会产生权限访问记录、连接表、系统跟踪
 
 ## 下载与开始监测
 
-1. 在运行 Android 11 或更高版本的 64 位 ARM 手机上，从 [GitHub Releases](https://github.com/ybblab/Jiumi/releases/latest) 下载并安装 APK。
+1. 在运行 Android 11 或更高版本的 64 位 ARM 手机上，从 [GitHub Releases](https://github.com/libai4hao/Jiumi/releases/latest) 下载并安装 APK。
 2. 首次打开时选择启动方式。推荐使用无线调试：连接 Wi-Fi，按引导允许通知、开启开发者选项，并在揪咪的通知里输入系统显示的 6 位配对码。通知栏输不了时，在第 3 步点「通知栏输不了配对码？」，改用分屏、小窗或快捷设置磁贴输入。手机已开启 ADB 端口时，也可以选择网络调试。
 3. 到「监测」页点「开始监测」。监测期间通知栏会显示常驻通知，可以从通知或 App 停止监测。
 

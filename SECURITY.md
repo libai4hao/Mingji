@@ -39,7 +39,7 @@
 - 配对端口与调试端口在连接建立后向系统查询对端套接字的属主 UID：属于普通应用（UID ≥ 10000，且不是揪咪自己）时拒绝继续，配对码不会发出。本机地址只说明"连的是这台手机"，不能说明对端是系统的调试服务，所以需要这一步；系统无法回答时（首次配对前尚未获得「使用情况访问」权限）不拒绝。
 - 探针不注入、不 hook、不改写其他应用行为；DNS 走本地 VPN 时只处理 DNS 查询，并原样转发给当前网络的 DNS 服务器。
 - 记录只在本机：`allowBackup=false`，不上传、无账号；应用发起的网络请求只有更新检查（可关闭）。
-- 导出的 zip 由用户自行保管；诊断文件只含手机型号、启动方式与日志，不含记录内容。
+- 导出的 zip 由用户自行保管；诊断文件只含版本、手机型号、启动方式（含配对状态）、报告与控制器构建耗时和日志，不含记录内容。
 - 事件缓冲放在 `/data/local/tmp/<包名>`：启动命令先 `umask 077` 再建目录并 `chmod 700`，缓冲文件因此只有 shell 可读；揪咪不直接读磁盘上的这些文件，而是经探针 Binder 分页取走。
 
 **残余风险**（已在文档与界面说明）：
@@ -109,7 +109,7 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 - once a pairing or debugging connection is open, the UID that owns the socket on the far side is asked of the system: when it is an ordinary app (UID 10000 or more, and not Jiumi itself) the connection is refused before the pairing code is sent. A local address only says the connection stays on this phone, not that the other end is the system's debugging service, which is why this step is needed; when the system cannot tell (usage access not granted yet, before the first pairing) the connection is not refused;
 - the monitor does not inject, hook or alter other apps; the local VPN handles DNS queries only and forwards them to the network's own DNS server;
 - records stay on the phone: `allowBackup=false`, no account, no upload; the app's only request is the update check, which can be turned off;
-- the exported zip is the user's to keep; the diagnostics file holds the phone model, how the monitor was started, how long a report and the app's own controller took to build, and the log, never records;
+- the exported zip is the user's to keep; the diagnostics file holds the app version, the phone model, how the monitor was started (including pairing state), how long a report and the app's own controller took to build, and the log, never records;
 - the event buffer sits in `/data/local/tmp/<package>`: the start command sets `umask 077` before creating the directory and then `chmod 700`, so the files are readable only by shell; the app never reads them from disk and pages through the monitor's binder instead.
 
 **Residual risks** (stated in the documentation and the UI):

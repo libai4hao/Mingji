@@ -7,7 +7,7 @@
 アプリが前面とバックグラウンドで何をしているかを確かめ、残すか、制限するか、無効化やアンインストールをするかを決められます。
 <br>Root もパソコンも不要で、記録はスマートフォン内に保存されます。
 
-**[APK をダウンロード](https://github.com/ybblab/Jiumi/releases/latest)** · [ガイド](https://jiumi.ybblab.com/en/download/) · [ウェブサイト](https://jiumi.ybblab.com/en/)
+**[APK をダウンロード](https://github.com/libai4hao/Jiumi/releases/latest)** · [ガイド](https://jiumi.ybblab.com/en/download/) · [ウェブサイト](https://jiumi.ybblab.com/en/)
 
 <sub>Android 11 以降 · ARM64 · APK 約 6 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
 
@@ -15,7 +15,7 @@
 
 </div>
 
-> **このリポジトリは個人ビルドです。** [ybblab/Jiumi](https://github.com/ybblab/Jiumi) の個人的なフォークで、APK は独自に生成した証明書で署名しています。パッケージ名は公式版と同じですが署名鍵が異なるため、互いに上書きインストールやアップデートはできません。上の「APK をダウンロード」は公式のリリースへのリンクです。このフォークのビルドは[このリポジトリのリリース](https://github.com/libai4hao/Jiumi/releases)にあります。
+> **このリポジトリは個人ビルドです。** [ybblab/Jiumi](https://github.com/ybblab/Jiumi) の個人的なフォークで、APK は独自に生成した証明書で署名しています。パッケージ名は公式版と同じですが署名鍵が異なるため、互いに上書きインストールやアップデートはできません。上の「APK をダウンロード」は[このリポジトリのリリース](https://github.com/libai4hao/Jiumi/releases/latest)へのリンクです。上流プロジェクトの公式リリースは [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest) にあります。
 
 > 本ページは英語版の翻訳です。
 
@@ -119,7 +119,7 @@ Android は、アプリの実行に伴って権限アクセス記録、接続テ
 
 ## ダウンロードしてモニタリングを開始する
 
-1. Android 11 以降の ARM64 スマートフォンで、[GitHub Releases](https://github.com/ybblab/Jiumi/releases/latest) から APK をダウンロードしてインストールします。
+1. Android 11 以降の ARM64 スマートフォンで、[GitHub Releases](https://github.com/libai4hao/Jiumi/releases/latest) から APK をダウンロードしてインストールします。
 2. Jiumi を初めて開いたときに起動方法を選択します。推奨されるワイヤレスデバッグの場合は、Wi-Fi に接続し、セットアップに従って通知を許可し、開発者向けオプションをオンにして、Jiumi の通知にシステムの 6 桁のペアリングコードを入力します。通知から入力できない場合は、ステップ 3 で “Can’t type in the notification?” をタップし、分割画面、小さいウィンドウ、またはクイック設定タイルからコードを入力します。ADB ポートがすでに開いている場合は、ネットワークデバッグも選べます。
 3. Monitor ページで Start monitoring をタップします。モニタリング中は常駐通知が表示されます。モニタリングは通知またはアプリから停止できます。
 

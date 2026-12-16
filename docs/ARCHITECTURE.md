@@ -1,6 +1,6 @@
 # 架构设计
 
-本文说明揪咪各部分的职责边界、进程与权限模型、数据流和关键不变量。功能范围与使用说明见 [README](../README.md)；威胁模型见 [SECURITY](../SECURITY.md)；表结构与事件格式见 [DATA_MODEL](DATA_MODEL.md)；系统版本与连接方式差异见 [COMPATIBILITY](COMPATIBILITY.md)。
+本文说明揪咪各部分的职责边界、进程与权限模型、数据流和关键不变量。产品需求范围见 [PRD](PRD.md)；代码文件导航见 [CODE_MAP](CODE_MAP.md)；功能范围与使用说明见 [README](../README.md)；威胁模型见 [SECURITY](../SECURITY.md)；表结构与事件格式见 [DATA_MODEL](DATA_MODEL.md)；系统版本与连接方式差异见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 1. 组件与进程边界
 
@@ -128,3 +128,28 @@ JiumiStore（jiumi.db）
 `AppDetailScreen` 与 `AppManagePanel`（动作按钮、确认框、状态说明、风险面板）；`HomeScreen` 与 `HomeMonitorStrip`（状态卡片与会话条）、`HomeCards`（中断卡、服务卡、关注卡）、`AppListRows`（分组行、排行行、应用行）；`SettingsScreen` 与 `SettingsSubScreens`（主题、语言、排序、缓冲大小、会话列表）。
 
 可信度由 `data/Evidence.kt` 的四档给出（REPORTED/INFERRED/PARTIAL/UNOBSERVED），导出写入说明表，界面用 `EvidenceBadge` 在时间线每条记录、记录详情页抬头、应用详情的"系统计数"与"网络活动"分节、排行数值旁标出同一套词。
+
+逐文件清单、各包职责与「按任务找入口」见 [CODE_MAP](CODE_MAP.md)。
+
+## 9. 更新与分发链路
+
+更新包不经过 GitHub API，只读一份静态清单 `release.json`；来源与顺序写在 `code/app/src/main/assets/update/mirrors.json`，不写在代码里。
+
+```
+打开应用（或手动检查）
+  └─ Updates.checkIfDue：自动检查默认开启，距上次检查不足 6 小时直接复用缓存
+       └─ 按 mirrors.json 顺序取清单：
+            jsdelivr（provider=direct）→ https://cdn.jsdelivr.net/gh/libai4hao/Jiumi@main/docs/release.json
+            github（provider=github） → releases/latest/download/release.json
+            pan123（占位，enabled=false，不在 Mirrors.PROVIDERS 白名单）
+       └─ ReleaseManifest.parse 校验后才信任：tag = "v" + version_name、
+            package 等于本应用包名、apk 为 .apk 资产名、size_bytes > 0、sha256 为 64 位十六进制、
+            release_notes 的 en/zh 均非空；任一不满足整份拒绝
+       └─ 发现更新：每个版本只提示一次；用户选择后才下载 APK，
+            校验大小、SHA-256、包名与签名证书，并检查目标系统 API 不低于 minSdk，通过后交系统安装器
+```
+
+- `Mirrors.PROVIDERS = {"github", "direct"}`：未知 provider 或缺 `https` 地址会让整份 `mirrors.json` 被拒并退回仅 GitHub；每条镜像可只带清单、只带包或两者。
+- 给人点的下载页（如蓝奏云这类必须浏览器执行脚本的网盘）不放进 `mirrors`，而是独立列表：人工唯一维护处是 `docs/download-pages.json`，发布时由 `code/scripts/release.py verify-apk` 并入 `release.json` 的 `download_pages`；App 读到已发布清单后「关于」页与更新弹窗列出这些页面（更新弹窗显示“或从 <名称> 下载”），无清单缓存时退回 `assets/update/mirrors.json` 的 `downloadPages` 出厂兜底（只放本仓 Releases 页，不放会过期的单包地址）。
+- 静态副本与缓存：`docs/release.json` 是当次发布的静态副本（供连得上 `github.com` 但取不到 release 资产的网络先用它判断版本），发布或回填下载页后需刷新 jsDelivr 缓存（`curl https://purge.jsdelivr.net/gh/libai4hao/Jiumi@main/docs/release.json`），并用 `gh release upload vX.Y.Z docs/release.json --clobber` 覆盖 release 资产，否则仅剩 GitHub 兜底的网络会拿到旧清单。清单中的 `apk` 仍指向 GitHub 资产，所以这条路只解决“检查得到更新”，包体下载依赖网络可达或下载页手动获取。
+- 契约保护：`check_repository.py` 校验 `docs/release.json` 的 `tag`/`apk` 命名，以及 `download_pages` 与 `docs/download-pages.json` 逐项一致（提示运行 `release.py sync-pages`）。

@@ -59,6 +59,8 @@ python3 scripts/check_repository.py --base origin/main
 | `code/core/adb` | 无线调试配对与连接 |
 | `code/third_party/libadb` | 配对所用原生库的来源与构建记录 |
 
+文件级代码地图见 [docs/CODE_MAP.md](docs/CODE_MAP.md)，产品需求见 [docs/PRD.md](docs/PRD.md)，架构与数据口径见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [docs/DATA_MODEL.md](docs/DATA_MODEL.md)。
+
 ### 规则与文案
 
 - 新增类别、操作或被跟踪的方法时，同时在 `values/strings.xml`（英文）和 `values-zh/strings.xml`（中文）补齐名称与说明。
@@ -156,6 +158,8 @@ The database and spool-sync tests run on the Android runtime Robolectric provide
 | `code/core/probe` | The monitor that runs as the shell user, and its AIDL interface |
 | `code/core/adb` | Wireless debugging pairing and connection |
 | `code/third_party/libadb` | Source and build records for the native pairing library |
+
+The file-by-file code map is [docs/CODE_MAP.md](docs/CODE_MAP.md), the product requirements are in [docs/PRD.md](docs/PRD.md), and the architecture and data model are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DATA_MODEL.md](docs/DATA_MODEL.md).
 
 ### Rules and wording
 

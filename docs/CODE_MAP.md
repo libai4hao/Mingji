@@ -1,0 +1,245 @@
+# 代码地图
+
+本文是仓库的导航图：模块怎么分、一件事从系统到界面经过哪些文件、想改某个功能该从哪里入手。设计意图与不变量见 [ARCHITECTURE](ARCHITECTURE.md)，产品需求见 [PRD](PRD.md)，表与事件格式见 [DATA_MODEL](DATA_MODEL.md)，系统差异见 [COMPATIBILITY](COMPATIBILITY.md)，威胁模型见 [SECURITY](../SECURITY.md)，构建与提交约定见 [CONTRIBUTING](../CONTRIBUTING.md)。
+
+当前基线：版本 `0.15.9`（versionCode 38，协议版本 `ProbeProtocol.VERSION`、数据库版本 `JiumiStore.VERSION = 11`）。
+
+## 1. 仓库总览
+
+```
+Jiumi-main/
+├── code/
+│   ├── app/                    # 应用：界面、数据库、判定、导出、更新（Android application）
+│   ├── core/probe/             # 以 shell 身份运行的探针（Android library，含 AIDL 与单测）
+│   ├── core/adb/               # 无线调试配对、mDNS 发现与连接（Android library，含 libadb.so）
+│   ├── third_party/libadb/     # libadb 原生库的来源、构建脚本与溯源记录
+│   ├── scripts/                # 仓库契约与发布脚本（Python）
+│   ├── gradle/                 # 版本目录 libs.versions.toml
+│   ├── build.gradle.kts / settings.gradle.kts / gradle.properties
+│   └── gradlew / gradlew.bat
+├── docs/                       # 架构、产品、数据、兼容性、ADR、发布清单、多语言 README 与图片
+├── .github/workflows/          # ci.yml（契约/单测/lint/构建）、release.yml（发布）
+├── README.md                   # 中文主 README
+├── CHANGELOG.md                # 变更记录（应用内英文更新说明来源于此）
+├── CONTRIBUTING.md             # 贡献约定（中英）
+├── SECURITY.md                 # 安全政策（中英）
+├── NOTICE / LICENSE / .gitignore / .gitattributes
+```
+
+| 模块 | 构建 | 职责 | 单测 |
+|---|---|---|---|
+| `code/app` | Android application，`compileSdk=35`、`minSdk=30`、`targetSdk=35`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，360 例 |
+| `code/core/probe` | Android library（`com.ybblab.jiumi.probe`），含 `IProbeService.aidl` | 独立进程 `jiumi_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，151 例 |
+| `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，117 例 |
+
+测试合计 628 例（0.15.9 实测，`:app` 含 debug/release 两个变体各跑 360 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+
+## 2. 三条主干链路
+
+### 2.1 监测数据：系统信号 → 缓冲 → 数据库 → 报告/导出
+
+```
+ProbeMain（app_process 启动，shell）
+  ├── AccessWatcher / AccessPolls / AppAccess       AppOps 访问（含前后台、屏幕状态、拒绝）
+  ├── EventLogWatcher                              进程启动及启动原因（logcat event 标签，阻塞读取）
+  ├── ConnectionWatcher / ProcNet                  连接表快照（默认 5 秒）
+  ├── PerfettoTracer / BinderCalls / NetworkPackets Binder 调用与 Android 14+ 按连接流量
+  └── AppOpsHistory / DiscreteHistory               系统保留的计数与逐条历史
+        │ 写入
+        ▼
+EventSpool（/data/local/tmp/<包名>，按序号分段、JSON 行、epoch）
+        │  IProbeService.readEvents（AIDL 分页；app 侧 ProbeClient）
+        ▼
+JiumiSync.pullEvents（游标、epoch、lost 缺口、失败重试）
+  + 系统历史（readDiscreteHistory / readHistoricalOps）→ JiumiStore
+        ▼
+JiumiStore（jiumi.db，版本 11）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
+        ├── MonitorController.state（UiState.ledger / activity / live）→ Compose 界面
+        └── LogExport（ZIP：timeline.csv、raw/*、sessions.csv、summary.md、app/profile.json…）
+```
+
+### 2.2 启动、连接与恢复
+
+```
+JiumiApp.onCreate → 预热 MonitorController
+MonitorController.startMonitor / resumeInterrupted
+  ├── access/AccessMethod：WIRELESS（核心是 core/adb 的 AirModePairingManager）、NETWORK（NetworkAdb）、SHIZUKU（ShizukuShell/ShizukuShellService）、ROOT（RootShell）
+  ├── ProbeLaunch（shell 命令启动 app_process，包名校验）
+  ├── ProbeClient（校验探针 Binder：EXTRA_UID/EXTRA_PACKAGE/EXTRA_SOURCE/EXTRA_UPDATED_AT/协议版本）
+  └── 会话与状态：ResumeReceiver / ResumeRules、MonitorStartRules、MonitorNoticeRules、MonitorRefreshRules、MonitorWindows
+```
+
+### 2.3 应用管理：用户确认 → 探针执行 → 回读 → 记账
+
+```
+AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
+  → MonitorController.manage() / appAccess() / background()
+     （先确认监测在运行，否则返回 NO_MONITOR；管理锁内执行）
+  → IProbeService（ProbeService.kt）→ 校验 enforceOwner()
+      ├── AppAccess.kt（停用/启用、权限与 app-op 改动、批量控制、网络防火墙、后台限制）
+      ├── SystemRemoval.kt（所有用户卸载预装应用，含先移除更新回退）
+      ├── PackageDump / PackageApks / PackageInventory / PackagePermissions / PackageProtection / PackageEnabledChange
+      ├── BackupIntegrity / PackageApks（卸载备份生成与恢复校验）
+      └── Shell.kt / ShellContext.kt / SystemRemoval 的 pm 回落
+  → 回读系统状态 → JiumiStore.user_action / package_event → OwnedChanges / Freezes / Restricted / UI 文案
+```
+
+## 3. `code/app` 地图
+
+包根：`code/app/src/main/java/com/ybblab/jiumi/`。
+
+### 3.1 入口、生命周期与通知
+
+| 文件 | 职责 |
+|---|---|
+| `JiumiApp.kt` | Application：装配偏好、数据库、DNS、控制器；`onCreate` 在 IO 线程预热 `controller`，记录 `controllerBuiltMs`（写入诊断） |
+| `MainActivity.kt` | 唯一 Activity：Compose 页面栈与路由（见 3.6）、3 秒前台实时刷新、首次设置门禁、启动时更新检查与弹窗 |
+| `MonitorController.kt` | 核心协调器（约 2045 行）：监测生命周期、启动/停止/恢复、事件同步、报告重建、会话、配对与连接、应用管理调用、诊断、导出入口；对外暴露 `state: StateFlow<UiState>` 与动作 |
+| `MonitorStartRules.kt` / `MonitorNoticeRules.kt` / `MonitorRefreshRules.kt` / `MonitorWindows.kt` / `ResumeRules.kt` | 从控制器拆出的纯判定：启动与恢复、常驻通知文案、刷新/清理节奏、时间窗口、恢复触发 |
+| `MonitorNotice.kt` / `MonitorNotificationService.kt` | 监测常驻通知（时长、摘要、停止按钮）、提醒通知、通知权限与点击路由 |
+| `ResumeReceiver.kt` | 接收 `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`，按 `ResumeRules` 恢复未结束会话 |
+| `PairingTileService.kt` | 快捷设置磁贴：触发配对引导/输入面板 |
+| `AppPreferences.kt` | 主题、语言、引导完成、隐藏最近任务等偏好 |
+| `Footprint.kt` | 探针进程资源占用（PSS、CPU、运行时长）模型与解析；探针诊断接口返回 |
+
+### 3.2 `access/`
+
+| 文件 | 职责 |
+|---|---|
+| `AccessMethod.kt` | 四种启动方式（WIRELESS/NETWORK/SHIZUKU/ROOT）的枚举与启动抽象 |
+| `RootShell.kt` | root shell 启动探针；应用管理在 root 身份下经 `asRoot` 执行 |
+| `ShizukuShell.kt` / `ShizukuShellService.kt` | Shizuku 状态探测与 shell/root 通道；`ShizukuShellService` 是 Shizuku 拉起的小型辅助服务（AIDL：`aidl/.../IShizukuShellService.aidl`） |
+
+### 3.3 `data/`：存储、同步、报告与判定
+
+| 分组 | 文件与职责 |
+|---|---|
+| 存储 | `JiumiStore.kt`（SQLite 表结构 v11、迁移、查询、写入、清理）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
+| 同步 | `JiumiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；系统逐条历史与分时段计数写入） |
+| 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace 缺口判定）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
+| 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |
+| 证据 | `Evidence.kt`（四档 `reported`/`inferred`/`partial`/`unobserved` 与界面/导出口径） |
+| 应用管理 | `AppManagement.kt`（`ManageAction` 枚举、可执行性判断、保护名单与角色判断）；`Restrictions.kt`（联网、待机分组、省电豁免、后台 app-op 限制及回读状态）；`NetworkManagement.kt`（重启后重建用户选择的防火墙规则）；`SpecialAccess.kt` / `PermissionOverview.kt` / `PermissionGroups.kt`（特殊权限、权限概览与分组）；`OwnedChanges.kt`（“我改过的”只列已回读生效的项）；`Freezes.kt` / `FreezeWatch.kt`（自动停用回读与重冻结看护）；`SessionBook.kt`（会话开合与改动计数） |
+| 备份 | `AppBackups.kt`（应用外部目录 `backups/<包名>/` 的 APK 备份与身份清单）；`BackupApks.kt`（探针列出的单个安装信息模型） |
+| 导出 | `LogExport.kt`（ZIP 组装：timeline.csv、raw/*、sessions.csv、summary.md、app/profile.json、README.txt、诊断文件）；`Csv.kt`（RFC 4180 与公式注入防护） |
+| 网络与域名 | `NetworkUsage.kt`（系统按 uid 流量统计）；`NetCorrelation.kt`（连接与访问的时间关联）；`DomainNames.kt`（同一 uid 的连接匹配此前域名查询） |
+| 分类与排序 | `AppKinds.kt`（third_party/preinstalled/system_app/system）；`AppListOrder.kt`（应用列表筛选与排序规则）；`PackageOwners.kt`（仅在 UID 唯一归属时解析包名）；`Notice.kt`（通知摘要与关注提醒去重键） |
+
+### 3.4 `dns/`（可选域名记录）
+
+`DomainCapture.kt`（用户开关与授权状态持久化）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（多网络时上游 DNS 选择）、`DomainNotice.kt`（“正在记录域名”独立通知）、`DomainResume.kt`（重启/更新后是否自动恢复）。
+
+### 3.5 `update/`（更新与分发）
+
+`Updates.kt`（读取 `release.json`：校验 tag/版本/包名/APK 名/大小/SHA-256；最多每 6 小时自动检查一次，可关闭；下载、校验、交系统安装器；持有已发布下载页列表）、`Mirrors.kt`（解析 `assets/update/mirrors.json` 的 `mirrors` 与 `downloadPages`、`release.json` 的 `download_pages`、白名单 `PROVIDERS = {"github", "direct"}`、合并发布页与出厂兜底）、`VersionComparator.kt`（SemVer 2.0 比较）。
+
+### 3.6 `ui/`（Compose 界面）
+
+三个顶层标签：`Tab.MONITOR`（监测）、`Tab.APPS`（应用）、`Tab.SETTINGS`（设置），由 `Tabs.kt` 的 `TabScaffold` 绘制。首次启动未完成引导时由 `SetupScreen` 占据根层；完成后页面栈路由在 `MainActivity.kt`：`app:`、`apex:`、`access:`、`log:`、`group:`、`attention:`、`settings:`、`theme`、`language`、`app-sort`、`spool`、`sessions`、`export`、`export-app:`、`profile:`、`background:`、`restrictions:`、`about`、`licenses`、`notice:`、`pairing`、`pairing-options`、`pairing-code`、`network-adb`、`monitoring-exclusions`、`network-management`、`permission-overview`、`special-access`、`owned-changes`。通知点击可携带 `ROUTE_MONITOR` 或 `ROUTE_ATTENTION*` 直达（`MonitorNotice.kt`）。
+
+| 页面/区域 | 文件 |
+|---|---|
+| 首次设置与配对 | `SetupScreen.kt`、`PairingScreen.kt`、`PairingOptionsScreen.kt`、`PairingCodeScreen.kt`、`PairingCodePad.kt`、`PairingGuideAnimation.kt`、`PairingTilePanel.kt`、`NetworkAdbScreen.kt` |
+| 监测标签（首页） | `HomeScreen.kt`（总览与范围切换）、`HomeMonitorStrip.kt`（监测状态卡/会话条）、`HomeCards.kt`（中断/服务/关注卡）、`ActivityChart.kt`（曲线与热力图）、`Timeline.kt`（时间线组件） |
+| 监测明细页 | `GroupScreen.kt`（按类型分组）、`AttentionScreen.kt`（关注项）、`LogDetailScreen.kt` / `LogRows.kt`（记录详情与行样式） |
+| 应用标签与详情 | `AppsScreen.kt`（分组/筛选/搜索/排序）、`AppListRows.kt`、`AppDetailScreen.kt`（应用总览）、`AppProfileScreen.kt`（应用档案）、`AppAccessScreen.kt`（权限管理与系统开关）、`AppBackgroundScreen.kt`（后台限制与运行状态）、`RestrictionScreen.kt`（单项限制详情）、`AppManagePanel.kt`（管理动作、确认框、备份/恢复/整机卸载说明） |
+| 设置 | `SettingsScreen.kt`（六节：连接、监测、通知、日志、应用管理、高级；以及主题/语言/关于入口）、`SettingsSubScreens.kt`（主题、语言、应用排序、缓冲上限、监测记录列表）、`MonitoringExclusionsScreen.kt`、`SpecialAccessScreen.kt`、`PermissionOverviewScreen.kt`、`OwnedChangesScreen.kt`、`NetworkManagementScreen.kt`、`ExportScreen.kt` |
+| 关于与更新 | `AboutScreen.kt`（版本、检查更新、手动下载页列表、开源许可、免责声明） |
+| 通用组件 | `Components.kt`、`Charts.kt`、`EvidenceBadge.kt`、`FastScroller.kt`、`HidingTopBar.kt`、`LiquidGlass.kt`、`Strings.kt`、`AppLabels.kt`、`AccessUi.kt`；`theme/`（Color/IconSize/Shape/Theme/Typography）；`icons/JiumiIcons.kt` |
+
+## 4. `code/core/probe` 地图
+
+包：`code/core/probe/src/main/java/com/ybblab/jiumi/probe/`；AIDL：`src/main/aidl/com/ybblab/jiumi/probe/IProbeService.aidl`。
+
+| 分组 | 文件与职责 |
+|---|---|
+| 入口与协议 | `ProbeMain.kt`（`app_process` 入口：校验 uid=2000 与包名、写 `start`/`alive`/`stop`，启动/监督各采集器）；`ProbeService.kt`（`IProbeService` 实现：读事件/历史/包信息、配置、诊断，以及应用管理与恢复动作；`enforceOwner()` 校验调用 UID）；`ProbeProtocol.kt`（`VERSION`、常量、`isPackageName`）；`ProbeLaunch.kt`（App 侧启动/停止 shell 命令与 `umask 077`、`chmod 700`）；`ProbeClient.kt`（App 侧校验并接收探针 Binder） |
+| 事件缓冲 | `EventSpool.kt`（`/data/local/tmp/<包名>` 下按序号分段追加、分页读取、裁剪、epoch） |
+| AppOps 采集 | `AccessWatcher.kt`（约 5 秒轮询 AppOps，观察在其他应用上的权限使用）；`AccessPolls.kt`（无法观察时用前后快照差分推断新访问）；`AppAccess.kt`（应用管理的权限/app-op/防火墙/后台限制读写与回读）；`DiscreteHistory.kt`（Android 11 的 `--include-discrete` 读取）；`AppOpsHistory.kt` / `AppOpsHistoryTable.kt`（分时段历史计数解析与分页） |
+| 跟踪采集 | `PerfettoTracer.kt`（连续 Perfetto 会话、失败写 `trace` 通知）；`BinderCalls.kt`（从 trace 提取 AIDL 调用与线程）；`NetworkPackets.kt`（Android 14+ 包元数据聚合为连接字节数） |
+| 连接与进程 | `ConnectionWatcher.kt`（内核 socket 表快照，默认 5 秒，可配 2–60 秒）；`ProcNet.kt`（`/proc/net` 解析）；`ProcessTreeScan.kt`；`EventLogWatcher.kt`（阻塞 logcat 读进程启动与原因）；`UidStates.kt` / `StateHistory.kt`（事件时刻的进程重要性/屏幕状态）；`ObservationBucket.kt`（相同状态下重复观察合并） |
+| 辅助 | `LocationProviders.kt`、`MonitoringExclusions.kt`（白名单共享格式）、`Shell.kt`、`ShellContext.kt`（shell 身份 Context/AttributionSource）、`DumpText.kt`、`ProtoCursor.kt` |
+| 应用管理与恢复 | `PackageDump.kt`（`dumpsys package` 解析）、`PackageApks.kt`（安装 APK 列表与身份令牌，流式导出备份）、`PackageInventory.kt`、`PackagePermissions.kt`、`PackageProtection.kt`（仅识别 ColorOS 两条拒绝原文）、`PackageEnabledChange.kt`（变更前后身份核对）、`UidStates.kt`、`SystemRemoval.kt`（`IPackageInstaller.uninstall` 反射实现所有用户卸载与移除更新，回落 `pm uninstall`）、`BackupIntegrity.kt`（备份包名/版本/签名/哈希校验） |
+
+## 5. `code/core/adb` 地图
+
+包：`code/core/adb/src/main/java/com/ybblab/jiumi/adb/`。
+
+| 分组 | 文件与职责 |
+|---|---|
+| 配对编排 | `AirModePairingManager.kt`（约 815 行：配对、发现、通知、重连、持久化与恢复的总编排）；`AdbConnectAttempt.kt`（一次开 shell 尝试：候选端点顺序、密钥、健康/身份校验、回环端口核对，带代际守卫）；`AdbConnectAttempt` 的纯规则在 `AirAdbPortPolicy.kt` / `AirAdbConnectionFailurePolicy.kt` |
+| 协议与密钥 | `AirPairingClient.kt`（ADB 无线配对协议：TLS → keying material → SPAKE2 → PeerInfo）；`AirAdbClient.kt`（ADB 连接/认证/shell 命令与退出码）；`AirAdbKey.kt`（ADB 密钥生成与签名）；`AirAdbKey`/`libadb.so` 与 `third_party/libadb` 溯源对应 |
+| 发现 | `AirMdnsDiscovery.kt`（Android 14+ 用 `registerServiceInfoCallback`，11–13 回落 `resolveService`）；`PairingSearch.kt`（配对对话框搜索生命周期：实例、重扫节奏、代际守卫）；`PairingSearchRules`（同文件） |
+| 状态与信任 | `PairingStateMachine.kt`（纯状态机）；`PairingTrust.kt`（配对信任与端口记忆）；`LoopbackRecords.kt`（本机端口记录与 `LoopbackPortRules`、`LoopbackAdbPort.kt`）；`EarlyConnectWatch.kt`（配对期间旁听连接广播，只观察不开 TCP）；`PairingLog.kt` |
+| 网络调试 | `NetworkAdb.kt`（连接本机已开启的经典 ADB 端口，不改 adbd）；`PortOwner.kt`（`ConnectivityManager.getConnectionOwnerUid` 判断对端是否普通应用，`isAnotherApp` 排除自身与 root/shell） |
+| 通知与失败 | `AirModeNotificationController.kt`、`AirModePairingReceiver.kt`、`LocalizedNotifications.kt`、`AirPairingFailure.kt`、`AirPairingFailureMessage.kt`、`PairingContext.kt`（`moe.shizuku.manager.adb` 兼容类） |
+
+## 6. 资源、原生与第三方
+
+| 路径 | 内容 |
+|---|---|
+| `code/app/src/main/assets/rules/access_categories.json` | 12 个一级分组、56 个类别：`ops`（AppOps）与 `calls`（Binder 方法/ContentProvider 操作）、`recordedAs`、`checkedOps`、`activeOnlyOps`、`callConfirmedOps`、`providerOperations` |
+| `.../rules/attention.json` | 4 条关注项（`sent_in_background`、`background`、`frequent`、`frequent_denied`）、阈值与类别特例、`routineKinds`、`locationProviderCategories`、`onBehalfAttributions` |
+| `.../rules/manage.json` | 应用管理保护名单：`sharedUsers`、`corePackages`、`protectedPackages`、`cautionPackages`、`cautionPrefixes` |
+| `.../rules/app_ops.json` | 厂商 app-op 名称映射 |
+| `.../rules/permission_groups.json` | 权限概览的分组定义（location、camera、microphone 等 11 组） |
+| `.../assets/update/mirrors.json` | 更新来源顺序（`jsdelivr` direct、`github`，占位 `pan123` 关闭）与出厂兜底 `downloadPages`（仅发布页） |
+| `.../assets/about/acknowledgements.json` | 关于页致谢名单 |
+| `.../assets/licenses/` | lucide 图标许可 |
+| `code/app/src/main/res/` | `values`（英文，含 strings/colors/themes）、`values-zh`（中文）、`values-night`；drawable/mipmap/layout/xml（`file_paths.xml`、`data_extraction_rules.xml`）；无其他语言 |
+| `code/app/src/main/cpp/shell_launcher.c` + `CMakeLists.txt` | 打包进 APK 的小型原生启动器（`jiumi_shell`），用于从安装包目录以 shell 身份拉起 `app_process` |
+| `code/third_party/libadb/` | `README.md`、`source.lock.json`、`provenance.json`、`build_android.py`、`CMakeLists.txt`；产出预编译 `libadb.so`，由 `check_repository.py` 校验哈希 |
+| `code/app/src/main/AndroidManifest.xml` | 权限（WRITE_SECURE_SETTINGS、PACKAGE_USAGE_STATS、RECEIVE_BOOT_COMPLETED、FOREGROUND_SERVICE*、QUERY_ALL_PACKAGES、GET_INSTALLED_APPS、INTERNET、REQUEST_INSTALL_PACKAGES）、服务（监测通知、DomainVpnService、PairingTileService、ShizukuProvider、ResumeReceiver、FileProvider）、`allowBackup=false` |
+
+## 7. 脚本、构建与 CI
+
+| 文件 | 作用 |
+|---|---|
+| `code/scripts/check_repository.py` | 仓库契约检查：`version_errors`（AIDL 契约/协议版本、数据库版本与迁移步骤随改动递增）、`localization_errors`（中英字符串键对齐）、`rule_field_errors`（规则文件字段完整性）、`native_provenance_errors`（libadb 溯源哈希）、`readme_errors`（11 语言 README 标题与表格行数同中文版）、`manifest_errors`（`docs/release.json` 的 tag/apk 名及 `download_pages` 与 `docs/download-pages.json` 一致）、`repository_errors`（未跟踪被忽略文件） |
+| `code/scripts/test_repository.py` | 上述契约脚本的自测（10 例） |
+| `code/scripts/release.py` | 发布工具：`identity --tag vX.Y.Z --output DIR`（校验 tag 与 Gradle versionName/versionCode 并生成两语说明）、`verify-apk`（校验签名 APK 的包名/版本/对齐/证书并写 `release.json`，并入 `docs/download-pages.json`）、`check-body`、`sync-pages`（把下载页回填到 `docs/release.json`） |
+| `code/gradle/libs.versions.toml` | 依赖版本目录（Compose、Kotlin、AGP、Robolectric、Conscrypt/Shizuku 等） |
+| `code/app/build.gradle.kts` | 签名、`abiFilters arm64-v8a`、NDK `28.2.13676358`、CMake `3.22.1`、`BuildConfig.REPOSITORY` 等 |
+| `.github/workflows/ci.yml` | 每次 push/PR：Python 契约单测与 `check_repository.py` → Temurin 17 → `:core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease` |
+| `.github/workflows/release.yml` | 标签发布流水线（release.py 配合的正式发布构建） |
+
+## 8. 测试地图
+
+- `code/app/src/test/java/com/ybblab/jiumi/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录与恢复；`update/` 覆盖版本比较、镜像/下载页解析与发布清单；`ui/OpenedLogsTest`。
+- `code/core/probe/src/test/.../probe/`：探针启动命令、spool、AppOps 解析（discrete/history/table）、事件日志、连接与包元数据、备份完整性、包 dump/权限/保护、SystemRemoval、ProtoCursor 等。
+- `code/core/adb/src/test/.../adb/`：配对状态机、配对决策/报文、信任、搜索规则、mDNS 解析、回环端口、密钥、连接失败策略、ADB shell 回复等。
+
+常用校验命令见 [CONTRIBUTING](../CONTRIBUTING.md)「构建与测试」；Windows 下需显式指定 JDK 17（如 `JAVA_HOME`）并运行 `.\gradlew.bat`。
+
+## 9. 按任务找入口
+
+| 想改什么 | 从哪里开始 | 同时要改/注意 |
+|---|---|---|
+| 新增/调整一类权限访问 | `assets/rules/access_categories.json`；`data/AccessRules.kt`；`data/Report.kt`、`data/Activity.kt` | `values/strings.xml` 与 `values-zh/strings.xml` 的 `cat_`/`group_` 文案、`docs/DATA_MODEL.md`、规则字段检查 |
+| 新增关注规则/阈值 | `assets/rules/attention.json`；`data/AttentionRules.kt` | 两语文案；`Report`/`Activity` 的命中计算与单测 |
+| 增加一种应用管理动作 | `data/AppManagement.kt`（`ManageAction`）；`MonitorController.manage/appAccess/background`；`core/probe` 的 `ProbeService` + `AppAccess.kt` 或 `SystemRemoval.kt` | 回读与记账（`OwnedChanges`/`Restrictions`）、两语文案、导出说明、探针协议版本如变更 AIDL |
+| 改监测生命周期/启动恢复 | `MonitorController.kt`、`MonitorStartRules.kt`、`ResumeRules.kt`、`ResumeReceiver.kt`、`MonitorNoticeRules.kt` | 单测 + 真机回归；`docs/ARCHITECTURE.md` 生命周期节 |
+| 改刷新/保留/清理节奏 | `MonitorRefreshRules.kt`、`MonitorController.kt`（`KEPT_DAYS`）、`JiumiStore.kt`、`JiumiSync.kt`（`COUNT_DAYS`） | `docs/DATA_MODEL.md` 保留与清理节 |
+| 改数据库表/版本 | `data/JiumiStore.kt`（`VERSION`、`onCreate`/`onUpgrade`） | 同步更新 `docs/DATA_MODEL.md`；契约脚本会检查版本与迁移步骤是否随动 |
+| 改探针 AIDL / 启动参数 | `core/probe/src/main/aidl/.../IProbeService.aidl`、`ProbeProtocol.kt`、`ProbeLaunch.kt`、`ProbeClient.kt`、`ProbeService.kt` | `ProbeProtocol.VERSION + 1`；契约脚本强制 |
+| 改导出内容 | `data/LogExport.kt` | 单测 `LogExportSummaryTest`、导出说明 `README.txt`、`docs/DATA_MODEL.md` |
+| 改界面某屏 | `ui/` 中对应文件；路由在 `MainActivity.kt` | 两语文案全部走 `strings.xml`；深色主题 |
+| 改更新来源/下载页 | `assets/update/mirrors.json`、`docs/download-pages.json`；`update/Mirrors.kt`、`update/Updates.kt` | `CONTRIBUTING.md`「更新镜像」；`docs/release.json` 用 `release.py sync-pages` 回填 |
+| 发新版本 | 更新版本号与 `CHANGELOG.md` → `release.py identity` → 构建签名 APK → `release.py verify-apk` → 提交 `docs/release.json` → 上传 release 资产与 APK → 刷新 jsDelivr 缓存 | 流程细节见 `code/scripts/release.py` 与 `CONTRIBUTING.md` |
+| 改后台/权限限制类别 | `data/Restrictions.kt`、`AppBackgroundScreen.kt`、`RestrictionScreen.kt`；探针 `AppAccess.kt` | 回读状态语义（`RestrictionState`）与两语文案 |
+
+## 10. 文档地图
+
+| 文档 | 回答的问题 |
+|---|---|
+| [README](../README.md) / `docs/readme/README.*.md` | 是什么、功能清单、怎么下载与开始监测（11 种语言） |
+| [PRD](PRD.md) | 为谁解决什么问题、功能需求与验收口径、边界与限制 |
+| [ARCHITECTURE](ARCHITECTURE.md) | 组件与进程边界、启动链路、监测生命周期、数据流、信任边界、不变量、失败模式、更新链路、模块现状 |
+| [DATA_MODEL](DATA_MODEL.md) | 数据库表、事件格式、系统记录格式、保留清理、证据分级、时间口径 |
+| [COMPATIBILITY](COMPATIBILITY.md) | 支持范围、Android 版本差异、四种连接方式、厂商定制、未在真机验证项 |
+| [SECURITY](../SECURITY.md) | 威胁模型、信任边界、残余风险、漏洞报告方式 |
+| [ADR](ADR/) | 四个关键决策：只观察、回读或如实说不知道、独立 shell 探针、规则放 JSON |
+| [CONTRIBUTING](../CONTRIBUTING.md) | 构建测试、检查脚本、代码结构、更新镜像、提交规范 |
+| [CHANGELOG](../CHANGELOG.md) | 各版本用户可见变化（含 `[Unreleased]`） |
+
+维护约定：新增模块、移动文件、改数据流或新增对外入口时，同步更新本文对应小节；架构级决策写 ADR；用户可见行为变化进 `CHANGELOG.md` 的 `[Unreleased]`。

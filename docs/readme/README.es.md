@@ -7,7 +7,7 @@
 Descubre qué hacen las aplicaciones en primer y segundo plano y decide si conservarlas, restringirlas, deshabilitarlas o desinstalarlas.
 <br>No requiere root ni computadora. Los registros se guardan en el teléfono.
 
-**[Descargar el APK](https://github.com/ybblab/Jiumi/releases/latest)** · [Guía](https://jiumi.ybblab.com/en/download/) · [Sitio web](https://jiumi.ybblab.com/en/)
+**[Descargar el APK](https://github.com/libai4hao/Jiumi/releases/latest)** · [Guía](https://jiumi.ybblab.com/en/download/) · [Sitio web](https://jiumi.ybblab.com/en/)
 
 <sub>Android 11 o posterior · ARM64 · APK de unos 6 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
 
@@ -15,7 +15,7 @@ Descubre qué hacen las aplicaciones en primer y segundo plano y decide si conse
 
 </div>
 
-> **Este repositorio es una compilación personal.** Es una bifurcación personal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Sus APK se firman con un certificado propio, generado localmente: comparten el nombre de paquete de la versión oficial pero no su clave de firma, así que ninguna de las dos puede instalarse encima de la otra ni actualizarla. El enlace «Descargar el APK» de arriba lleva a las versiones oficiales; las compilaciones de esta bifurcación están en las [versiones de este repositorio](https://github.com/libai4hao/Jiumi/releases).
+> **Este repositorio es una compilación personal.** Es una bifurcación personal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Sus APK se firman con un certificado propio, generado localmente: comparten el nombre de paquete de la versión oficial pero no su clave de firma, así que ninguna de las dos puede instalarse encima de la otra ni actualizarla. El enlace «Descargar el APK» de arriba lleva a las [versiones de este repositorio](https://github.com/libai4hao/Jiumi/releases/latest); las versiones oficiales del proyecto original están en [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest).
 
 > Esta página es una traducción del inglés.
 
@@ -119,7 +119,7 @@ El **registro opcional de dominios** usa una VPN local para recibir consultas DN
 
 ## Descargar e iniciar la monitorización
 
-1. En un teléfono ARM64 con Android 11 o posterior, descarga e instala el APK desde [GitHub Releases](https://github.com/ybblab/Jiumi/releases/latest).
+1. En un teléfono ARM64 con Android 11 o posterior, descarga e instala el APK desde [GitHub Releases](https://github.com/libai4hao/Jiumi/releases/latest).
 2. La primera vez que abras Jiumi, elige cómo iniciarlo. Si usas la depuración inalámbrica, que es el método recomendado, conéctate a Wi-Fi y sigue las indicaciones para permitir las notificaciones y activar las opciones de desarrollador. Introduce el código de emparejamiento de seis dígitos que muestra el sistema en la notificación de Jiumi. Si no puedes usar la notificación, toca “Can’t type in the notification?” en el paso 3 e introduce el código en pantalla dividida, en una ventana pequeña o desde el mosaico de Ajustes rápidos. Si ya hay un puerto ADB abierto, también puedes elegir la depuración por red.
 3. Pulsa **Start monitoring** en la pantalla **Monitor**. Mientras la monitorización esté activa, aparecerá una notificación persistente. Puedes detenerla desde la notificación o desde la aplicación.
 
