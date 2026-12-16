@@ -2,12 +2,12 @@
 
 本文是仓库的导航图：模块怎么分、一件事从系统到界面经过哪些文件、想改某个功能该从哪里入手。设计意图与不变量见 [ARCHITECTURE](ARCHITECTURE.md)，产品需求见 [PRD](PRD.md)，表与事件格式见 [DATA_MODEL](DATA_MODEL.md)，系统差异见 [COMPATIBILITY](COMPATIBILITY.md)，威胁模型见 [SECURITY](../SECURITY.md)，构建与提交约定见 [CONTRIBUTING](../CONTRIBUTING.md)。
 
-当前基线：版本 `0.15.9`（versionCode 38，协议版本 `ProbeProtocol.VERSION`、数据库版本 `MingjiStore.VERSION = 13`）。
+当前基线：版本 `0.16.0`（versionCode 39，协议版本 `ProbeProtocol.VERSION = 36`、数据库版本 `MingjiStore.VERSION = 13`）。
 
 ## 1. 仓库总览
 
 ```
-Mingji-main/
+Mingji/
 ├── code/
 │   ├── app/                    # 应用：界面、数据库、判定、导出、更新（Android application）
 │   ├── core/probe/             # 以 shell 身份运行的探针（Android library，含 AIDL 与单测）
@@ -144,7 +144,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 监测明细页 | `GroupScreen.kt`（按类型分组）、`AttentionScreen.kt`（关注项）、`LogDetailScreen.kt` / `LogRows.kt`（记录详情与行样式） |
 | 应用标签与详情 | `AppsScreen.kt`（分组/筛选/搜索/排序）、`AppListRows.kt`、`AppDetailScreen.kt`（应用总览）、`AppProfileScreen.kt`（应用档案）、`AppAccessScreen.kt`（权限管理与系统开关）、`AppBackgroundScreen.kt`（后台限制与运行状态）、`RestrictionScreen.kt`（单项限制详情）、`AppManagePanel.kt`（管理动作、确认框、备份/恢复/整机卸载说明） |
 | 设置 | `SettingsScreen.kt`（六节：连接、监测、通知、日志、应用管理、高级；以及主题/语言/关于入口）、`SettingsSubScreens.kt`（主题、语言、应用排序、缓冲上限、监测记录列表）、`MonitoringExclusionsScreen.kt`、`SpecialAccessScreen.kt`、`PermissionOverviewScreen.kt`、`OwnedChangesScreen.kt`、`ManageLogScreen.kt`、`NetworkManagementScreen.kt`、`ExportScreen.kt` |
-| 关于与更新 | `AboutScreen.kt`（版本、检查更新、手动下载页列表、开源许可、免责声明） |
+| 关于与更新 | `AboutScreen.kt`（版本、构建身份与切换/卸载前导出提醒、检查更新、手动下载页列表、开源许可列表） |
 | 通用组件 | `Components.kt`、`Charts.kt`、`EvidenceBadge.kt`、`FastScroller.kt`、`HidingTopBar.kt`、`LiquidGlass.kt`、`Strings.kt`、`AppLabels.kt`、`AccessUi.kt`；`theme/`（Color/IconSize/Shape/Theme/Typography）；`icons/MingjiIcons.kt` |
 
 ## 4. `code/core/probe` 地图

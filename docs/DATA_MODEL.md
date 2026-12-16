@@ -4,7 +4,7 @@
 
 ## 1. 存储位置与版本
 
-- 数据库：应用私有目录 `mingji.db`，当前版本 **11**（`MingjiStore.VERSION`）。
+- 数据库：应用私有目录 `mingji.db`，当前版本 **13**（`MingjiStore.VERSION`）。
 - 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件，App 读过即删。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件。
 - 卸载备份：为「恢复已卸载应用」保留的安装包，写在应用外部文件目录 `getExternalFilesDir/backups/<包名>/`（`AppBackups.kt`），因为恢复时要由 shell 身份的探针读取并安装；权威的恢复清单仍在应用私有目录。
