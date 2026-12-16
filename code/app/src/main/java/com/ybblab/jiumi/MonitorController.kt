@@ -561,33 +561,58 @@ class MonitorController(
     suspend fun manage(
         pkg: String, action: ManageAction, keepData: Boolean = true, resetUpdates: Boolean = false
     ): ManageResult = withContext(Dispatchers.IO) {
-        if (managedNow(pkg)?.let { action in it.actions } != true) return@withContext ManageResult(ManageStatus.FAILED)
+        val started = System.currentTimeMillis()
+        var auditUid = -1
+        // Every attempt is kept, including failures and ones that never ran, so a high-risk action
+        // can always be traced afterwards: when, what, how it ended, who ran it, how far it reached.
+        fun record(answer: ManageResult, identity: String? = null, detail: String? = null): ManageResult {
+            val ok = answer.status == ManageStatus.DONE || answer.status == ManageStatus.DISABLED || answer.status == ManageStatus.REMOVED
+            store.insertUserAction(
+                JiumiStore.UserAction(
+                    started, auditUid, pkg,
+                    if (ok) Management.recordedAction(action, answer.scope) else action.id,
+                    ok = ok, result = answer.status.name, identity = identity,
+                    scope = Management.recordedScope(action, answer.scope), detail = detail
+                )
+            )
+            return answer
+        }
+        fun detailOf(r: JSONObject?): String? {
+            r ?: return null
+            val output = r.optString("output").takeIf { it.isNotEmpty() }
+            val vendor = r.optString("vendor").takeIf { it.isNotEmpty() && it != output }
+            return listOfNotNull(output, vendor).joinToString("\n").take(4_000).ifEmpty { null }
+        }
+        val first = managedNow(pkg)
+        auditUid = first?.facts?.uid ?: first?.backup?.uid ?: -1
+        if (first?.let { action in it.actions } != true) return@withContext record(ManageResult(ManageStatus.FAILED))
         // Rolling back updates clears every user's data and only fits a whole-phone removal.
         if (resetUpdates && (keepData || action != ManageAction.REMOVE_SYSTEM ||
-                managedNow(pkg)?.facts?.updatedSystemApp != true)
-        ) return@withContext ManageResult(ManageStatus.FAILED)
-        val service = ensureMonitor() ?: return@withContext ManageResult(ManageStatus.NO_MONITOR)
+                first.facts?.updatedSystemApp != true)
+        ) return@withContext record(ManageResult(ManageStatus.FAILED))
+        val service = ensureMonitor() ?: return@withContext record(ManageResult(ManageStatus.NO_MONITOR))
         // The lock is waited for, not for good: a change that holds it and stopped answering would
         // otherwise leave every later change queued behind it with nothing to end the wait. The wait owns
         // the lock: a cancel that lands once the lock is taken still runs the release in the same block.
         val answer = withTimeoutOrNull(MANAGE_LOCK_TIMEOUT_MS) {
             manageLock.lock()
             try {
-                val failed = ManageResult(ManageStatus.FAILED)
-                val m = managedNow(pkg) ?: return@withTimeoutOrNull failed
-                if (action !in m.actions) return@withTimeoutOrNull failed
+                val m = managedNow(pkg) ?: return@withTimeoutOrNull record(ManageResult(ManageStatus.FAILED))
+                auditUid = m.facts?.uid ?: m.backup?.uid ?: auditUid
+                if (action !in m.actions) return@withTimeoutOrNull record(ManageResult(ManageStatus.FAILED))
                 if (action == ManageAction.UNINSTALL) {
                     val pm = context.packageManager
-                    val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return@withTimeoutOrNull failed
+                    val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
+                        ?: return@withTimeoutOrNull record(ManageResult(ManageStatus.FAILED))
                     val icon = runCatching { pm.getApplicationIcon(app).toBitmap(192, 192) }.getOrNull()
                     // The monitor names and streams the APKs; the app never reads a path of its own.
                     val apks = BackupApks.read(service, pkg, app.uid)
-                        ?: return@withTimeoutOrNull ManageResult(ManageStatus.BACKUP_NOT_CREATED)
+                        ?: return@withTimeoutOrNull record(ManageResult(ManageStatus.BACKUP_NOT_CREATED))
                     backups.create(app, app.loadLabel(pm).toString(), icon, apks)
-                        ?: return@withTimeoutOrNull ManageResult(ManageStatus.BACKUP_NOT_CREATED)
+                        ?: return@withTimeoutOrNull record(ManageResult(ManageStatus.BACKUP_NOT_CREATED))
                 }
                 val backupIdentity = if (action == ManageAction.REINSTALL) {
-                    backups.identity(pkg) ?: return@withTimeoutOrNull ManageResult(ManageStatus.BACKUP_UNAVAILABLE)
+                    backups.identity(pkg) ?: return@withTimeoutOrNull record(ManageResult(ManageStatus.BACKUP_UNAVAILABLE))
                 } else ""
                 val response = changePackage(service, pkg, action, backupIdentity, keepData, resetUpdates, m.facts)
                 val ok = response?.optBoolean("ok") == true
@@ -609,34 +634,39 @@ class MonitorController(
                     else -> if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) ManageStatus.UNVERIFIED else ManageStatus.FAILED
                 }
                 if (ok || status == ManageStatus.UNVERIFIED || status == ManageStatus.RESET_ONLY) runCatching { shellPackages() }
-                // The record keeps the change the phone made, not the one asked for, so a narrowed removal
-                // does not later read as the whole phone's.
-                if (ok) store.insertUserAction(
-                    JiumiStore.UserAction(
-                        System.currentTimeMillis(), m.facts?.uid ?: m.backup?.uid ?: -1, pkg, Management.recordedAction(action, scope)
-                    )
-                )
                 appsChanged()
                 refresh()
-                if (!ok) return@withTimeoutOrNull ManageResult(
-                    status,
-                    asRoot = response?.optBoolean("root") == true,
-                    // The phone maker's own refusal, when it wrote one; otherwise left empty.
-                    vendor = response?.optString("vendor")?.takeIf { it.isNotEmpty() },
-                    scope = scope
+                // The record keeps the change the phone made, not the one asked for, so a narrowed removal
+                // does not later read as the whole phone's. An answer lost in transit is not known to be
+                // root or shell, so its identity is left unrecorded.
+                val identity = response?.let { Management.recordedIdentity(it.optBoolean("root")) }
+                val detail = detailOf(response)
+                if (!ok) return@withTimeoutOrNull record(
+                    ManageResult(
+                        status,
+                        asRoot = response?.optBoolean("root") == true,
+                        // The phone maker's own refusal, when it wrote one; otherwise left empty.
+                        vendor = response?.optString("vendor")?.takeIf { it.isNotEmpty() },
+                        scope = scope
+                    ),
+                    identity, detail
                 )
                 val running = response?.opt("running") as? Boolean
-                when (action) {
+                val result = when (action) {
                     ManageAction.DISABLE -> ManageResult(ManageStatus.DISABLED, running, scope = scope)
                     ManageAction.REMOVE -> ManageResult(ManageStatus.REMOVED, running, scope = scope)
                     else -> ManageResult(ManageStatus.DONE, scope = scope)
                 }
+                record(result, identity, detail)
             } finally {
                 manageLock.unlock()
             }
-        } ?: return@withContext ManageResult(ManageStatus.BUSY)
+        } ?: return@withContext record(ManageResult(ManageStatus.BUSY))
         return@withContext answer
     }
+
+    /** Every management attempt recorded here, oldest first, including failures and ones that did not run. */
+    suspend fun managementLog(): List<JiumiStore.UserAction> = withContext(Dispatchers.IO) { store.managementLog(0) }
 
     /**
      * Freezes, unfreezes, removes for this user or restores [pkg] as root when the chosen way holds

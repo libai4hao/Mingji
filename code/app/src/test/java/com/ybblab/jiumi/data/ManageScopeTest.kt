@@ -38,4 +38,13 @@ class ManageScopeTest {
             Management.recordedAction(ManageAction.REMOVE, Management.SCOPE_USER)
         )
     }
+
+    @Test
+    fun scopeAndIdentityAreRecordedForTheAuditLog() {
+        assertEquals(Management.SCOPE_USER, Management.recordedScope(ManageAction.DISABLE, null))
+        assertEquals(Management.SCOPE_USER, Management.recordedScope(ManageAction.REMOVE_SYSTEM, Management.SCOPE_USER))
+        assertEquals(Management.SCOPE_PHONE, Management.recordedScope(ManageAction.REMOVE_SYSTEM, null))
+        assertEquals(Management.IDENTITY_ROOT, Management.recordedIdentity(root = true))
+        assertEquals(Management.IDENTITY_SHELL, Management.recordedIdentity(root = false))
+    }
 }

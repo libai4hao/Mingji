@@ -96,6 +96,7 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         if (oldVersion < 9) createOpHistoryTable(db)
         if (oldVersion < 10) createPackageEventTable(db)
         if (oldVersion < 11) indexRecordTimes(db)
+        if (oldVersion < 12) addUserActionAudit(db)
     }
 
     /**
@@ -304,10 +305,34 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
     }
 
     /**
+     * Keeps why a management action ended as it did, who ran it and how far it reached: every action
+     * is kept, including failures and attempts that did not run. Rows written before version 12 were
+     * only recorded when they succeeded, so they read as [UserAction.ok] with no extra fields.
+     */
+    private fun addUserActionAudit(db: SQLiteDatabase) {
+        addColumn(db, "user_action", "ok", "INTEGER NOT NULL DEFAULT 1")
+        addColumn(db, "user_action", "result", "TEXT")
+        addColumn(db, "user_action", "identity", "TEXT")
+        addColumn(db, "user_action", "scope", "TEXT")
+        addColumn(db, "user_action", "detail", "TEXT")
+        db.execSQL("CREATE INDEX IF NOT EXISTS user_action_time ON user_action (t)")
+    }
+
+    /**
      * A management record of an app: something the user did to it from here (disable, enable,
      * uninstall, remove, restore and so on), or, from [insertPackageEvent], an [PackageEvent] seen after.
+     * [ok] is false for an attempt that failed or did not run; [result] names how it ended, [identity]
+     * who ran it (shell or root), [scope] how far it reached (this user or the whole phone), and
+     * [detail] holds any evidence or output the phone gave back.
      */
-    data class UserAction(val t: Long, val uid: Int, val pkg: String, val action: String)
+    data class UserAction(
+        val t: Long, val uid: Int, val pkg: String, val action: String,
+        val ok: Boolean = true,
+        val result: String? = null,
+        val identity: String? = null,
+        val scope: String? = null,
+        val detail: String? = null
+    )
 
     /** Seen about an app frozen from here, without the user asking here. */
     enum class PackageEvent(val id: String) {
@@ -320,6 +345,8 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
     fun insertUserAction(a: UserAction) {
         writableDatabase.insert("user_action", null, ContentValues().apply {
             put("t", a.t); put("uid", a.uid); put("pkg", a.pkg); put("action", a.action)
+            put("ok", if (a.ok) 1 else 0); put("result", a.result); put("identity", a.identity)
+            put("scope", a.scope); put("detail", a.detail?.take(MAX_ACTION_DETAIL))
         })
         recordedIdentities.clear()
     }
@@ -330,15 +357,41 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
         })
     }
 
-    /** The user's actions and the [PackageEvent]s in [from]..[to], oldest first; the event's id stands as the action. */
+    /** The user's actions that took effect and the [PackageEvent]s in [from]..[to], oldest first; the event's id stands as the action. */
     fun userActions(from: Long, to: Long, pkg: String? = null): List<UserAction> {
         val where = "t >= ? AND t <= ?" + (if (pkg != null) " AND pkg = ?" else "")
         val args = listOfNotNull(from.toString(), to.toString(), pkg)
         return readableDatabase.rawQuery(
-            "SELECT t, uid, pkg, action FROM user_action WHERE $where UNION ALL " +
+            "SELECT t, uid, pkg, action FROM user_action WHERE ok = 1 AND $where UNION ALL " +
                 "SELECT t, uid, pkg, event FROM package_event WHERE $where ORDER BY t",
             (args + args).toTypedArray()
         ).use { c -> buildList { while (c.moveToNext()) add(UserAction(c.getLong(0), c.getInt(1), c.getString(2), c.getString(3))) } }
+    }
+
+    /**
+     * Every management attempt in [from]..[to], oldest first, successful or not, with how it ended,
+     * who ran it, how far it reached and the phone's own output. Unlike monitoring rows, these are
+     * never pruned.
+     */
+    fun managementLog(from: Long, to: Long = Long.MAX_VALUE, pkg: String? = null, uid: Int? = null): List<UserAction> {
+        val where = buildString {
+            append("t >= ? AND t <= ?")
+            if (pkg != null) append(" AND pkg = ?")
+            if (uid != null) append(" AND uid = ?")
+        }
+        val args = listOfNotNull(from.toString(), to.toString(), pkg, uid?.toString())
+        return readableDatabase.rawQuery(
+            "SELECT t, uid, pkg, action, ok, result, identity, scope, detail FROM user_action WHERE $where ORDER BY t, rowid",
+            args.toTypedArray()
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(UserAction(c.getLong(0), c.getInt(1), c.getString(2), c.getString(3),
+                        ok = c.getInt(4) != 0, result = c.getString(5), identity = c.getString(6),
+                        scope = c.getString(7), detail = c.getString(8)))
+                }
+            }
+        }
     }
 
     private fun createSessionTables(db: SQLiteDatabase) {
@@ -642,7 +695,9 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
 
     private companion object {
         const val TAG = "JiumiStore"
-        const val VERSION = 11
+        const val VERSION = 12
+        /** How much of a phone's output or refusal a management log row keeps. */
+        const val MAX_ACTION_DETAIL = 4_000
         /** How far before a range the monitor's rows are read for one that still covers its start. */
         const val LONGEST_MONITOR_ROW_MS = 24 * 60 * 60_000L
     }

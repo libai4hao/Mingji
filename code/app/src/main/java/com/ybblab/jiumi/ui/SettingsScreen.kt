@@ -136,6 +136,7 @@ internal fun SettingsSectionScreen(
     onOpenPermissionOverview: () -> Unit,
     onOpenSpecialAccess: () -> Unit,
     onOpenOwnedChanges: () -> Unit,
+    onOpenManageLog: () -> Unit,
     onOpenAppSort: () -> Unit,
     onHideFromRecentsChange: (Boolean) -> Unit,
     onOpenMonitor: () -> Unit
@@ -378,6 +379,11 @@ internal fun SettingsSectionScreen(
                             ListRow(stringResource(R.string.owned_changes_title),
                                 subtitle = stringResource(R.string.owned_changes_summary),
                                 leading = { IconTile(JiumiIcons.Checklist) }, onClick = onOpenOwnedChanges) { Chevron() }
+                            InsetDivider()
+                            // Every management action tried here, including failures, kept for audit.
+                            ListRow(stringResource(R.string.manage_log_title),
+                                subtitle = stringResource(R.string.manage_log_summary),
+                                leading = { IconTile(JiumiIcons.History) }, onClick = onOpenManageLog) { Chevron() }
                             InsetDivider()
                             ListRow(
                                 stringResource(R.string.settings_auto_refreeze),

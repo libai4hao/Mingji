@@ -2,7 +2,7 @@
 
 本文是仓库的导航图：模块怎么分、一件事从系统到界面经过哪些文件、想改某个功能该从哪里入手。设计意图与不变量见 [ARCHITECTURE](ARCHITECTURE.md)，产品需求见 [PRD](PRD.md)，表与事件格式见 [DATA_MODEL](DATA_MODEL.md)，系统差异见 [COMPATIBILITY](COMPATIBILITY.md)，威胁模型见 [SECURITY](../SECURITY.md)，构建与提交约定见 [CONTRIBUTING](../CONTRIBUTING.md)。
 
-当前基线：版本 `0.15.9`（versionCode 38，协议版本 `ProbeProtocol.VERSION`、数据库版本 `JiumiStore.VERSION = 11`）。
+当前基线：版本 `0.15.9`（versionCode 38，协议版本 `ProbeProtocol.VERSION`、数据库版本 `JiumiStore.VERSION = 12`）。
 
 ## 1. 仓库总览
 
@@ -53,7 +53,7 @@ EventSpool（/data/local/tmp/<包名>，按序号分段、JSON 行、epoch）
 JiumiSync.pullEvents（游标、epoch、lost 缺口、失败重试）
   + 系统历史（readDiscreteHistory / readHistoricalOps）→ JiumiStore
         ▼
-JiumiStore（jiumi.db，版本 11）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
+JiumiStore（jiumi.db，版本 12）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
         ├── MonitorController.state（UiState.ledger / activity / live）→ Compose 界面
         └── LogExport（ZIP：timeline.csv、raw/*、sessions.csv、summary.md、app/profile.json…）
 ```
@@ -81,7 +81,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
       ├── PackageDump / PackageApks / PackageInventory / PackagePermissions / PackageProtection / PackageEnabledChange
       ├── BackupIntegrity / PackageApks（卸载备份生成与恢复校验）
       └── Shell.kt / ShellContext.kt / SystemRemoval 的 pm 回落
-  → 回读系统状态 → JiumiStore.user_action / package_event → OwnedChanges / Freezes / Restricted / UI 文案
+  → 回读系统状态 → JiumiStore.user_action（含每次尝试的结果、身份、范围与原文）/ package_event → OwnedChanges / ManageLogScreen / Freezes / Restricted / UI 文案
 ```
 
 ## 3. `code/app` 地图
@@ -114,7 +114,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 分组 | 文件与职责 |
 |---|---|
-| 存储 | `JiumiStore.kt`（SQLite 表结构 v11、迁移、查询、写入、清理）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
+| 存储 | `JiumiStore.kt`（SQLite 表结构 v12、迁移、查询、写入、清理）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
 | 同步 | `JiumiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；系统逐条历史与分时段计数写入） |
 | 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace 缺口判定）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
 | 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |
@@ -143,7 +143,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 监测标签（首页） | `HomeScreen.kt`（总览与范围切换）、`HomeMonitorStrip.kt`（监测状态卡/会话条）、`HomeCards.kt`（中断/服务/关注卡）、`ActivityChart.kt`（曲线与热力图）、`Timeline.kt`（时间线组件） |
 | 监测明细页 | `GroupScreen.kt`（按类型分组）、`AttentionScreen.kt`（关注项）、`LogDetailScreen.kt` / `LogRows.kt`（记录详情与行样式） |
 | 应用标签与详情 | `AppsScreen.kt`（分组/筛选/搜索/排序）、`AppListRows.kt`、`AppDetailScreen.kt`（应用总览）、`AppProfileScreen.kt`（应用档案）、`AppAccessScreen.kt`（权限管理与系统开关）、`AppBackgroundScreen.kt`（后台限制与运行状态）、`RestrictionScreen.kt`（单项限制详情）、`AppManagePanel.kt`（管理动作、确认框、备份/恢复/整机卸载说明） |
-| 设置 | `SettingsScreen.kt`（六节：连接、监测、通知、日志、应用管理、高级；以及主题/语言/关于入口）、`SettingsSubScreens.kt`（主题、语言、应用排序、缓冲上限、监测记录列表）、`MonitoringExclusionsScreen.kt`、`SpecialAccessScreen.kt`、`PermissionOverviewScreen.kt`、`OwnedChangesScreen.kt`、`NetworkManagementScreen.kt`、`ExportScreen.kt` |
+| 设置 | `SettingsScreen.kt`（六节：连接、监测、通知、日志、应用管理、高级；以及主题/语言/关于入口）、`SettingsSubScreens.kt`（主题、语言、应用排序、缓冲上限、监测记录列表）、`MonitoringExclusionsScreen.kt`、`SpecialAccessScreen.kt`、`PermissionOverviewScreen.kt`、`OwnedChangesScreen.kt`、`ManageLogScreen.kt`、`NetworkManagementScreen.kt`、`ExportScreen.kt` |
 | 关于与更新 | `AboutScreen.kt`（版本、检查更新、手动下载页列表、开源许可、免责声明） |
 | 通用组件 | `Components.kt`、`Charts.kt`、`EvidenceBadge.kt`、`FastScroller.kt`、`HidingTopBar.kt`、`LiquidGlass.kt`、`Strings.kt`、`AppLabels.kt`、`AccessUi.kt`；`theme/`（Color/IconSize/Shape/Theme/Typography）；`icons/JiumiIcons.kt` |
 

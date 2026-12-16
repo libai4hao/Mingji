@@ -24,7 +24,7 @@
 | `op_history` | 系统给出的分时段访问计数 | `(span_from, uid, pkg, op)` |
 | `session` | 一次监测：开始到停止 | 主键 `id` |
 | `monitor_event` | 探针的 start / alive / stop / lost / epoch / trace | `(t, state)` |
-| `user_action` | 用户在本应用里对某应用做过的管理操作 | 无（按 `pkg`、`t` 索引） |
+| `user_action` | 每次管理操作尝试（含失败与未执行），带结果、执行身份与范围 | 无（按 `pkg`、`t` 索引） |
 | `package_event` | 从本应用冻结后又被系统恢复等事件 | 无（按 `pkg`、`t` 索引） |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
 
@@ -41,6 +41,21 @@
 | `result` | 系统给出的结果：0 允许、1 忽略、2 出错、3 由权限决定、4 仅前台 |
 | `proxied` | 是否由代理组件代为访问 |
 | `source` | `live` 探针实时读到；`active` 周期扫描补正；`system` 系统自带的逐条历史 |
+
+### user_action
+
+每次从应用里的管理操作（停用、启用、卸载、恢复、整机卸载等）都会写一行，无论成功、失败还是未执行；高风险的整机卸载因此事后可查。
+
+| 字段 | 含义 |
+|---|---|
+| `t`, `uid`, `pkg`, `action` | 时间、应用 UID/包名与实际动作；整机卸载被系统收窄为当前用户时按当前用户卸载记录 |
+| `ok` | 1 已生效，0 未生效或未执行（版本 12 之前的旧行只有成功操作，读取为 1） |
+| `result` | 结束状态名（`ManageStatus`，如 `DONE`、`VENDOR_BLOCKED`、`NO_MONITOR`、`FAILED`） |
+| `identity` | 执行身份：`shell` 或 `root`；未执行或答复丢失时为空 |
+| `scope` | 影响范围：`user` 仅当前用户，`phone` 所有用户与工作资料 |
+| `detail` | 手机返回的原文或厂商拒绝证据（最多 4,000 字），为空表示没有 |
+
+`userActions()` 只返回 `ok = 1` 的行供冻结/恢复/时间线等既有逻辑使用；`managementLog()` 返回全部尝试，供设置 › 应用管理 ›「管理操作日志」与导出 `raw/user_actions.csv` 查看。
 
 ### call / connection / process_start
 

@@ -75,8 +75,8 @@ class JiumiStoreTest {
     @Test fun aDowngradeStartsTheRecordOver() {
         val db = store.writableDatabase
         store.insertAccess(db, access())
-        // An older build opening a database written by a newer one: 11 is what this build reads.
-        store.onDowngrade(db, 12, 11)
+        // An older build opening a database written by a newer one: 12 is what this build reads.
+        store.onDowngrade(db, 13, 12)
         assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
         assertTrue(store.insertAccess(db, access(NOW + 1)))
     }
@@ -91,6 +91,37 @@ class JiumiStoreTest {
             store.userActions(0, NOW + 1_000).map { it.action }
         )
         assertEquals(3, store.userActions(0, NOW + 1_000, PKG).size)
+    }
+
+    @Test fun managementLogKeepsEveryAttemptWhileActionsOnlyListWhatTookEffect() {
+        store.insertUserAction(JiumiStore.UserAction(NOW, UID, PKG, "removeSystem",
+            ok = true, result = "DONE", identity = "shell", scope = "user", detail = "Success"))
+        store.insertUserAction(JiumiStore.UserAction(NOW + 1, UID, PKG, "removeSystem",
+            ok = false, result = "VENDOR_BLOCKED", identity = "shell", scope = "phone",
+            detail = "OplusForbidUninstallAppManager: Cannot uninstall customize protect app $PKG"))
+        store.insertUserAction(JiumiStore.UserAction(NOW + 2, UID, PKG, "uninstall",
+            ok = false, result = "NO_MONITOR", identity = null, scope = "user", detail = null))
+        assertEquals(listOf("removeSystem"), store.userActions(0, NOW + 10).map { it.action })
+        val log = store.managementLog(0, NOW + 10)
+        assertEquals(listOf("removeSystem", "removeSystem", "uninstall"), log.map { it.action })
+        assertEquals(listOf(true, false, false), log.map { it.ok })
+        assertEquals("VENDOR_BLOCKED", log[1].result)
+        assertEquals("shell", log[1].identity)
+        assertEquals("phone", log[1].scope)
+        assertTrue(log[1].detail!!.startsWith("OplusForbidUninstallAppManager"))
+        assertEquals(3, store.managementLog(0, NOW + 10, pkg = PKG, uid = UID).size)
+        assertEquals(listOf("removeSystem"), store.userActions(0, NOW + 10, PKG).map { it.action })
+    }
+
+    @Test fun anOlderActionWithoutAuditFieldsStillReadsAsTakenEffect() {
+        store.insertUserAction(JiumiStore.UserAction(NOW, UID, PKG, "disable"))
+        val row = store.managementLog(0, NOW + 1).single()
+        assertTrue(row.ok)
+        assertEquals(null, row.result)
+        assertEquals(null, row.identity)
+        assertEquals(null, row.scope)
+        assertEquals(null, row.detail)
+        assertEquals(listOf("disable"), store.userActions(0, NOW + 1).map { it.action })
     }
 
     @Test fun recordsOlderThanTheWindowArePruned() {

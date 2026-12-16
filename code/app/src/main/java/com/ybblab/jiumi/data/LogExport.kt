@@ -111,6 +111,11 @@ class LogExport(
             csv("raw/monitor_events.csv", listOf("time", "time_ms", "state", "reason")) { emit ->
                 store.forEachMonitorEvent(from, to) { e -> emit(listOf(Csv.time(e.t), e.t, e.state, e.reason)) }
             }
+            csv("raw/user_actions.csv", listOf("time", "time_ms", "uid", "package", "action", "ok", "result", "identity", "scope", "detail")) { emit ->
+                store.managementLog(from, to, uid = uid).forEach { a ->
+                    emit(listOf(Csv.time(a.t), a.t, a.uid, a.pkg, a.action, a.ok, a.result, a.identity, a.scope, a.detail))
+                }
+            }
             diagnostics.forEach { (path, bytes) ->
                 zip.putNextEntry(ZipEntry("diagnostics/$path"))
                 zip.write(bytes)

@@ -119,6 +119,13 @@ object Management {
     /** The monitor's answer when the change reached one user where the whole phone was asked for. */
     const val SCOPE_USER = "user"
 
+    /** How far a management change reached: one user, or the whole phone. */
+    const val SCOPE_PHONE = "phone"
+
+    /** Who carried a management change out: the monitor's shell identity, or root. */
+    const val IDENTITY_SHELL = "shell"
+    const val IDENTITY_ROOT = "root"
+
     /**
      * What the record says was done. A whole-phone removal the phone narrowed to this user is recorded as
      * this user's removal, so the app does not later offer it as the change the whole phone saw: the
@@ -126,6 +133,13 @@ object Management {
      */
     fun recordedAction(action: ManageAction, scope: String?): String =
         if (scope == SCOPE_USER && action == ManageAction.REMOVE_SYSTEM) ManageAction.REMOVE.id else action.id
+
+    /** How far an attempt reached: what the monitor reported, else what was asked for. */
+    fun recordedScope(action: ManageAction, scope: String?): String =
+        scope ?: if (action == ManageAction.REMOVE_SYSTEM) SCOPE_PHONE else SCOPE_USER
+
+    /** Who ran an attempt: root only when it answered as root, the monitor's shell otherwise. */
+    fun recordedIdentity(root: Boolean): String = if (root) IDENTITY_ROOT else IDENTITY_SHELL
 
     /**
      * Why [f] is left alone, or null. [expert] mode lets through core components, the rules' protected
