@@ -96,7 +96,7 @@ internal fun ServiceCard(
     val needsPairing = !paired && !pairingFlow
     val last = state.session?.takeIf { !it.running }
     val lastText = last?.let { stringResource(R.string.monitor_last, shortDateTime(it.session.start), formatDuration(it.coverage.coveredMs)) }
-    val showIdleHint = paired && !pairingFlow && !state.running && state.busy == null && state.problem == null
+    val idleHint = showIdleHint(paired, pairingFlow, state.running, state.busy, state.problem)
     Column {
         MonitorCapsule(
             tone = if (needsPairing) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -139,12 +139,15 @@ internal fun ServiceCard(
             message = statusMessage(state) ?: last?.takeIf { it.coverage.partialTrace }
                 ?.let { stringResource(R.string.error_service_stop_partial) }
         )
-        if (showIdleHint) {
+        if (idleHint) {
             Text(stringResource(R.string.monitor_idle_hint), style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
         }
     }
 }
+
+internal fun showIdleHint(paired: Boolean, pairingFlow: Boolean, running: Boolean, busy: Busy?, problem: Problem?): Boolean =
+    paired && !pairingFlow && !running && busy == null && problem == null
 
 @Composable
 internal fun AttentionCard(items: List<Attention>, onOpen: (String) -> Unit, activity: com.libai4hao.mingji.data.Activity? = null) {
