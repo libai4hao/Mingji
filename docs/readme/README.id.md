@@ -19,7 +19,7 @@ Lihat apa yang dilakukan aplikasi di latar depan dan latar belakang, lalu putusk
 
 > Halaman ini terjemahan dari versi Inggris.
 
-> Antarmuka aplikasi saat ini hanya tersedia dalam bahasa Mandarin dan Inggris. Tautan “Panduan” dan “Situs resmi” di atas mengarah ke materi proyek asal dan mungkin tidak sepenuhnya sama dengan build pribadi ini.
+> Antarmuka aplikasi saat ini hanya tersedia dalam bahasa Mandarin dan Inggris. Tautan “Panduan” dan “Situs resmi” di atas mengarah ke materi proyek asal dan mungkin tidak sepenuhnya sama dengan build pribadi ini. Catatan perubahan terbaru: “Hapus instalasi untuk semua pengguna” hanya muncul dalam mode ahli; pembacaan daftar aplikasi yang berulang dilipat secara default di “Perlu perhatian”; ekspor data sebelum berpindah build.
 
 ## Sekilas tentang aplikasi
 

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ybblab.jiumi.MonitorController
 import com.ybblab.jiumi.MonitorController.ManageResult
 import com.ybblab.jiumi.MonitorController.ManageStatus
@@ -69,6 +70,7 @@ import kotlinx.coroutines.launch
 internal fun ManageBar(controller: MonitorController, m: MonitorController.Managed, name: String,
                       onChanged: () -> Unit, onDiscarded: () -> Unit, onOpenAppManagement: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val expertMode = controller.state.collectAsStateWithLifecycle().value.expertMode
     var asking by rememberSaveable(m.pkg) { mutableStateOf<String?>(null) }
     var outcome by rememberSaveable(m.pkg, stateSaver = manageResultSaver) { mutableStateOf<ManageResult?>(null) }
     var working by remember(m.pkg) { mutableStateOf(false) }
@@ -92,8 +94,9 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
     // A deleted app's backup can also be thrown away.
     val discard = m.backup != null && m.facts == null
     val actions = (if (m.removable) m.actions + ManageAction.REMOVE else m.actions).filter { it != ManageAction.REMOVE_SYSTEM }
-    // Taking a preinstalled app off every user is said apart from the row, and asks twice.
-    val wholePhone = m.actions.contains(ManageAction.REMOVE_SYSTEM)
+    // Taking a preinstalled app off every user is a high-risk action: its entry only appears in
+    // expert mode, apart from the ordinary current-user actions, and still asks for the package name.
+    val wholePhone = expertMode && m.actions.contains(ManageAction.REMOVE_SYSTEM)
     Column(Modifier.padding(top = 20.dp)) {
         if (actions.isNotEmpty() || discard) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -364,6 +367,7 @@ private fun ConfirmManage(
         text = {
             Column {
                 if (risk != null) RiskWarning(risk, Modifier.padding(bottom = 12.dp))
+                ImpactCard(action, Modifier.padding(bottom = 12.dp))
                 Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (action == ManageAction.REMOVE_SYSTEM && allowReset) {
                     CheckRow(R.string.confirm_remove_system_reset, reset) { resetUpdates = it }
@@ -422,6 +426,44 @@ private fun CheckRow(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) 
             )
         )
         Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** What a confirmed change reaches: scope, data, recovery and how far it has been verified. */
+@Composable
+private fun ImpactCard(action: ManageAction, modifier: Modifier = Modifier) {
+    val allUsers = action == ManageAction.REMOVE_SYSTEM
+    val kept = action == ManageAction.DISABLE
+    val scope = if (allUsers) R.string.impact_scope_all else R.string.impact_scope_user
+    val data = if (kept) R.string.impact_data_kept else R.string.impact_data_cleared
+    val recovery = when {
+        allUsers -> R.string.impact_recovery_none
+        kept -> R.string.impact_recovery_disable
+        else -> R.string.impact_recovery_reinstall
+    }
+    val verified = if (allUsers) R.string.impact_verified_partial else R.string.impact_verified_checked
+    Column(
+        modifier.fillMaxWidth().clip(AppShapes.Control)
+            .background((if (allUsers) StatusWarning else MaterialTheme.colorScheme.onSurface).copy(alpha = 0.08f))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(stringResource(R.string.impact_title), style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        ImpactRow(R.string.impact_scope, scope)
+        ImpactRow(R.string.impact_data, data)
+        ImpactRow(R.string.impact_recovery, recovery)
+        ImpactRow(R.string.impact_verified, verified)
+    }
+}
+
+@Composable
+private fun ImpactRow(label: Int, value: Int) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(stringResource(label), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(52.dp))
+        Text(stringResource(value), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
     }
 }
 

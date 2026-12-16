@@ -1,0 +1,40 @@
+# ADR 0006：更新分发与镜像策略
+
+- 状态：接受
+- 日期：2026-12-16
+- 影响范围：`Updates`/`Mirrors`、`docs/release.json`、`docs/download-pages.json`、发布工作流、README
+
+## 背景
+
+更新分发同时受四个条件约束：
+
+- 隐私口径：应用除可关闭的更新检查与用户主动下载更新包外不发起网络请求；不引入统计或账号。
+- 网络可达性：`github.com` 在部分网络可访问，但 Release 资产域名可能不可达；国内用户需要手动下载入口。
+- 分发身份：本仓是个人分支，使用独立自签证书，与上游 `ybblab/Jiumi` 同包名不同签名，不能互相覆盖安装。
+- 可信校验：更新包必须可验证版本、包名、大小、SHA-256 与签名证书。
+
+## 决策
+
+1. **只读静态清单**：更新检查不调用 GitHub API，只读取 `release.json`。来源与顺序写在 `assets/update/mirrors.json`，不写死在代码；当前顺序为 jsDelivr 静态副本（`direct`）→ GitHub latest release（`github`），`pan123` 仅占位关闭。
+2. **白名单与拒绝策略**：`Mirrors.PROVIDERS = {"github", "direct"}`；未知 provider、缺 https 地址或清单字段不合法（tag/包名/APK 名/大小/SHA-256/双语说明）时整份拒绝并退回仅 GitHub，不猜测可用性。
+3. **手动下载页与镜像分离**：蓝奏云这类需要浏览器执行脚本的分享页不放进 `mirrors`，而是作为 `download_pages` 单独承载。唯一人工维护处是 `docs/download-pages.json`；发布时由 `release.py verify-apk` 并入 `release.json`，换包后由 `release.py sync-pages` 回填 `docs/release.json` 并刷新 jsDelivr/Release 资产。
+4. **发布说明固定提示**：发布工作流用 `release.py notice` 把当前手动下载链接、个人构建签名不兼容、以及“切换版本前先导出记录，卸载会丢失本机数据”的提示固定追加到 GitHub Releases 说明；README 同时给出当前蓝奏云手动下载链接，不再要求读者打开 JSON 查找。
+5. **隐私披露**：更新检查（默认开启、可关闭）与用户主动下载更新包会连接 jsDelivr CDN 或 GitHub，可能暴露 IP 与请求时间；请求不携带监测记录或统计信息。README、PRD、SECURITY 统一这一口径。
+6. **个人构建独立签名**：发布使用仓库 secrets 中的自签证书，`release.py verify-apk` 校验签名证书 SHA-256；不尝试伪装成上游官方包，不提供跨签名覆盖安装。
+
+## 放弃的方案
+
+| 方案 | 为什么不用 |
+|---|---|
+| GitHub API 查询最新 Release | 需要 API 配额、请求特征更明显，且同样受网络可达性影响 |
+| 在 APK 内写死单个下载链接 | 分享链接与某一次上传的包绑定，换包即过期；只能由已发布清单携带 |
+| 把蓝奏云放进 `mirrors` 自动下载 | 分享页需要浏览器脚本，应用无法直接解析直链，会把“打不开”伪装成可用镜像 |
+| 启用 `pan123` 占位作为自动镜像 | 尚无解析器与平台凭证/流量权益，贸然启用会导致检查失败 |
+| 自建更新服务器 | 需要长期运维、证书与费用，超出个人分支范围 |
+
+## 后果
+
+- 新增镜像或下载页必须同时改配置、文档与契约测试；`check_repository.py` 校验 `docs/release.json` 的 `download_pages` 与 `docs/download-pages.json` 一致。
+- 国内网络在仅能访问 GitHub 资产的网络下仍可能自动下载失败，此时退回手动下载页；自动直链解析（`pan123` 或自建镜像）仍为后续待办，不在当前 scope freeze 内。
+- 每次换包后需要更新 `docs/download-pages.json` 并运行 `release.py sync-pages`；README 中的蓝奏云链接需同步确认，Releases 说明由工作流自动附带最新链接。
+- 更新链路保持可审计：应用只信任通过大小、SHA-256、包名与签名校验的包，任何校验失败都不进入系统安装器。

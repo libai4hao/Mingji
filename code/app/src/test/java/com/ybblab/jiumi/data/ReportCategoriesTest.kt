@@ -165,4 +165,21 @@ class ReportCategoriesTest {
         assertNull(ReportBuilder.peak(emptyList(), calls, denied = true, rules = rules))
         assertEquals(3, ReportBuilder.peak(emptyList(), calls, denied = false, rules = rules)?.count)
     }
+
+    @Test
+    fun `routine list reads are split from sensitive frequent reads`() {
+        val rules = AttentionRules(
+            items = emptyList(), frequentPerHour = 60,
+            byCategory = mapOf("installed_apps" to 20, "clipboard_read" to 10),
+            lowSensitivityCategories = setOf("installed_apps", "app_usage", "running_apps")
+        )
+        val accesses = (1..100).map { access(t = 1_000L * it) to "installed_apps" } +
+            (1..12).map { access(t = 200_000L + 1_000L * it) to "clipboard_read" }
+        val sensitive = ReportBuilder.peak(accesses, emptyList(), denied = false, rules, exclude = rules.lowSensitivityCategories)
+        val routine = ReportBuilder.peak(accesses, emptyList(), denied = false, rules, only = rules.lowSensitivityCategories)
+        assertEquals("clipboard_read", sensitive?.category)
+        assertEquals(12, sensitive?.count)
+        assertEquals("installed_apps", routine?.category)
+        assertEquals(100, routine?.count)
+    }
 }

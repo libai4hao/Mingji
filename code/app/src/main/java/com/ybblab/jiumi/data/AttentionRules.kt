@@ -21,7 +21,9 @@ class AttentionRules(
     val onBehalfAttributions: Set<String> = emptySet(), val byCategory: Map<String, Int> = emptyMap(),
     /** Bytes an app must send in one conversation while in the background to be raised for it. */
     val sentInBackgroundBytes: Long = DEFAULT_SENT_IN_BACKGROUND_BYTES,
-    val locationProviderCategories: Set<String> = emptySet()
+    val locationProviderCategories: Set<String> = emptySet(),
+    /** Categories that are routine enough that a frequent reader of just these is kept apart. */
+    val lowSensitivityCategories: Set<String> = emptySet()
 ) {
     /** [notify]: a new app raised under it is posted as an alert, when the user turned alerts on. */
     data class Item(val id: String, val kinds: Set<String>, val notify: Boolean = false)
@@ -34,6 +36,7 @@ class AttentionRules(
         const val SENT_IN_BACKGROUND = "sent_in_background"
         const val DEFAULT_SENT_IN_BACKGROUND_BYTES = 4096L
         const val FREQUENT = "frequent"
+        const val FREQUENT_LOW = "frequent_low"
         const val FREQUENT_DENIED = "frequent_denied"
 
         fun load(context: Context): AttentionRules =
@@ -56,7 +59,8 @@ class AttentionRules(
                     o.keys().asSequence().associateWith { o.getInt(it) }
                 }.orEmpty(),
                 root.optLong("sentInBackgroundBytes", DEFAULT_SENT_IN_BACKGROUND_BYTES),
-                strings(root, "locationProviderCategories")
+                strings(root, "locationProviderCategories"),
+                strings(root, "lowSensitivityCategories")
             )
         }
 

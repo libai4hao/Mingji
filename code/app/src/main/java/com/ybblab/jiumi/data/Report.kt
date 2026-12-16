@@ -46,6 +46,8 @@ data class AppSummary(
     val groups: List<String> = emptyList(),
     /** The busiest 60 minutes of one category that reached its threshold, counting what went through. */
     val frequent: Peak? = null,
+    /** The same over low-sensitivity categories only (the app list and usage records), kept apart. */
+    val frequentLow: Peak? = null,
     /** The same for refused attempts: an app trying again and again after being refused. */
     val frequentDenied: Peak? = null,
     /** What the system itself counted over the window's days, per kind of data; empty when it counted nothing. */
@@ -369,7 +371,8 @@ class ReportBuilder(
                 groups = (categoryWeights.entries.sortedByDescending { it.value }.map { it.key } +
                     systemByKey[key].orEmpty().filter { !it.vendor }.map { it.category }).mapNotNull { rules.groupOf(it)?.id }.distinct(),
                 systemCounts = systemByKey[key].orEmpty(),
-                frequent = attentionRules?.let { r -> peak(accesses, calls, denied = false, r) },
+                frequent = attentionRules?.let { r -> peak(accesses, calls, denied = false, r, exclude = r.lowSensitivityCategories) },
+                frequentLow = attentionRules?.let { r -> peak(accesses, calls, denied = false, r, only = r.lowSensitivityCategories) },
                 frequentDenied = attentionRules?.let { r -> peak(accesses, calls, denied = true, r) }
             )
         }
@@ -532,6 +535,7 @@ class ReportBuilder(
             AttentionRules.BACKGROUND -> { a -> maxOf(a.background.toLong(), a.systemBackground).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
             AttentionRules.SENT_IN_BACKGROUND -> { a -> a.sentInBackground }
             AttentionRules.FREQUENT -> { a -> a.frequent?.count ?: 0 }
+            AttentionRules.FREQUENT_LOW -> { a -> a.frequentLow?.count ?: 0 }
             AttentionRules.FREQUENT_DENIED -> { a -> a.frequentDenied?.count ?: 0 }
             else -> return@mapNotNull null
         }
@@ -674,14 +678,20 @@ class ReportBuilder(
             accesses: List<Pair<JiumiStore.Access, String>>,
             calls: List<Pair<JiumiStore.Call, String>>,
             denied: Boolean,
-            rules: AttentionRules
+            rules: AttentionRules,
+            exclude: Set<String> = emptySet(),
+            only: Set<String> = emptySet()
         ): Peak? {
+            fun kept(category: String) = category !in exclude && (only.isEmpty() || category in only)
             val byCategory = LinkedHashMap<String, MutableList<Pair<Long, Int>>>()
             for ((access, category) in accesses) {
-                if (access.denied != denied) continue
+                if (access.denied != denied || !kept(category)) continue
                 byCategory.getOrPut(category) { ArrayList() } += access.t to access.count
             }
-            if (!denied) for ((call, category) in calls) byCategory.getOrPut(category) { ArrayList() } += call.t to call.count
+            if (!denied) for ((call, category) in calls) {
+                if (!kept(category)) continue
+                byCategory.getOrPut(category) { ArrayList() } += call.t to call.count
+            }
             return byCategory.mapNotNull { (category, list) ->
                 busiestHour(category, list)?.takeIf { it.count >= rules.thresholdFor(category) }
             }.maxByOrNull { it.count.toDouble() / rules.thresholdFor(it.category) }

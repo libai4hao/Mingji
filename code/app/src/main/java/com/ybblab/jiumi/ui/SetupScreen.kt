@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -204,8 +205,9 @@ fun SetupScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
         ) {
             item { Brand() }
+            item { SetupPrep(method) }
             item {
-                Row(Modifier.fillMaxWidth().padding(top = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(top = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.setup_method_title), style = MaterialTheme.typography.titleLarge,
                         color = Ink.primary, modifier = Modifier.weight(1f))
                     Icon(JiumiIcons.Info, stringResource(R.string.setup_method_compare), tint = Ink.secondary,
@@ -314,6 +316,36 @@ private class Step(
 )
 
 private enum class StepStatus { DONE, CURRENT, LATER }
+
+/**
+ * What the first setup needs before the user starts: how long it takes, what has to be at hand,
+ * and what changes after a phone restart. Keeps the promise of "no root or computer" honest about
+ * the one-time Wireless debugging step.
+ */
+@Composable
+private fun SetupPrep(method: com.ybblab.jiumi.access.AccessMethod) {
+    val lines = if (method == com.ybblab.jiumi.access.AccessMethod.WIRELESS) listOf(
+        R.string.setup_prep_wireless_1, R.string.setup_prep_wireless_2, R.string.setup_prep_wireless_3
+    ) else listOf(R.string.setup_prep_other)
+    Surface(
+        color = MaterialTheme.colorScheme.surface, shape = AppShapes.Card,
+        modifier = Modifier.fillMaxWidth().padding(top = 20.dp)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.setup_prep_title), style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold, color = Ink.primary)
+            Text(stringResource(R.string.setup_prep_time), style = MaterialTheme.typography.bodySmall, color = Ink.secondary)
+            lines.forEach { line ->
+                Row(Modifier.fillMaxWidth()) {
+                    Text("·", style = MaterialTheme.typography.bodySmall, color = Ink.tertiary,
+                        modifier = Modifier.width(12.dp))
+                    Text(stringResource(line), style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
+                        modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
 
 /** The app's icon, its name, and in a line what it is for: small, at the top left, so the choice below leads. */
 @Composable

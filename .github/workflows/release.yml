@@ -64,6 +64,7 @@ jobs:
           git merge-base --is-ancestor "refs/tags/$RELEASE_TAG^{commit}" origin/main
           python3 code/scripts/release.py identity --tag "$RELEASE_TAG" --output "$RUNNER_TEMP/release"
           printf '%s\n' "$RELEASE_BODY" > "$RUNNER_TEMP/release/release-notes.md"
+          python3 code/scripts/release.py notice >> "$RUNNER_TEMP/release/release-notes.md"
           if [ "$ARTIFACT_ONLY" != "true" ] && gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'A release or draft already exists for this tag; its assets will not be replaced'; exit 1
           fi

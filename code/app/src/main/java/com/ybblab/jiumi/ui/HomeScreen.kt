@@ -389,6 +389,7 @@ fun attentionNameRes(id: String): Int = when (id) {
     AttentionRules.BACKGROUND -> R.string.attention_background
     AttentionRules.SENT_IN_BACKGROUND -> R.string.attention_sent_in_background
     AttentionRules.FREQUENT -> R.string.attention_frequent
+    AttentionRules.FREQUENT_LOW -> R.string.attention_frequent_low
     AttentionRules.FREQUENT_DENIED -> R.string.attention_frequent_denied
     else -> R.string.cap_unknown
 }
@@ -452,6 +453,7 @@ fun attentionRule(id: String): String? = when (id) {
     AttentionRules.BACKGROUND -> R.string.attention_rule_background
     AttentionRules.SENT_IN_BACKGROUND -> R.string.attention_rule_sent_in_background
     AttentionRules.FREQUENT -> R.string.attention_rule_frequent
+    AttentionRules.FREQUENT_LOW -> R.string.attention_rule_frequent_low
     AttentionRules.FREQUENT_DENIED -> R.string.attention_rule_frequent_denied
     else -> null
 }?.let { stringResource(it) }

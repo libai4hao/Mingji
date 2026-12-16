@@ -19,7 +19,7 @@ Veja o que os apps fazem em primeiro e segundo plano e decida se quer mantê-los
 
 > Esta página é uma tradução do inglês.
 
-> A interface do app só tem chinês e inglês por enquanto. Os links “Guia” e “Site oficial” acima apontam para materiais do projeto original e podem não corresponder exatamente a esta compilação pessoal.
+> A interface do app só tem chinês e inglês por enquanto. Os links “Guia” e “Site oficial” acima apontam para materiais do projeto original e podem não corresponder exatamente a esta compilação pessoal. Nota sobre mudanças recentes: “Desinstalar para todos os usuários” só aparece no modo especialista; as leituras repetidas da lista de apps ficam recolhidas por padrão em “Precisa de atenção”; exporte os dados antes de trocar de build.
 
 ## Visão geral do app
 

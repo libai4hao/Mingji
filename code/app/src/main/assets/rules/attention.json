@@ -1,5 +1,5 @@
 {
-  "comment": "Items the overview raises, in display order. background: accesses or calls while the app was not in front of the user (foreground-service, background, cached or gone process states) or the screen was off; persistent system apps (flagged persistent, such as the status bar and the phone service) are the system itself and never count as not in use; refused accesses are left out. sent_in_background: conversations in which the app sent at least sentInBackgroundBytes while in the background or with the screen off, as measured; nothing is inferred about what was sent or why. frequent: accesses that went through (refused ones left out) plus calls, of one category within any 60 minutes, at least the category's threshold. frequent_denied: refused accesses of one category within any 60 minutes, at least the same threshold. Thresholds: frequentPerHourByCategory, else frequentPerHour. kinds limits each item to third_party, preinstalled, system_app (apps running under a system identity, such as Settings, Phone and maker components) and/or system (the platform itself, native daemons and hardware services, and the adb shell). routineKinds: callers whose records are routine system work; they are listed but never raised, and their records are not judged as unattended. onBehalfAttributions: attribution tags under which a provider notes an access it makes for another app (a location provider fetching a fix for its client, whose own access is recorded as well); such records are left out, as are AppOps proxy notes. notify: whether a new app raised under the item, during an open session, is posted as an alert when the user has turned attention alerts on; background is left out, since it is raised for many apps. locationProviderCategories: records in these categories by an app the system has bound as a location provider (read from its location dump) are work it does to locate whichever app asked, whose own access is noted as well; they are left out. Its records in other categories are its own.",
+  "comment": "Items the overview raises, in display order. background: accesses or calls while the app was not in front of the user (foreground-service, background, cached or gone process states) or the screen was off; persistent system apps (flagged persistent, such as the status bar and the phone service) are the system itself and never count as not in use; refused accesses are left out. sent_in_background: conversations in which the app sent at least sentInBackgroundBytes while in the background or with the screen off, as measured; nothing is inferred about what was sent or why. frequent: accesses that went through (refused ones left out) plus calls, of one category within any 60 minutes, at least the category's threshold. frequent_denied: refused accesses of one category within any 60 minutes, at least the same threshold. Thresholds: frequentPerHourByCategory, else frequentPerHour. kinds limits each item to third_party, preinstalled, system_app (apps running under a system identity, such as Settings, Phone and maker components) and/or system (the platform itself, native daemons and hardware services, and the adb shell). routineKinds: callers whose records are routine system work; they are listed but never raised, and their records are not judged as unattended. onBehalfAttributions: attribution tags under which a provider notes an access it makes for another app (a location provider fetching a fix for its client, whose own access is recorded as well); such records are left out, as are AppOps proxy notes. notify: whether a new app raised under the item, during an open session, is posted as an alert when the user has turned attention alerts on; background is left out, since it is raised for many apps. locationProviderCategories: records in these categories by an app the system has bound as a location provider (read from its location dump) are work it does to locate whichever app asked, whose own access is noted as well; they are left out. Its records in other categories are its own. frequent_low: the same frequent read, counted only over lowSensitivityCategories (the app list and usage records): shown under the attention card folded away, never posted as an alert, and kept out of the overview's attention heatmap so routine list reads do not drown out sensitive access. frequent itself counts every other category.",
   "frequentPerHour": 60,
   "sentInBackgroundBytes": 4096,
   "frequentPerHourByCategory": {
@@ -54,6 +54,15 @@
         "preinstalled",
         "system_app"
       ]
+    },
+    {
+      "id": "frequent_low",
+      "notify": false,
+      "kinds": [
+        "third_party",
+        "preinstalled",
+        "system_app"
+      ]
     }
   ],
   "routineKinds": [
@@ -74,5 +83,10 @@
     "network_location_provider",
     "OlsProxy",
     "location_nlp_network"
+  ],
+  "lowSensitivityCategories": [
+    "installed_apps",
+    "app_usage",
+    "running_apps"
   ]
 }

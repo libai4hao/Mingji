@@ -95,6 +95,8 @@ JiumiStore（jiumi.db）
 - 配对与连接先向系统确认端口对端的属主（`PortOwner`，`ConnectivityManager.getConnectionOwnerUid`）：属主是 UID ≥ 10000 的应用时拒绝，不把配对码或调试通道交给它。这一步依赖“使用情况访问”（`GET_USAGE_STATS` app op），新装机默认未授予；系统答不出来时按原有逻辑继续，并把答案写进配对日志。**实测边界（Android 17 / OnePlus PKG110，权限已授予）**：本机回环连接一律得不到答案（以已知 UID 的监听为对照、两个参数方向各试一次，均返回无答案），只有经网卡路由的连接才会作答；因此在这类系统上本地端口不会被拒，这一层只是尽力而为，设置 › 连接 ›「端口校验」显示访问状态，文案不再承诺必然拒绝。
 - 记录只在本机：数据库随应用卸载删除，`allowBackup=false`；更新包另做大小、SHA-256、包名与签名校验。
 
+- 管理能力分常规/进阶/专家三级，整机卸载仅在专家模式开放，确认框展示影响范围卡片（见 [ADR 0005](ADR/0005-app-management-boundaries.md)）。
+
 ## 6. 关键不变量
 
 1. **只观察，不干预**：任何需要注入、拦截或改写其他应用行为的实现都不接受。
@@ -132,6 +134,8 @@ JiumiStore（jiumi.db）
 逐文件清单、各包职责与「按任务找入口」见 [CODE_MAP](CODE_MAP.md)。
 
 ## 9. 更新与分发链路
+
+分发取舍（静态清单优先、手动下载页独立、独立签名与发布说明固定提示）见 [ADR 0006](ADR/0006-update-distribution.md)。
 
 更新包不经过 GitHub API，只读一份静态清单 `release.json`；来源与顺序写在 `code/app/src/main/assets/update/mirrors.json`，不写在代码里。
 

@@ -125,6 +125,26 @@ def load_download_pages(root=ROOT):
     return clean
 
 
+def download_notice(root=ROOT):
+    """A fixed footer for every release page: where to fetch by hand, and what switching signs costs.
+
+    Releases are written from the tagged tree, so the pages in docs/download-pages.json at that tag
+    are the ones for the package just uploaded. README and the release page therefore point at the
+    same place, and a reader never has to open a JSON file to find a domestic download link.
+    """
+    pages = load_download_pages(root)
+    zh = ["", "---", "", "**手动下载与升级提示**", ""]
+    en = ["", "**Manual download and signing note**", ""]
+    if pages:
+        zh.append("- 国内网络下载慢时，可在手动下载页获取当前安装包：" +
+                  " · ".join(f"[{page['name']}]({page['url']})" for page in pages))
+        en.append("- If GitHub is slow or unreachable, fetch the current package from the manual download page: " +
+                  " · ".join(f"[{page['name']}]({page['url']})" for page in pages))
+    zh.append("- 本包是个人构建，与上游官方包同包名、签名不同，两者不能互相覆盖安装或升级；切换版本前请先在揪咪里导出记录，卸载重装会丢失本机监测数据，导出文件请自行保管。")
+    en.append("- This is a personal build signed with an independent certificate. It shares the package name with the upstream official build but neither can install over or upgrade to the other. Before switching builds, export your records from Jiumi: uninstalling loses the local monitoring data, while exported files stay where you saved them.")
+    return "\n".join(zh + en) + "\n"
+
+
 def verify_apk(apk, expected, sdk, certificate):
     analyzer = sdk / 'cmdline-tools/latest/bin/apkanalyzer'
     tools = sorted((sdk / 'build-tools').iterdir())[-1]
@@ -161,12 +181,15 @@ def main():
     verify.add_argument('--sdk', type=Path, required=True)
     verify.add_argument('--certificate', required=True)
     sub.add_parser('check-body')
+    sub.add_parser('notice')
     sync = sub.add_parser('sync-pages')
     sync.add_argument('--manifest', type=Path, default=ROOT / DOCS_MANIFEST)
     args = parser.parse_args()
     if args.command == 'check-body':
         check_release_body(sys.stdin.read())
         print('Release body has Chinese then English bullets')
+    elif args.command == 'notice':
+        sys.stdout.write(download_notice())
     elif args.command == 'sync-pages':
         manifest_path = args.manifest.resolve()
         manifest = json.loads(manifest_path.read_text(encoding='utf-8'))

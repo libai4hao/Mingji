@@ -6,6 +6,14 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Repeated reads of the app list and usage records are folded under “Other routine reads” in Needs attention: they no longer crowd out sensitive reads on the first screen, do not colour the attention heatmap and do not post alerts.
+
+- “Uninstall for all users…” now appears only after Expert mode is turned on, and every management confirmation shows an impact card (scope, data, recovery and how far it has been verified), so an irreversible whole-phone removal is no longer next to current-user actions.
+
+- First setup shows a short preparation checklist (about 3–5 minutes, Wi-Fi, notifications, where the pairing code appears, and what to do after a restart), and the running monitor card shows a health line for heartbeat gaps or interruptions.
+
+- GitHub release notes now always append the current manual download link and the signing/export warning, the README links Lanzou directly instead of pointing at a JSON file, and ADR 0005/0006 record the management and update-distribution decisions.
+
 - The download page a fresh install offers is the releases page instead of a package link: a build cannot know the address of the package it will become, and a link written in at build time is already one version old by the time anyone reads it.
 
 - Changing an app while monitoring is not running now says so and changes nothing: the page tells the user to start monitoring on the Monitor tab first, instead of claiming the monitor is starting and then blaming Wireless debugging.

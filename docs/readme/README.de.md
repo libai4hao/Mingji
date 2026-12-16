@@ -19,7 +19,7 @@ Sieh, was Apps im Vorder- und Hintergrund tun, und entscheide, ob du sie behält
 
 > Diese Seite ist eine Übersetzung der englischen Fassung.
 
-> Die App-Oberfläche unterstützt derzeit nur Chinesisch und Englisch. Die Links „Anleitung“ und „Website“ oben verweisen auf Material des Upstream-Projekts und können von diesem persönlichen Build abweichen.
+> Die App-Oberfläche unterstützt derzeit nur Chinesisch und Englisch. Die Links „Anleitung“ und „Website“ oben verweisen auf Material des Upstream-Projekts und können von diesem persönlichen Build abweichen. Hinweis zu neueren Änderungen: „Für alle Nutzer deinstallieren“ erscheint nur im Expertenmodus; häufige Lesezugriffe auf die App-Liste werden unter „Beachtung“ standardmäßig eingeklappt; vor dem Wechsel zwischen Builds zuerst die Daten exportieren.
 
 ## Die App im Überblick
 

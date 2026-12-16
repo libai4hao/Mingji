@@ -188,6 +188,13 @@ internal fun SessionStrip(state: MonitorController.UiState, controller: MonitorC
             },
             detail = {
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp)) { Figures(figures) }
+                val health = when {
+                    session.coverage.traceGaps > 0 -> stringResource(R.string.monitor_health_trace)
+                    session.coverage.interruptions > 0 -> stringResource(R.string.monitor_health_interrupted, session.coverage.interruptions)
+                    else -> stringResource(R.string.monitor_health_ok)
+                }
+                Text(health, style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
+                    modifier = Modifier.padding(top = 4.dp))
             },
             message = if (state.busy == Busy.STOPPING) stringResource(R.string.monitor_saving) else statusMessage(state)
         )

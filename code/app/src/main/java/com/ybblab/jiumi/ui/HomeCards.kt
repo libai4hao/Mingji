@@ -14,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,21 +142,29 @@ internal fun ServiceCard(
 @Composable
 internal fun AttentionCard(items: List<Attention>, onOpen: (String) -> Unit, activity: com.ybblab.jiumi.data.Activity? = null) {
     val raised = items.filter { it.apps.isNotEmpty() }
+    // High-sensitivity items lead; repeated reads of the app list are folded below so routine list
+    // reads do not push location, clipboard or contacts out of the first screen.
+    val primary = raised.filter { it.id != AttentionRules.FREQUENT_LOW }
+    val quiet = raised.filter { it.id == AttentionRules.FREQUENT_LOW }
+    var quietOpen by rememberSaveable { mutableStateOf(false) }
     Card {
         // Its title is inside, as the overview's is; then when it was raised, and what.
-        val timed = activity?.takeIf { raised.isNotEmpty() && it.hits.any { hit -> hit.total > 0 } }
+        val timed = activity?.takeIf { primary.isNotEmpty() && it.hits.any { hit -> hit.total > 0 } }
         // 10 and the card's own 4: the title sits as far down as the overview's.
-        AttentionHeader(raised.size, key = timed != null, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+        AttentionHeader(primary.size, key = timed != null, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
         if (timed != null) {
             AttentionStrip(timed, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp))
             InsetDivider(start = 16.dp)
         }
-        if (raised.isEmpty()) {
+        if (primary.isEmpty() && quiet.isEmpty()) {
             Text(stringResource(R.string.attention_none), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
             return@Card
         }
-        raised.forEachIndexed { index, item ->
+        if (primary.isEmpty()) {
+            Text(stringResource(R.string.attention_none), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+        } else primary.forEachIndexed { index, item ->
             if (index > 0) InsetDivider()
             ListRow(
                 title = attentionName(item.id),
@@ -163,6 +173,24 @@ internal fun AttentionCard(items: List<Attention>, onOpen: (String) -> Unit, act
                 onClick = { onOpen(item.id) }
             ) { Chevron() }
         }
+        if (quiet.isNotEmpty()) {
+            if (primary.isNotEmpty() || timed != null) InsetDivider()
+            ListRow(
+                title = stringResource(R.string.attention_low_section),
+                subtitle = stringResource(R.string.attention_low_section_desc),
+                leading = { IconTile(JiumiIcons.Info) },
+                onClick = { quietOpen = !quietOpen }
+            ) { Chevron() }
+            if (quietOpen) quiet.forEach { item ->
+                InsetDivider()
+                ListRow(
+                    title = attentionName(item.id),
+                    subtitle = pluralStringResource(R.plurals.apps_count, item.apps.size, formatCount(item.apps.size.toLong())),
+                    leading = { IconTile(attentionIcon(item.id)) },
+                    onClick = { onOpen(item.id) }
+                ) { Chevron() }
+            }
+        }
     }
 }
 
@@ -170,6 +198,7 @@ fun attentionIcon(id: String): ImageVector = when (id) {
     AttentionRules.SENT_IN_BACKGROUND -> JiumiIcons.Network
     AttentionRules.BACKGROUND -> JiumiIcons.Layers
     AttentionRules.FREQUENT -> JiumiIcons.Activity
+    AttentionRules.FREQUENT_LOW -> JiumiIcons.Info
     AttentionRules.FREQUENT_DENIED -> JiumiIcons.Ban
     else -> JiumiIcons.Info
 }
