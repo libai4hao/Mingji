@@ -13,6 +13,8 @@ Lihat apa yang dilakukan aplikasi di latar depan dan latar belakang, lalu putusk
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · **Bahasa Indonesia** · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
+<sub>Tautan bahasa di atas adalah terjemahan README; antarmuka aplikasi hanya tersedia dalam bahasa Mandarin dan Inggris.</sub>
+
 </div>
 
 > **Repositori ini adalah build pribadi.** Ini adalah fork pribadi dari [ybblab/Jiumi](https://github.com/ybblab/Jiumi), yang berganti nama menjadi Mingji, dengan nama paket sendiri `com.libai4hao.mingji` dan sertifikat tanda tangan yang dibuat sendiri. Nama paket maupun kunci tanda tangannya berbeda dari Jiumi asli maupun build sebelumnya, sehingga tidak ada yang dapat dipasang menimpa atau diperbarui satu sama lain. Tautan “Unduh APK” di atas mengarah ke [rilis repositori ini](https://github.com/libai4hao/Mingji/releases/latest). Sebelum beralih dari build sebelumnya, ekspor catatan Anda di aplikasi: mencopot pemasangan menghapus data pemantauan lokal, sedangkan berkas yang diekspor tetap di tempat Anda menyimpannya.
@@ -135,6 +137,8 @@ Setelah ponsel dimulai ulang, Mingji diperbarui, atau layanan debug terputus, Mi
 Jika monitor berhenti saat memakai proses debug jaringan, Mingji mencoba port terakhir atau mencari kembali port lokal untuk melanjutkan sesi. Kartu memberi tahu jika port tidak ditemukan atau izin diperlukan.
 
 Saat memakai proses debug nirkabel, aktifkan juga proses debug USB: tanpa itu, Android dapat mematikan layanan debug ketika Wi-Fi terputus dan mengakhiri pemantauan. **Settings › Connection › Backup connection** nonaktif secara bawaan dan hanya untuk ponsel yang sistemnya sudah menyediakan port ADB terbatas pada perangkat itu sendiri. Mingji memverifikasi dan memakai kembali port itu tanpa membuka port baru.
+
+**Jika mengalami masalah:** bila pemasangan atau koneksi proses debug nirkabel gagal, ketuk “Copy pairing diagnostics” di halaman pemasangan; ZIP log yang diekspor juga menyertakan `diagnostics/pairing.log` dan `diagnostics/monitor.txt` (tanpa catatan pemantauan). Jika sistem menolak tindakan pengelolaan, halaman menampilkan alasan dari sistem, dan permintaan serta keluaran lengkapnya ada di Settings › App management › Management log dan `raw/user_actions.csv` dalam ekspor. Sertakan diagnostik ini saat melaporkan masalah dan hapus dulu yang tidak ingin Anda bagikan.
 
 ## Privasi dan batasan
 

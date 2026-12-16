@@ -13,6 +13,8 @@
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
+<sub>위 언어 링크는 README 번역이며, 앱 UI는 중국어와 영어만 지원합니다.</sub>
+
 </div>
 
 > **이 저장소는 개인 빌드입니다.** [ybblab/Jiumi](https://github.com/ybblab/Jiumi)의 개인 포크를 Mingji로 이름을 바꾼 것으로, 자체 패키지 이름 `com.libai4hao.mingji`과 직접 생성한 서명 인증서를 사용합니다. 패키지 이름과 서명 키 모두 업스트림 Jiumi나 이전 빌드와 달라 서로 덮어 설치하거나 업데이트할 수 없습니다. 위의 “APK 다운로드” 링크는 [이 저장소의 릴리스](https://github.com/libai4hao/Mingji/releases/latest)로 연결됩니다. 이전 빌드에서 전환하기 전에 앱에서 기록을 내보내세요. 앱을 삭제하면 기기의 모니터링 데이터가 사라지지만 내보낸 파일은 저장한 곳에 남습니다.
@@ -135,6 +137,8 @@
 네트워크 디버깅 중 모니터가 멈추면 Mingji는 마지막으로 사용한 포트를 시도하거나 로컬 포트를 다시 찾아 세션을 이어 가려고 합니다. 포트가 없거나 허용이 필요하면 카드에 표시됩니다.
 
 무선 디버깅을 쓸 때는 USB 디버깅도 함께 켜 두는 것이 좋습니다. 무선 디버깅만 켜 두면 Wi-Fi가 끊길 때 시스템이 디버깅 서비스를 종료해 모니터링이 끝날 수 있습니다. **Settings › Connection › Backup connection**은 기본적으로 꺼져 있으며, 기기 내부로 제한된 ADB 포트를 시스템이 이미 제공하는 경우에만 사용할 수 있습니다. Mingji는 그 포트를 검증해 재사용하고 새 포트는 열지 않습니다.
+
+**문제가 생기면:** 무선 디버깅 페어링이나 연결이 실패하면 페어링 화면에서 ‘Copy pairing diagnostics’를 누르세요. 내보낸 로그 ZIP에도 `diagnostics/pairing.log`와 `diagnostics/monitor.txt`가 들어 있습니다(모니터링 기록은 포함되지 않음). 시스템이 관리 작업을 거부하면 화면에 반환된 이유가 표시되며, 전체 요청과 출력은 Settings › App management › Management log 및 내보내기의 `raw/user_actions.csv`에서 볼 수 있습니다. 문제를 보고할 때 이 진단 정보를 첨부하고, 공유하고 싶지 않은 내용은 먼저 삭제하세요.
 
 ## 개인정보 보호와 한계
 

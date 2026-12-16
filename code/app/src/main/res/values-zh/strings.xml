@@ -692,6 +692,7 @@
     <string name="pairing_step3_title">在通知中输入配对码</string>
     <string name="pairing_step3_desc">保持配对弹窗不关闭，下拉明迹的通知，输入 6 位配对码。</string>
     <string name="hero_idle">未在监测</string>
+    <string name="monitor_idle_hint">监测时会增加耗电，取决于应用活动；不需要时可随时在通知或这里停止。</string>
     <string name="risk_title">可能影响系统正常运行</string>
     <string name="risk_listed">其他应用或系统功能依赖它（例如推送、应用商店、通话、数据存储）。停用或卸载后，这些功能可能失效，部分应用可能闪退。</string>
     <string name="risk_background">这是没有桌面图标的预装组件，通常在后台支撑手机的某项功能。停用或卸载后，相关功能可能异常。</string>

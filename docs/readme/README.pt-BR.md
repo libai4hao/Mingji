@@ -13,6 +13,8 @@ Veja o que os apps fazem em primeiro e segundo plano e decida se quer mantê-los
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · **Português (Brasil)** · [Русский](README.ru.md)
 
+<sub>Os links de idioma acima são traduções do README; a interface do app só tem chinês e inglês.</sub>
+
 </div>
 
 > **Este repositório é uma compilação pessoal.** É um fork pessoal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi), renomeado para Mingji, com nome de pacote próprio `com.libai4hao.mingji` e certificado de assinatura gerado localmente. Não compartilha o nome de pacote nem a chave de assinatura com o Jiumi original nem com compilações anteriores, então um não pode ser instalado por cima do outro nem atualizado a partir dele. O link “Baixar o APK” acima leva às [versões deste repositório](https://github.com/libai4hao/Mingji/releases/latest). Antes de trocar de uma compilação anterior, exporte seus registros no app: desinstalar apaga os dados locais de monitoramento, e os arquivos exportados ficam onde você os salvou.
@@ -135,6 +137,8 @@ Após uma reinicialização do celular, uma atualização do Mingji ou uma inter
 Se o monitor parar com a depuração por rede, o Mingji tenta a última porta usada ou procura novamente uma porta local para retomar a sessão. O cartão avisa quando não há porta ou quando é preciso autorizar.
 
 Ao usar a depuração sem fio, ative também a depuração USB: sem ela, o Android pode desativar o serviço de depuração quando o Wi-Fi cair e encerrar o monitoramento. **Settings › Connection › Backup connection** vem desativado e serve apenas para celulares cujo sistema já oferece uma porta ADB restrita ao aparelho. O Mingji verifica e reutiliza essa porta, sem abrir outra.
+
+**Se tiver problemas:** se o pareamento ou a conexão com a depuração sem fio falhar, toque em “Copy pairing diagnostics” na tela de pareamento; os ZIPs de log exportados também incluem `diagnostics/pairing.log` e `diagnostics/monitor.txt` (sem registros de monitoramento). Se o sistema recusar uma ação de gerenciamento, a tela mostra o motivo retornado, e a solicitação e a saída completas ficam em Settings › App management › Management log e em `raw/user_actions.csv` de uma exportação. Anexe esses diagnósticos ao relatar um problema e remova antes o que você não quiser compartilhar.
 
 ## Privacidade e limites
 

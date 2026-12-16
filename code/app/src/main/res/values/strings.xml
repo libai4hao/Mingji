@@ -701,6 +701,7 @@
     <string name="pairing_step3_title">Enter the code in the notification</string>
     <string name="pairing_step3_desc">Keep the pairing dialog open, pull down the notification from Mingji and enter the six-digit code.</string>
     <string name="hero_idle">Not monitoring</string>
+    <string name="monitor_idle_hint">Monitoring uses extra battery depending on app activity; stop it anytime from the notification or here.</string>
     <string name="risk_title">May affect how the phone works</string>
     <string name="risk_listed">Other apps or system features rely on it, such as push messages, the app store, calls or storage. Disabling or uninstalling it may break those features, and some apps may crash.</string>
     <string name="risk_background">This is a preinstalled component with no launcher icon, usually supporting a phone feature in the background. That feature may stop working.</string>

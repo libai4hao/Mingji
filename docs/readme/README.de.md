@@ -13,6 +13,8 @@ Sieh, was Apps im Vorder- und Hintergrund tun, und entscheide, ob du sie behält
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Deutsch** · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
+<sub>Die Sprachlinks oben führen zu README-Übersetzungen; die App-Oberfläche unterstützt nur Chinesisch und Englisch.</sub>
+
 </div>
 
 > **Dieses Repository ist ein persönlicher Build.** Es ist eine persönliche Abspaltung von [ybblab/Jiumi](https://github.com/ybblab/Jiumi), umbenannt in Mingji, mit eigenem Paketnamen `com.libai4hao.mingji` und einem selbst erzeugten Signaturzertifikat. Weder Paketname noch Signaturschlüssel stimmen mit dem Upstream-Jiumi oder früheren Builds überein, daher lässt sich keiner davon über einen anderen installieren oder aktualisieren. Der Link „APK herunterladen“ oben führt zu den [Releases dieses Repositorys](https://github.com/libai4hao/Mingji/releases/latest). Exportiere vor dem Wechsel von einem früheren Build zuerst deine Aufzeichnungen in der App: Beim Deinstallieren gehen die lokalen Überwachungsdaten verloren, exportierte Dateien bleiben dort, wo du sie gespeichert hast.
@@ -135,6 +137,8 @@ Nach einem Neustart, einem Mingji-Update oder einer Unterbrechung des Debugging-
 Stoppt der Monitor beim Netzwerk-Debugging, probiert Mingji den zuletzt genutzten Port oder sucht erneut einen lokalen Port, um die Sitzung fortzusetzen. Die Karte meldet, wenn kein Port gefunden wird oder eine Freigabe nötig ist.
 
 Wenn du drahtloses Debugging nutzt, solltest du zusätzlich USB-Debugging einschalten. Ohne USB-Debugging kann Android beim Verlust der WLAN-Verbindung den Debugging-Dienst abschalten und die Überwachung beenden. **Settings › Connection › Backup connection** ist standardmäßig aus und nur für Smartphones gedacht, deren System bereits einen auf das Gerät beschränkten ADB-Port bereitstellt. Mingji prüft und nutzt diesen Port und öffnet keinen neuen.
+
+**Bei Problemen:** Wenn Pairing oder Verbindung beim drahtlosen Debugging fehlschlagen, tippe auf der Pairing-Seite auf „Copy pairing diagnostics“; exportierte Protokoll-ZIPs enthalten außerdem `diagnostics/pairing.log` und `diagnostics/monitor.txt` (ohne Überwachungsdaten). Wenn das System eine Verwaltungsaktion ablehnt, zeigt die Seite den zurückgegebenen Grund; die vollständige Anfrage und Ausgabe stehen unter Settings › App management › Management log und in `raw/user_actions.csv` eines Exports. Hänge diese Diagnosedaten einer Meldung bei und entferne vorher alles, was du nicht teilen möchtest.
 
 ## Datenschutz und Grenzen
 

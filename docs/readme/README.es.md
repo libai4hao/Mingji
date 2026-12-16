@@ -13,6 +13,8 @@ Descubre qué hacen las aplicaciones en primer y segundo plano y decide si conse
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
+<sub>Los enlaces de idioma son traducciones del README; la interfaz de la app solo admite chino e inglés.</sub>
+
 </div>
 
 > **Este repositorio es una compilación personal.** Es una bifurcación personal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi), renombrada Mingji, con su propio nombre de paquete `com.libai4hao.mingji` y un certificado de firma generado localmente. No comparte ni el nombre de paquete ni la clave de firma con el Jiumi original ni con compilaciones anteriores, así que ninguna puede instalarse encima de otra ni actualizarla. El enlace «Descargar el APK» de arriba lleva a las [versiones de este repositorio](https://github.com/libai4hao/Mingji/releases/latest). Antes de cambiar desde una compilación anterior, exporta tus registros en la app: desinstalar borra los datos locales de monitorización y los archivos exportados se quedan donde los guardaste.
@@ -135,6 +137,8 @@ Después de reiniciar el teléfono, actualizar Mingji o sufrir una interrupción
 Si el monitor se detiene al usar la depuración por red, Mingji prueba el último puerto usado o vuelve a buscar un puerto local para reanudar la sesión. La tarjeta avisa si no encuentra un puerto o necesita autorización.
 
 Si usas la depuración inalámbrica, activa también la depuración USB: sin ella, Android puede desactivar el servicio de depuración al perderse la conexión Wi-Fi y terminar la monitorización. **Settings › Connection › Backup connection** está desactivado de forma predeterminada y solo sirve si el sistema ya ofrece un puerto ADB restringido al propio teléfono. Mingji lo verifica y reutiliza, sin abrir otro.
+
+**Si tienes problemas:** si fallan el emparejamiento o la conexión con la depuración inalámbrica, toca «Copy pairing diagnostics» en la página de emparejamiento; los ZIP de registros exportados también incluyen `diagnostics/pairing.log` y `diagnostics/monitor.txt` (sin registros de monitorización). Si el sistema rechaza una acción de gestión, la página muestra el motivo devuelto, y la solicitud y la salida completas están en Settings › App management › Management log y en `raw/user_actions.csv` de una exportación. Adjunta estos diagnósticos al informar de un problema y elimina antes lo que no quieras compartir.
 
 ## Privacidad y limitaciones
 

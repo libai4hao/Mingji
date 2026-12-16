@@ -13,6 +13,8 @@ Voyez ce que font les applications au premier plan et en arrière-plan, puis cho
 
 [简体中文](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · **Français** · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
+<sub>Les liens ci-dessus sont des traductions du README ; l’interface de l’application ne prend en charge que le chinois et l’anglais.</sub>
+
 </div>
 
 > **Ce dépôt est une compilation personnelle.** C’est une bifurcation personnelle de [ybblab/Jiumi](https://github.com/ybblab/Jiumi), renommée Mingji, avec son propre nom de paquet `com.libai4hao.mingji` et un certificat de signature généré localement. Elle ne partage ni le nom de paquet ni la clé de signature avec le Jiumi d’origine ni avec les compilations précédentes : aucune ne peut s’installer par-dessus une autre ni la mettre à jour. Le lien « Télécharger l’APK » ci-dessus mène aux [versions de ce dépôt](https://github.com/libai4hao/Mingji/releases/latest). Avant de passer d’une compilation précédente, exportez vos données dans l’application : la désinstallation efface les données de surveillance locales, et les fichiers exportés restent où vous les avez enregistrés.
@@ -135,6 +137,8 @@ Après un redémarrage du téléphone, une mise à jour de Mingji ou une interru
 Si le moniteur s’arrête avec le débogage réseau, Mingji essaie le dernier port utilisé ou recherche à nouveau un port local pour reprendre la session. La carte signale l’absence de port ou le besoin d’une autorisation.
 
 Si vous utilisez le débogage sans fil, activez aussi le débogage USB : sans lui, Android peut désactiver le service de débogage à la perte du Wi-Fi et mettre fin à la surveillance. **Settings › Connection › Backup connection** est désactivé par défaut et ne convient qu’aux téléphones dont le système fournit déjà un port ADB réservé à l’appareil. Mingji le vérifie et le réutilise, sans en ouvrir un autre.
+
+**En cas de problème :** si l’appairage ou la connexion en débogage sans fil échoue, touchez « Copy pairing diagnostics » sur la page d’appairage ; les ZIP de journaux exportés contiennent aussi `diagnostics/pairing.log` et `diagnostics/monitor.txt` (sans données de surveillance). Si le système refuse une action de gestion, la page affiche la raison renvoyée, et la requête et la sortie complètes figurent dans Settings › App management › Management log et dans `raw/user_actions.csv` d’une exportation. Joignez ces diagnostics à votre signalement et retirez d’abord ce que vous ne voulez pas partager.
 
 ## Confidentialité et limites
 

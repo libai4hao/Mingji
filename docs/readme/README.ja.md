@@ -13,6 +13,8 @@
 
 [简体中文](../../README.md) · [English](README.en.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
+<sub>上の言語リンクは README の翻訳です。アプリの画面は中国語と英語のみに対応しています。</sub>
+
 </div>
 
 > **このリポジトリは個人ビルドです。** [ybblab/Jiumi](https://github.com/ybblab/Jiumi) の個人的なフォークを Mingji に改名したもので、独自のパッケージ名 `com.libai4hao.mingji` と自作の署名証明書を使っています。パッケージ名も署名鍵も上流の Jiumi や以前のビルドとは異なるため、互いに上書きインストールやアップデートはできません。上の「APK をダウンロード」は[このリポジトリのリリース](https://github.com/libai4hao/Mingji/releases/latest)へのリンクです。以前のビルドから切り替える前に、アプリ内で記録をエクスポートしてください。アンインストールすると端末内の監視データは失われますが、エクスポートしたファイルは保存した場所に残ります。
@@ -135,6 +137,8 @@ Android は、アプリの実行に伴って権限アクセス記録、接続テ
 ネットワークデバッグでモニターが停止すると、Mingji は前回のポートを試すか、ローカルポートを再検索してセッションの再開を試みます。ポートが見つからない場合や許可が必要な場合はカードに表示されます。
 
 ワイヤレスデバッグを使う場合は、USB デバッグも併せてオンにすることをおすすめします。ワイヤレスデバッグだけをオンにしていると、Wi-Fi が切れたときにシステムがデバッグサービスを停止し、モニタリングが終了することがあります。Settings › Connection › Backup connection はデフォルトでオフで、端末内に限定された ADB ポートをシステムがすでに提供している場合にのみ使えます。Mingji はそのポートを検証して再利用し、新しいポートは開きません。
+
+**困ったときは：** ワイヤレスデバッグのペアリングや接続に失敗したら、ペアリング画面で「Copy pairing diagnostics」をタップしてください。エクスポートしたログの ZIP にも `diagnostics/pairing.log` と `diagnostics/monitor.txt` が含まれます（モニタリング記録は含みません）。管理操作がシステムに拒否された場合、画面に返された理由が表示され、リクエストと出力の全文は Settings › App management › Management log とエクスポートの `raw/user_actions.csv` で確認できます。問題を報告するときはこれらの診断を添付し、共有したくない内容は先に削除してください。
 
 ## プライバシーと制限事項
 

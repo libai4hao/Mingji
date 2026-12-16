@@ -96,47 +96,54 @@ internal fun ServiceCard(
     val needsPairing = !paired && !pairingFlow
     val last = state.session?.takeIf { !it.running }
     val lastText = last?.let { stringResource(R.string.monitor_last, shortDateTime(it.session.start), formatDuration(it.coverage.coveredMs)) }
-    MonitorCapsule(
-        tone = if (needsPairing) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
-        live = false,
-        title = when {
-            pairingFlow -> stringResource(R.string.pairing_in_progress)
-            // A start under way says so whatever the way's own state, so a tap is never met by nothing.
-            state.busy == Busy.STARTING && state.pairingState == PairingState.CONNECTING -> stringResource(R.string.pairing_connecting)
-            state.busy == Busy.STARTING -> stringResource(R.string.service_starting)
-            !paired && state.method == com.libai4hao.mingji.access.AccessMethod.ROOT -> stringResource(rootStatus(state.root))
-            !paired && state.method == com.libai4hao.mingji.access.AccessMethod.SHIZUKU -> stringResource(R.string.service_shizuku_needed)
-            !paired && state.method == com.libai4hao.mingji.access.AccessMethod.NETWORK -> stringResource(R.string.network_adb_not_configured)
-            !paired -> stringResource(if (state.trust == PairingTrustState.PAIRING_REQUIRED) R.string.service_repair else R.string.service_unpaired)
-            else -> stringResource(R.string.hero_idle)
-        },
-        corner = when {
-            state.busy == Busy.STARTING -> { {
-                CornerButton(stringResource(R.string.action_start_short), busy = true, onClick = {})
-            } }
-            !paired && state.method == com.libai4hao.mingji.access.AccessMethod.ROOT -> { {
-                CornerButton(stringResource(rootAction(state.root)), busy = state.root == RootShell.State.CHECKING,
-                    onClick = controller::authorizeRoot)
-            } }
-            !paired && state.method == com.libai4hao.mingji.access.AccessMethod.SHIZUKU -> { {
-                CornerButton(stringResource(shizukuNextAction(state.shizuku))) { runShizukuNextAction(controller, state.shizuku) }
-            } }
-            state.method == com.libai4hao.mingji.access.AccessMethod.NETWORK && (!paired || state.problem == Problem.NETWORK_AUTHORIZATION) -> {
-                { CornerButton(stringResource(R.string.network_adb_configure), onClick = onOpenNetwork) }
-            }
-            !paired -> { { CornerButton(stringResource(R.string.action_pair), enabled = !pairingFlow, onClick = onOpenPairing) } }
-            !pairingFlow -> { {
-                CornerButton(stringResource(R.string.action_start_short),
-                    busy = state.busy == Busy.STARTING || state.pairingState == PairingState.CONNECTING, onClick = controller::startMonitor)
-            } }
-            else -> null
-        },
-        detail = lastText?.takeIf { paired }?.let { text -> {
-            Text(text, style = MaterialTheme.typography.bodySmall, color = Ink.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } },
-        message = statusMessage(state) ?: last?.takeIf { it.coverage.partialTrace }
-            ?.let { stringResource(R.string.error_service_stop_partial) }
-    )
+    val showIdleHint = paired && !pairingFlow && state.busy == null && state.problem == null
+    Column {
+        MonitorCapsule(
+            tone = if (needsPairing) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
+            live = false,
+            title = when {
+                pairingFlow -> stringResource(R.string.pairing_in_progress)
+                // A start under way says so whatever the way's own state, so a tap is never met by nothing.
+                state.busy == Busy.STARTING && state.pairingState == PairingState.CONNECTING -> stringResource(R.string.pairing_connecting)
+                state.busy == Busy.STARTING -> stringResource(R.string.service_starting)
+                !paired && state.method == com.libai4hao.mingji.access.AccessMethod.ROOT -> stringResource(rootStatus(state.root))
+                !paired && state.method == com.libai4hao.mingji.access.AccessMethod.SHIZUKU -> stringResource(R.string.service_shizuku_needed)
+                !paired && state.method == com.libai4hao.mingji.access.AccessMethod.NETWORK -> stringResource(R.string.network_adb_not_configured)
+                !paired -> stringResource(if (state.trust == PairingTrustState.PAIRING_REQUIRED) R.string.service_repair else R.string.service_unpaired)
+                else -> stringResource(R.string.hero_idle)
+            },
+            corner = when {
+                state.busy == Busy.STARTING -> { {
+                    CornerButton(stringResource(R.string.action_start_short), busy = true, onClick = {})
+                } }
+                !paired && state.method == com.libai4hao.mingji.access.AccessMethod.ROOT -> { {
+                    CornerButton(stringResource(rootAction(state.root)), busy = state.root == RootShell.State.CHECKING,
+                        onClick = controller::authorizeRoot)
+                } }
+                !paired && state.method == com.libai4hao.mingji.access.AccessMethod.SHIZUKU -> { {
+                    CornerButton(stringResource(shizukuNextAction(state.shizuku))) { runShizukuNextAction(controller, state.shizuku) }
+                } }
+                state.method == com.libai4hao.mingji.access.AccessMethod.NETWORK && (!paired || state.problem == Problem.NETWORK_AUTHORIZATION) -> {
+                    { CornerButton(stringResource(R.string.network_adb_configure), onClick = onOpenNetwork) }
+                }
+                !paired -> { { CornerButton(stringResource(R.string.action_pair), enabled = !pairingFlow, onClick = onOpenPairing) } }
+                !pairingFlow -> { {
+                    CornerButton(stringResource(R.string.action_start_short),
+                        busy = state.busy == Busy.STARTING || state.pairingState == PairingState.CONNECTING, onClick = controller::startMonitor)
+                } }
+                else -> null
+            },
+            detail = lastText?.takeIf { paired }?.let { text -> {
+                Text(text, style = MaterialTheme.typography.bodySmall, color = Ink.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } },
+            message = statusMessage(state) ?: last?.takeIf { it.coverage.partialTrace }
+                ?.let { stringResource(R.string.error_service_stop_partial) }
+        )
+        if (showIdleHint) {
+            Text(stringResource(R.string.monitor_idle_hint), style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
+        }
+    }
 }
 
 @Composable
