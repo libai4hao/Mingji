@@ -120,6 +120,21 @@ class JiumiStoreTest {
         assertEquals(listOf("remove"), store.userActions(0, NOW + 10, PKG).map { it.action })
     }
 
+    @Test fun managementLogPagesNewestFirstWithoutGaps() {
+        for (i in 0 until 5) store.insertUserAction(JiumiStore.UserAction(NOW + i, UID, PKG, "a$i"))
+        val first = store.managementLogPage(2, 0)
+        val second = store.managementLogPage(2, 2)
+        val last = store.managementLogPage(2, 4)
+        assertEquals(listOf("a4", "a3"), first.map { it.action })
+        assertEquals(listOf("a2", "a1"), second.map { it.action })
+        assertEquals(listOf("a0"), last.map { it.action })
+        assertTrue(store.managementLogPage(2, 6).isEmpty())
+        assertEquals(
+            store.managementLog(0, NOW + 10).map { it.action }.reversed(),
+            (first + second + last).map { it.action }
+        )
+    }
+
     @Test fun anOlderActionWithoutAuditFieldsStillReadsAsTakenEffect() {
         store.insertUserAction(JiumiStore.UserAction(NOW, UID, PKG, "disable"))
         val row = store.managementLog(0, NOW + 1).single()

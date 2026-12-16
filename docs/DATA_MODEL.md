@@ -57,7 +57,7 @@
 | `keep_data`, `reset_updates` | 操作时选择的选项：是否保留数据、是否先移除更新（适用于卸载／移除；旧行为空） |
 | `detail` | 手机返回的原文或厂商拒绝证据（最多 4,000 字），为空表示没有 |
 
-`userActions()` 只返回 `ok = 1` 的行供冻结/恢复/时间线等既有逻辑使用；`managementLog()` 返回全部尝试，供设置 › 应用管理 ›「管理操作日志」与导出 `raw/user_actions.csv` 查看。版本 13 增加 `requested`、`keep_data`、`reset_updates` 三列。
+`userActions()` 只返回 `ok = 1` 的行供冻结/恢复/时间线等既有逻辑使用；`managementLog()` 返回全部尝试（升序），供导出 `raw/user_actions.csv` 使用；`managementLogPage(limit, offset)` 按时间与 rowid 倒序分页返回，供设置 › 应用管理 ›「管理操作日志」每次加载 50 条。版本 13 增加 `requested`、`keep_data`、`reset_updates` 三列。
 
 ### call / connection / process_start
 

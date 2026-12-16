@@ -403,18 +403,29 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
             "SELECT t, uid, pkg, action, ok, result, identity, scope, detail, requested, keep_data, reset_updates " +
                 "FROM user_action WHERE $where ORDER BY t, rowid",
             args.toTypedArray()
-        ).use { c ->
-            buildList {
-                while (c.moveToNext()) {
-                    add(UserAction(c.getLong(0), c.getInt(1), c.getString(2), c.getString(3),
-                        ok = c.getInt(4) != 0, result = c.getString(5), identity = c.getString(6),
-                        scope = c.getString(7), detail = c.getString(8), requested = c.getString(9),
-                        keepData = if (c.isNull(10)) null else c.getInt(10) != 0,
-                        resetUpdates = if (c.isNull(11)) null else c.getInt(11) != 0))
-                }
-            }
-        }
+        ).use { c -> buildList { while (c.moveToNext()) add(c.readManagementRow()) } }
     }
+
+    /**
+     * One page of [managementLog], newest first, for the page that shows the log without reading
+     * every row into memory. [offset] is the number of newer rows already read.
+     */
+    fun managementLogPage(limit: Int, offset: Int): List<UserAction> {
+        if (limit <= 0 || offset < 0) return emptyList()
+        return readableDatabase.rawQuery(
+            "SELECT t, uid, pkg, action, ok, result, identity, scope, detail, requested, keep_data, reset_updates " +
+                "FROM user_action ORDER BY t DESC, rowid DESC LIMIT ? OFFSET ?",
+            arrayOf(limit.toString(), offset.toString())
+        ).use { c -> buildList { while (c.moveToNext()) add(c.readManagementRow()) } }
+    }
+
+    private fun Cursor.readManagementRow() = UserAction(
+        getLong(0), getInt(1), getString(2), getString(3),
+        ok = getInt(4) != 0, result = getString(5), identity = getString(6),
+        scope = getString(7), detail = getString(8), requested = getString(9),
+        keepData = if (isNull(10)) null else getInt(10) != 0,
+        resetUpdates = if (isNull(11)) null else getInt(11) != 0
+    )
 
     private fun createSessionTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS session (id INTEGER PRIMARY KEY AUTOINCREMENT, start_t INTEGER NOT NULL, end_t INTEGER)")

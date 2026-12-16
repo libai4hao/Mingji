@@ -957,6 +957,8 @@
     <string name="manage_log_keep_data">Keep data</string>
     <string name="manage_log_clear_data">Clear data</string>
     <string name="manage_log_reset_updates">Roll back updates first</string>
+    <string name="manage_log_load_more">Load more</string>
+    <string name="manage_log_loading">Loading…</string>
     <string name="permission_overview_title">Permissions</string>
     <string name="permission_overview_summary">What each app asks for</string>
     <string name="permission_overview_intro">A read-only view of what the installed apps declare, by group. Open an app to change its permissions there.</string>

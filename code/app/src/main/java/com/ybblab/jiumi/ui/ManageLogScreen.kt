@@ -3,6 +3,7 @@
 
 package com.ybblab.jiumi.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,23 +37,39 @@ import com.ybblab.jiumi.data.ManageAction
 import com.ybblab.jiumi.data.Management
 import com.ybblab.jiumi.ui.theme.StatusWarning
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** How many management actions are read at a time. */
+private const val MANAGEMENT_LOG_PAGE_SIZE = 50
 
 /**
  * Every management action confirmed here, newest first: what was done, how it ended, who ran it,
  * how far it reached and what the phone answered. Failures and attempts that never ran are kept too;
- * the records do not expire with the monitoring window.
+ * the records do not expire with the monitoring window. Pages are read 50 rows at a time.
  */
 @Composable
 internal fun ManageLogScreen(controller: MonitorController, labels: AppLabels, onBack: () -> Unit) {
-    var loaded by remember { mutableStateOf<List<JiumiStore.UserAction>?>(null) }
-    LaunchedEffect(Unit) {
-        loaded = withContext(Dispatchers.IO) { controller.managementLog().asReversed() }
+    var entries by remember { mutableStateOf<List<JiumiStore.UserAction>?>(null) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var exhausted by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    suspend fun loadNext() {
+        if (loadingMore || exhausted) return
+        loadingMore = true
+        try {
+            val page = controller.managementLogPage(MANAGEMENT_LOG_PAGE_SIZE, entries?.size ?: 0)
+            entries = (entries ?: emptyList()) + page
+            exhausted = page.size < MANAGEMENT_LOG_PAGE_SIZE
+        } finally {
+            loadingMore = false
+        }
     }
-    val entries = loaded.orEmpty()
-    val names by produceState(emptyMap<AppKey, String>(), entries, labels) {
+    LaunchedEffect(Unit) { loadNext() }
+    val rows = entries.orEmpty()
+    val names by produceState(emptyMap<AppKey, String>(), rows, labels) {
         value = withContext(Dispatchers.IO) {
-            entries.map { AppKey(it.uid, it.pkg) }.distinct().associateWith { key ->
+            rows.map { AppKey(it.uid, it.pkg) }.distinct().associateWith { key ->
                 runCatching { labels.label(key) }.getOrNull().orEmpty().ifEmpty { key.pkg.orEmpty() }
             }
         }
@@ -63,51 +81,63 @@ internal fun ManageLogScreen(controller: MonitorController, labels: AppLabels, o
         ) {
             item(key = "intro") { GroupFooter(stringResource(R.string.manage_log_intro)) }
             when {
-                loaded == null -> item(key = "reading") { GroupFooter(stringResource(R.string.manage_log_reading)) }
-                entries.isEmpty() -> item(key = "empty") { EmptyCard(stringResource(R.string.manage_log_empty)) }
-                else -> itemsIndexed(entries, key = { index, row -> "${row.t}:$index" }) { index, row ->
-                    val key = AppKey(row.uid, row.pkg)
-                    val name = names[key] ?: row.pkg
-                    val action = ManageAction.of(row.action)
-                    val requested = row.requested?.let { ManageAction.of(it) } ?: action
-                    val actionName = requested?.let { stringResource(actionLabel(it)) } ?: row.action
-                    CardSlice(first = index == 0, last = index == entries.lastIndex) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            Row(verticalAlignment = Alignment.Top) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${shortDateTime(row.t)} · $actionName", style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                entries == null -> item(key = "reading") { GroupFooter(stringResource(R.string.manage_log_reading)) }
+                rows.isEmpty() -> item(key = "empty") { EmptyCard(stringResource(R.string.manage_log_empty)) }
+                else -> {
+                    itemsIndexed(rows, key = { index, row -> "${row.t}:$index" }) { index, row ->
+                        val key = AppKey(row.uid, row.pkg)
+                        val name = names[key] ?: row.pkg
+                        val action = ManageAction.of(row.action)
+                        val requested = row.requested?.let { ManageAction.of(it) } ?: action
+                        val actionName = requested?.let { stringResource(actionLabel(it)) } ?: row.action
+                        CardSlice(first = index == 0, last = index == rows.lastIndex) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                Row(verticalAlignment = Alignment.Top) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${shortDateTime(row.t)} · $actionName", style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                                    }
+                                    Text(statusLabel(row.result, row.ok), style = MaterialTheme.typography.labelMedium,
+                                        color = if (row.ok) MaterialTheme.colorScheme.onSurfaceVariant else StatusWarning,
+                                        modifier = Modifier.padding(start = 8.dp, top = 2.dp))
                                 }
-                                Text(statusLabel(row.result, row.ok), style = MaterialTheme.typography.labelMedium,
-                                    color = if (row.ok) MaterialTheme.colorScheme.onSurfaceVariant else StatusWarning,
-                                    modifier = Modifier.padding(start = 8.dp, top = 2.dp))
+                                val meta = buildList {
+                                    row.scope?.let { add(stringResource(if (it == Management.SCOPE_PHONE) R.string.manage_log_scope_phone
+                                        else R.string.manage_log_scope_user)) }
+                                    row.identity?.let { add(stringResource(if (it == Management.IDENTITY_ROOT) R.string.manage_identity_root
+                                        else R.string.manage_identity_shell)) }
+                                    if (row.requested != null && row.requested != row.action) {
+                                        action?.let { add(stringResource(R.string.manage_log_effective, stringResource(actionLabel(it)))) }
+                                    }
+                                    val dataAction = requested == ManageAction.UNINSTALL || requested == ManageAction.REMOVE ||
+                                        requested == ManageAction.REMOVE_SYSTEM
+                                    if (dataAction) {
+                                        row.keepData?.let { add(stringResource(if (it) R.string.manage_log_keep_data
+                                            else R.string.manage_log_clear_data)) }
+                                        if (row.resetUpdates == true) add(stringResource(R.string.manage_log_reset_updates))
+                                    }
+                                }.joinToString(" · ")
+                                if (meta.isNotEmpty()) {
+                                    Text(meta, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                                }
+                                row.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                                    Text(detail, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                                }
                             }
-                            val meta = buildList {
-                                row.scope?.let { add(stringResource(if (it == Management.SCOPE_PHONE) R.string.manage_log_scope_phone
-                                    else R.string.manage_log_scope_user)) }
-                                row.identity?.let { add(stringResource(if (it == Management.IDENTITY_ROOT) R.string.manage_identity_root
-                                    else R.string.manage_identity_shell)) }
-                                if (row.requested != null && row.requested != row.action) {
-                                    action?.let { add(stringResource(R.string.manage_log_effective, stringResource(actionLabel(it)))) }
-                                }
-                                val dataAction = requested == ManageAction.UNINSTALL || requested == ManageAction.REMOVE ||
-                                    requested == ManageAction.REMOVE_SYSTEM
-                                if (dataAction) {
-                                    row.keepData?.let { add(stringResource(if (it) R.string.manage_log_keep_data
-                                        else R.string.manage_log_clear_data)) }
-                                    if (row.resetUpdates == true) add(stringResource(R.string.manage_log_reset_updates))
-                                }
-                            }.joinToString(" · ")
-                            if (meta.isNotEmpty()) {
-                                Text(meta, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                            }
-                            row.detail?.takeIf { it.isNotBlank() }?.let { detail ->
-                                Text(detail, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        }
+                    }
+                    if (!exhausted) item(key = "more") {
+                        Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+                            if (loadingMore) {
+                                Text(stringResource(R.string.manage_log_loading), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                PillButton(stringResource(R.string.manage_log_load_more)) { scope.launch { loadNext() } }
                             }
                         }
                     }

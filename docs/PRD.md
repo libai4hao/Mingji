@@ -171,7 +171,7 @@
 | MGT-11（P1） | 后台限制 | 可强行停止运行中的应用；将应用放入「受限」待机分组或撤销；取消或恢复省电豁免；每项改动先确认、改后回读，仅揪咪设置的限制可在此撤销 |
 | MGT-12（P1） | 应用排序 | 设置 › 应用管理 ›「应用排序」按名称或组内安装/停用/卸载时间排序，时间可正序/倒序，时间未知排最后 |
 | MGT-13（P1） | 保护与谨慎名单 | 核心系统组件默认受保护；可停用但需警示的应用/前缀先提示风险；专家模式可放开大部分核心组件（逐个警示确认） |
-| MGT-14（P1） | 管理审计 | 每次管理动作（含失败与未执行）写入 `user_action`（带请求与实际动作、结果、执行身份、范围、选项与手机返回的原文）；设置 › 应用管理 ›「管理操作日志」可查看；不随 30 天窗口清理；导出 `raw/user_actions.csv` 可见 |
+| MGT-14（P1） | 管理审计 | 每次管理动作（含失败与未执行）写入 `user_action`（带请求与实际动作、结果、执行身份、范围、选项与手机返回的原文）；设置 › 应用管理 ›「管理操作日志」可按页查看（每页 50 条，加载更多）；不随 30 天窗口清理；导出 `raw/user_actions.csv` 可见 |
 
 ### 5.5 设置与数据（SET）
 
@@ -222,7 +222,7 @@
 | 可靠性 | 探针崩溃由 supervisor 拉起；spool 裁剪/丢失可追踪；同步失败保留未写入批次并按退避重试；管理动作超时与结果不明如实上报 |
 | 兼容性 | 覆盖 Android 11–15 的已知差异（AppOps 历史、通知权限、前台服务类型、mDNS 解析 API、连接流量、API 33 安装器 flags 等）；未真机验证项列在 COMPATIBILITY 并不得在发布说明中当作已验收 |
 | 本地化 | 所有用户可见文字进字符串资源，英文（`values`）与中文（`values-zh`）成对完整；规则类别名称与说明同步维护 |
-| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、三模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 634 例单测 0 失败、`lintRelease` 0 error（65 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)） |
+| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、三模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 635 例单测 0 失败、`lintRelease` 0 error（65 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)） |
 | 可维护性 | 纯判定与状态机尽量独立成可单测文件（见 ARCHITECTURE 第 8 节与 CODE_MAP）；规则与数据版本受契约脚本约束 |
 
 ## 8. 范围外与已知限制

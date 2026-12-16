@@ -947,6 +947,8 @@
     <string name="manage_log_keep_data">保留数据</string>
     <string name="manage_log_clear_data">清除数据</string>
     <string name="manage_log_reset_updates">先移除更新</string>
+    <string name="manage_log_load_more">加载更多</string>
+    <string name="manage_log_loading">正在加载…</string>
     <string name="permission_overview_title">权限概览</string>
     <string name="permission_overview_summary">每个应用要了什么</string>
     <string name="permission_overview_intro">只读：按权限组列出各应用声明的权限。点开某个应用，可以在它自己的页面里改动。</string>

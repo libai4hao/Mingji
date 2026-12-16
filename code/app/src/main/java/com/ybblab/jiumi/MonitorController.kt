@@ -668,8 +668,9 @@ class MonitorController(
         return@withContext answer
     }
 
-    /** Every management attempt recorded here, oldest first, including failures and ones that did not run. */
-    suspend fun managementLog(): List<JiumiStore.UserAction> = withContext(Dispatchers.IO) { store.managementLog(0) }
+    /** One page of the management log, newest first, so the screen does not read every row at once. */
+    suspend fun managementLogPage(limit: Int, offset: Int): List<JiumiStore.UserAction> =
+        withContext(Dispatchers.IO) { store.managementLogPage(limit, offset) }
 
     /**
      * Freezes, unfreezes, removes for this user or restores [pkg] as root when the chosen way holds
