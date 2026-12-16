@@ -1,18 +1,18 @@
 {
-  "version_name": "0.16.1",
-  "version_code": 40,
+  "version_name": "0.16.2",
+  "version_code": 41,
   "package": "com.libai4hao.mingji",
   "min_sdk": 30,
-  "tag": "v0.16.1",
-  "commit": "1f98abfe13447d8189826284a1e3621b3b680b0a",
+  "tag": "v0.16.2",
+  "commit": "85e6a074fd9502752074509e7da216ebf0ea18fa",
   "prerelease": false,
-  "apk": "mingji-0.16.1.apk",
+  "apk": "mingji-0.16.2.apk",
   "size_bytes": 6015033,
-  "sha256": "f9a386a00e1b90c7d04f29a7839f0fe2816c8a094daa043a57cff1114215c052",
+  "sha256": "cfbeea3066c1f0c9a29e5f9f5b117b52bdcfb94745d536140c4f1daadb3c1805",
   "signing_certificate_sha256": "45e78766a5c9364392e4d67396fe50e850b2cf25f9d99b545f2b1cb7e02d25a8",
   "release_notes": {
-    "en": "- The launcher icon is redrawn for Mingji: a blue lens and activity trace with an amber attention dot on deep navy, split into adaptive foreground/background layers with a matching monochrome themed-icon layer and a matching README icon.\n\n- The idle monitoring card carries a one-line battery note, and the remaining README translations now carry the language-support note and troubleshooting pointers.\n\n- The About page now shows the version and explains this build's identity — a personal fork of ybblab/Jiumi with package name `com.libai4hao.mingji` and a self-signed certificate — and reminds you to export records under Settings › Logs › Export logs before switching builds or uninstalling, since neither installs over the other and uninstalling clears local data. The whole-phone removal confirmation gains an error-toned warning icon and title, the domain recording description notes that named Private DNS and in-app encrypted DNS may bypass recording, and the README adds troubleshooting pointers to pairing/monitor diagnostics and the management log. CONTRIBUTING lists the rule files and notes that rules are not user-customizable (ADR 0004).",
-    "zh": "- 新应用图标：深墨蓝底上的蓝色镜片与监测脉冲折线，配琥珀色关注点，并包含单色主题图标。\n- 关于页显示版本与构建身份，并提醒切换构建或卸载前先导出记录；待机监测卡片新增耗电提示。\n- 高危卸载确认框增强错误色警示；域名记录说明补充私人 DNS 与加密 DNS 绕过；README 增加配对、监测诊断和管理日志排查指引。\n- 修复待机耗电提示在监测运行中仍显示的问题，并补充对应单测。"
+    "en": "- Update downloads now try the jsDelivr-hosted `mingji.apk` mirror first and fall back to the GitHub Release asset; a connection that drops keeps the bytes already received so the next attempt resumes with an HTTP `Range` request, and the file still has to match the manifest's size, SHA-256, package name, version code and signing key before reaching the installer. The installer intent also carries the read grant in `ClipData` for OEM installers that hand the file to a second stage.\n\n- The retired Lanzou page is removed from the READMEs and download pages, replaced by the jsDelivr mirror page; release CI refreshes the stable `release-assets` mirror branch and purges its jsDelivr cache on every release.",
+    "zh": "- 应用内更新优先从 jsDelivr 镜像下载安装包，失败时回退 GitHub Releases；下载中断会按 HTTP Range 断点续传，安装前仍校验大小、SHA-256、包名、版本与签名。\n- 移除已不可用的蓝奏云下载页，README、关于页与更新弹窗改由 jsDelivr 镜像承接手动下载。\n- 修复部分系统安装器在点击“继续安装”后因读取授权丢失导致安装失败的问题：安装 Intent 通过 ClipData 一并授予读权限。\n- 更新包读取超时放宽到 45 秒，并补充 Content-Range 续传解析单测。"
   },
   "download_pages": [
     {
