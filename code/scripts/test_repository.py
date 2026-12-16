@@ -86,10 +86,10 @@ class RepositoryContractsTest(unittest.TestCase):
         self.put(assets, '{"categories":[{"id":"clipboard","calls":["IClipboard.read"]}],"groups":[]}')
         values = """<resources><string name="cat_clipboard">Read</string>
             <string name="catd_clipboard">Text</string><string name="act_iclipboard_read">Get</string>
-            <string name="app_label">Jiumi</string><string name="package" translatable="false">org.example</string>
+            <string name="app_label">Mingji</string><string name="package" translatable="false">org.example</string>
             </resources>"""
         self.put(res / "values/strings.xml", values)
-        self.put(res / "values-zh/strings.xml", values.replace('<string name="app_label">Jiumi</string>', ''))
+        self.put(res / "values-zh/strings.xml", values.replace('<string name="app_label">Mingji</string>', ''))
         self.assertEqual(list(localization_errors(self.root)),
                          ["code/app/src/main/res/values-zh: missing string app_label"])
         self.put(res / "values-zh/strings.xml", values)
@@ -142,7 +142,7 @@ class RepositoryContractsTest(unittest.TestCase):
     def test_the_published_manifest_matches_the_hand_edited_pages(self):
         page = '{"id": "lanzou", "name": "蓝奏云", "url": "https://host.lanzoub.com/iabc"}'
         self.put(Path("docs/download-pages.json"), '{"pages": [' + page + ']}')
-        agreed = '{"tag": "v0.1.0", "version_name": "0.1.0", "apk": "jiumi-0.1.0.apk", ' \
+        agreed = '{"tag": "v0.1.0", "version_name": "0.1.0", "apk": "mingji-0.1.0.apk", ' \
                  '"download_pages": [' + page + ']}'
         self.put(Path("docs/release.json"), agreed)
         self.assertEqual(list(manifest_errors(self.root)), [])
@@ -153,7 +153,7 @@ class RepositoryContractsTest(unittest.TestCase):
         self.put(Path("docs/release.json"), agreed.replace(', "download_pages": [' + page + ']', ""))
         self.assertIn("names no download_pages", "\n".join(manifest_errors(self.root)))
         # The manifest's own version has to match its tag and its asset, whatever the build says.
-        self.put(Path("docs/release.json"), agreed.replace('"apk": "jiumi-0.1.0.apk"', '"apk": "jiumi-0.1.1.apk"'))
+        self.put(Path("docs/release.json"), agreed.replace('"apk": "mingji-0.1.0.apk"', '"apk": "mingji-0.1.1.apk"'))
         self.assertIn("is not the asset of version", "\n".join(manifest_errors(self.root)))
         # A manifest without the list and without any page to name is simply an older one.
         (self.root / "docs/download-pages.json").unlink()

@@ -5,7 +5,7 @@
       "id": "jsdelivr",
       "provider": "direct",
       "enabled": true,
-      "manifest": "https://cdn.jsdelivr.net/gh/libai4hao/Jiumi@main/docs/release.json",
+      "manifest": "https://cdn.jsdelivr.net/gh/libai4hao/Mingji@main/docs/release.json",
       "apk": "",
       "code": ""
     },
@@ -31,7 +31,7 @@
       "id": "releases",
       "name": "GitHub Releases",
       "enabled": true,
-      "url": "https://github.com/libai4hao/Jiumi/releases/latest"
+      "url": "https://github.com/libai4hao/Mingji/releases/latest"
     }
   ]
 }

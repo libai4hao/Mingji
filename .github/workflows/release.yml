@@ -71,7 +71,7 @@ jobs:
       - name: Build unsigned release APK
         working-directory: code
         env:
-          ORG_GRADLE_PROJECT_jiumiRepository: ${{ github.repository }}
+          ORG_GRADLE_PROJECT_mingjiRepository: ${{ github.repository }}
         run: ./gradlew --no-daemon :app:assembleRelease
       - name: Sign and verify final APK, write release.json
         env:
@@ -95,7 +95,7 @@ jobs:
           mkdir -p "$sdk/build-tools" "$sdk/cmdline-tools"
           ln -s "$tools" "$sdk/build-tools/35.0.0"
           ln -s "$ANDROID_HOME/cmdline-tools/latest" "$sdk/cmdline-tools/latest"
-          apk="$RUNNER_TEMP/release/jiumi-${RELEASE_TAG#v}.apk"
+          apk="$RUNNER_TEMP/release/mingji-${RELEASE_TAG#v}.apk"
           "$tools/zipalign" -P 16 -f 4 code/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$SIGNING_ALIAS" \
             --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$apk" "$RUNNER_TEMP/aligned.apk"
@@ -106,7 +106,7 @@ jobs:
         if: inputs.artifact_only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: jiumi-${{ inputs.tag }}
+          name: mingji-${{ inputs.tag }}
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/release/*.apk

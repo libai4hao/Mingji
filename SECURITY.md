@@ -6,11 +6,11 @@
 
 **请不要在公开的 Issue、讨论或 Pull Request 里报告安全漏洞。**
 
-请通过 GitHub 的私密漏洞报告提交：打开本仓库的 [Security → Report a vulnerability](https://github.com/libai4hao/Jiumi/security/advisories/new)，只有维护者能看到报告内容。
+请通过 GitHub 的私密漏洞报告提交：打开本仓库的 [Security → Report a vulnerability](https://github.com/libai4hao/Mingji/security/advisories/new)，只有维护者能看到报告内容。
 
 报告中请尽量写明：
 
-- 受影响的揪咪版本，手机型号和系统版本；
+- 受影响的明迹版本，手机型号和系统版本；
 - 漏洞的类型和影响（谁能利用、能拿到什么、能做什么）；
 - 复现步骤或概念验证；
 - 你认为可行的修复方式（如有）。
@@ -19,7 +19,7 @@
 
 ## 支持的版本
 
-只有最新发布的版本会收到安全修复。请先更新到[最新版本](https://github.com/libai4hao/Jiumi/releases/latest)再确认问题是否仍然存在。
+只有最新发布的版本会收到安全修复。请先更新到[最新版本](https://github.com/libai4hao/Mingji/releases/latest)再确认问题是否仍然存在。
 
 ## 信任边界与设计
 
@@ -29,32 +29,32 @@
 
 **信任假设**：
 
-- shell 身份来自系统本身，视为可信；揪咪不额外提权，也不保存 root 凭据。
+- shell 身份来自系统本身，视为可信；明迹不额外提权，也不保存 root 凭据。
 - 系统命令的“成功”不可信：状态一律回读确认，读不到就报“无法确认”（见 [ADR 0002](docs/ADR/0002-readback-or-report.md)）。
-- 应用自己的进程可信，其他应用不可信：探针只接受启动它的揪咪调用。
+- 应用自己的进程可信，其他应用不可信：探针只接受启动它的明迹调用。
 
 **边界**：
 
 - 探针的 Binder 需要调用方持有 `DUMP` 权限（shell）并通过包名、UID 与协议版本校验；除协议版本查询外的敏感接口另有调用方 UID 校验。
-- 配对端口与调试端口在连接建立后向系统查询对端套接字的属主 UID：属于普通应用（UID ≥ 10000，且不是揪咪自己）时拒绝继续，配对码不会发出。本机地址只说明"连的是这台手机"，不能说明对端是系统的调试服务，所以需要这一步；系统无法回答时（首次配对前尚未获得「使用情况访问」权限）不拒绝。
+- 配对端口与调试端口在连接建立后向系统查询对端套接字的属主 UID：属于普通应用（UID ≥ 10000，且不是明迹自己）时拒绝继续，配对码不会发出。本机地址只说明"连的是这台手机"，不能说明对端是系统的调试服务，所以需要这一步；系统无法回答时（首次配对前尚未获得「使用情况访问」权限）不拒绝。
 - 探针不注入、不 hook、不改写其他应用行为；DNS 走本地 VPN 时只处理 DNS 查询，并原样转发给当前网络的 DNS 服务器。
 - 记录只在本机：`allowBackup=false`，不上传、无账号、无统计；应用发起的网络请求只有可关闭的更新检查与用户主动触发的更新包下载，均不携带监测记录或统计信息。
 - 导出的 zip 由用户自行保管；诊断文件只含版本、手机型号、启动方式（含配对状态）、报告与控制器构建耗时和日志，不含记录内容。
-- 事件缓冲放在 `/data/local/tmp/<包名>`：启动命令先 `umask 077` 再建目录并 `chmod 700`，缓冲文件因此只有 shell 可读；揪咪不直接读磁盘上的这些文件，而是经探针 Binder 分页取走。
+- 事件缓冲放在 `/data/local/tmp/<包名>`：启动命令先 `umask 077` 再建目录并 `chmod 700`，缓冲文件因此只有 shell 可读；明迹不直接读磁盘上的这些文件，而是经探针 Binder 分页取走。
 
 **残余风险**（已在文档与界面说明）：
 
-- 用户用 `adb tcpip` 等方式开放的调试端口，同网设备也可能访问，揪咪不会替你开启或关闭端口；
+- 用户用 `adb tcpip` 等方式开放的调试端口，同网设备也可能访问，明迹不会替你开启或关闭端口；
 - Root 或 Shizuku 授权本身带来的风险；
 - 私人 DNS 或应用自带加密 DNS 会绕过域名记录；
 - 更新检查（默认开启、可关闭）与更新包下载会连接 jsDelivr CDN 或 GitHub，这些网络服务可能看到你的 IP 与请求时间（请求不包含监测记录或统计信息）；
-- 被导出的文件离开手机后不再受揪咪保护。
+- 被导出的文件离开手机后不再受明迹保护。
 
 ## 关注范围
 
-揪咪的监测服务以 shell 身份运行，能读取很多敏感信号，所以下面这些问题我们特别重视：
+明迹的监测服务以 shell 身份运行，能读取很多敏感信号，所以下面这些问题我们特别重视：
 
-- 揪咪以外的应用能调用监测服务的接口，或读到它记录的数据、事件缓冲、数据库或导出文件；
+- 明迹以外的应用能调用监测服务的接口，或读到它记录的数据、事件缓冲、数据库或导出文件；
 - 配对密钥或调试连接被其他应用获取或滥用；
 - 监测服务或应用管理功能在用户未确认时修改、停用或删除应用；
 - 更新检查或安装绕过大小、SHA-256、包名或签名校验；
@@ -77,11 +77,11 @@
 
 **Please do not report security vulnerabilities in public issues, discussions or pull requests.**
 
-Report them privately through GitHub: open [Security → Report a vulnerability](https://github.com/libai4hao/Jiumi/security/advisories/new) on this repository. Only the maintainers can see the report.
+Report them privately through GitHub: open [Security → Report a vulnerability](https://github.com/libai4hao/Mingji/security/advisories/new) on this repository. Only the maintainers can see the report.
 
 Please include, where you can:
 
-- the affected Jiumi version, phone model and system version;
+- the affected Mingji version, phone model and system version;
 - the kind of vulnerability and its impact (who can exploit it, what they can read or do);
 - steps to reproduce or a proof of concept;
 - a suggested fix, if you have one.
@@ -90,7 +90,7 @@ We aim to acknowledge reports within 7 days and to keep you informed while we in
 
 ### Supported versions
 
-Only the latest release receives security fixes. Please update to the [latest release](https://github.com/libai4hao/Jiumi/releases/latest) and check that the problem remains.
+Only the latest release receives security fixes. Please update to the [latest release](https://github.com/libai4hao/Mingji/releases/latest) and check that the problem remains.
 
 ### Trust boundaries and design
 
@@ -100,14 +100,14 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 
 **Assumptions**:
 
-- the shell identity comes from the system and is trusted; Jiumi never asks for more privilege and keeps no root credentials;
+- the shell identity comes from the system and is trusted; Mingji never asks for more privilege and keeps no root credentials;
 - a command's "success" is not trusted: the state is read back, and a read that fails is reported as unconfirmed (see [ADR 0002](docs/ADR/0002-readback-or-report.md));
-- this app's own process is trusted, other apps are not: the monitor only accepts calls from the Jiumi that started it.
+- this app's own process is trusted, other apps are not: the monitor only accepts calls from the Mingji that started it.
 
 **Boundaries**:
 
 - the monitor's binder requires `DUMP` (shell) on the caller, and checks the package, UID and protocol version; sensitive calls beyond the protocol version query check the calling UID as well;
-- once a pairing or debugging connection is open, the UID that owns the socket on the far side is asked of the system: when it is an ordinary app (UID 10000 or more, and not Jiumi itself) the connection is refused before the pairing code is sent. A local address only says the connection stays on this phone, not that the other end is the system's debugging service, which is why this step is needed; when the system cannot tell (usage access not granted yet, before the first pairing) the connection is not refused;
+- once a pairing or debugging connection is open, the UID that owns the socket on the far side is asked of the system: when it is an ordinary app (UID 10000 or more, and not Mingji itself) the connection is refused before the pairing code is sent. A local address only says the connection stays on this phone, not that the other end is the system's debugging service, which is why this step is needed; when the system cannot tell (usage access not granted yet, before the first pairing) the connection is not refused;
 - the monitor does not inject, hook or alter other apps; the local VPN handles DNS queries only and forwards them to the network's own DNS server;
 - records stay on the phone: `allowBackup=false`, no account, no upload, no analytics; the app's only network requests are the update check, which can be turned off, and a package download the user asks for, neither of which carries monitoring records or analytics;
 - the exported zip is the user's to keep; the diagnostics file holds the app version, the phone model, how the monitor was started (including pairing state), how long a report and the app's own controller took to build, and the log, never records;
@@ -115,17 +115,17 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 
 **Residual risks** (stated in the documentation and the UI):
 
-- a debugging port the user opened with `adb tcpip` is reachable from the same network; Jiumi neither opens nor closes it;
+- a debugging port the user opened with `adb tcpip` is reachable from the same network; Mingji neither opens nor closes it;
 - what root or Shizuku access itself allows;
 - private DNS or an app's own encrypted DNS bypasses domain recording;
 - the update check (on by default, can be turned off) and a package download contact the jsDelivr CDN or GitHub, so those services may see your IP address and request time (the requests carry no monitoring records or analytics);
-- an exported file is outside Jiumi's protection once it leaves the phone.
+- an exported file is outside Mingji's protection once it leaves the phone.
 
 ### Scope
 
-Jiumi's monitor runs as the shell user and can read many sensitive signals, so we take these especially seriously:
+Mingji's monitor runs as the shell user and can read many sensitive signals, so we take these especially seriously:
 
-- an app other than Jiumi calling the monitor's interface, or reading its records, event buffer, database or exports;
+- an app other than Mingji calling the monitor's interface, or reading its records, event buffer, database or exports;
 - the pairing key or debugging connection being obtained or misused by another app;
 - the monitor or app management changing, disabling or removing apps without the user's confirmation;
 - update checks or installs bypassing the size, SHA-256, package or signature checks;

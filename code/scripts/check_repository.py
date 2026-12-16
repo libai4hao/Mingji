@@ -21,8 +21,8 @@ READMES = Path("docs/readme")
 APP = Path("code/app")
 ADB = Path("code/core/adb")
 PROBE = Path("code/core/probe")
-KOTLIN = Path("src/main/java/com/ybblab/jiumi")
-STORE = APP / KOTLIN / "data/JiumiStore.kt"
+KOTLIN = Path("src/main/java/com/libai4hao/mingji")
+STORE = APP / KOTLIN / "data/MingjiStore.kt"
 PROTOCOL = PROBE / KOTLIN / "probe/ProbeProtocol.kt"
 BUILD = APP / "build.gradle.kts"
 RULES = APP / "src/main/assets/rules"
@@ -65,7 +65,16 @@ def migration_steps(source):
 def version_errors(root, base):
     def before(path):
         # Git paths are POSIX even where the checkout is not; a Windows Path string is not.
-        return git(root, "show", f"{base}:{Path(path).as_posix()}")
+        # The project was renamed from Jiumi (com.ybblab.jiumi) to Mingji: fall back to the old path
+        # so the commit that moves the files is compared with the file it came from.
+        candidates = [Path(path), Path(Path(path).as_posix().replace(
+            "com/libai4hao/mingji", "com/ybblab/jiumi").replace("MingjiStore.kt", "JiumiStore.kt"))]
+        for candidate in candidates:
+            result = subprocess.run(["git", "show", f"{base}:{candidate.as_posix()}"], cwd=root,
+                                    capture_output=True, text=True, encoding="utf-8")
+            if result.returncode == 0:
+                return result.stdout
+        raise subprocess.CalledProcessError(1, ["git", "show", f"{base}:{Path(path).as_posix()}"])
 
     def after(path):
         return (root / path).read_text(encoding="utf-8")
@@ -267,7 +276,7 @@ def manifest_errors(root):
     tag, version, apk = (str(manifest.get(key, "")) for key in ("tag", "version_name", "apk"))
     if not version or tag != f"v{version}":
         yield f"docs/release.json: tag {tag!r} does not name version {version!r}"
-    if apk and apk != f"jiumi-{version}.apk":
+    if apk and apk != f"mingji-{version}.apk":
         yield f"docs/release.json: apk {apk!r} is not the asset of version {version!r}"
     wanted = page_shape(load_download_pages(root))
     published = manifest.get("download_pages")

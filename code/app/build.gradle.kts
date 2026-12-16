@@ -9,25 +9,25 @@ plugins {
 
 // The public repository, owner/name, behind the About page's links and update checks. Left empty, the
 // app links nowhere and never checks for updates.
-val repository = providers.gradleProperty("jiumiRepository").getOrElse("").trim()
+val repository = providers.gradleProperty("mingjiRepository").getOrElse("").trim()
 require(repository.isEmpty() || repository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) {
-    "jiumiRepository must be owner/repository"
+    "mingjiRepository must be owner/repository"
 }
 
 android {
-    namespace = "com.ybblab.jiumi"
+    namespace = "com.libai4hao.mingji"
     compileSdk = 35
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "com.ybblab.jiumi"
+        applicationId = "com.libai4hao.mingji"
         minSdk = 30
         targetSdk = 35
         ndk { abiFilters += "arm64-v8a" }
         versionCode = 38
         versionName = "0.15.9"
         buildConfigField("String", "REPOSITORY", "\"$repository\"")
-        externalNativeBuild { cmake { targets += "jiumi_shell" } }
+        externalNativeBuild { cmake { targets += "mingji_shell" } }
     }
 
     externalNativeBuild {

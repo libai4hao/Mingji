@@ -51,11 +51,11 @@ int main(int argc, char **argv) {
         (setgroups(SHELL_GROUP_COUNT, shell_groups) != 0 ||
          setresgid(SHELL_ID, SHELL_ID, SHELL_ID) != 0 ||
          setresuid(SHELL_ID, SHELL_ID, SHELL_ID) != 0)) {
-        perror("jiumi shell: switch identity");
+        perror("mingji shell: switch identity");
         return 1;
     }
     if (!has_shell_ids() || !has_shell_groups()) {
-        fputs("jiumi shell: unexpected user or groups\n", stderr);
+        fputs("mingji shell: unexpected user or groups\n", stderr);
         return 1;
     }
 
@@ -79,10 +79,10 @@ int main(int argc, char **argv) {
         }
     }
     if (has_caps && capset(&header, empty_caps) != 0) {
-        perror("jiumi shell: drop privileges");
+        perror("mingji shell: drop privileges");
         return 1;
     }
     execl("/system/bin/sh", "sh", "-c", argv[1], (char *) NULL);
-    perror("jiumi shell: start shell");
+    perror("mingji shell: start shell");
     return 1;
 }

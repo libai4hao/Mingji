@@ -1,10 +1,12 @@
 # Changelog
 
-Notable changes to Jiumi, newest first. The English in-app update notes come from this file.
+Notable changes to Mingji, newest first. The English in-app update notes come from this file.
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+
+- The project is renamed from Jiumi to Mingji (明迹): the app name, Android package `com.libai4hao.mingji`, class and file names, release asset names (`mingji-<version>.apk`), update mirror addresses and documentation all follow the new name, and the probe protocol version rises to 36 for the renamed AIDL package. Because the package name changes, Mingji installs alongside Jiumi rather than over it: export your records from the old build before switching.
 
 - Robolectric's Android runtime jar is now resolved through Gradle and Robolectric runs offline, so a transient failure downloading it from Maven no longer fails the unit-test job in CI.
 
@@ -63,7 +65,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Domain recording now stops when its switch is off, also when the request arrives before the VPN is up or the service is restarted by the system.
 - Events whose app could not be resolved are no longer hidden by an exclusion for some other app, and a gap in the event buffer is no longer reported as lost events unless the record was last read from the same buffer: a note says the buffer changed instead.
 - Stopping the monitor now always finishes within thirty seconds, and the tracing part of it ends within the first twenty: a stop no longer waits on a session that will not end by itself. A monitor whose trace can no longer be recorded is restarted instead of staying alive without recording. A stop that lands early in a tracing session may report the trace incomplete more often than before.
-- A session whose monitor was lost is picked up again as soon as the app's process starts, rather than when the app is next opened or a tile or a notification asks for it — where the chosen way can start the monitor without asking anyone. After a restart that is not the case yet, since the phone turns Wireless debugging off and Jiumi does not turn it back on by itself; the session then says it is interrupted instead of reading as running.
+- A session whose monitor was lost is picked up again as soon as the app's process starts, rather than when the app is next opened or a tile or a notification asks for it — where the chosen way can start the monitor without asking anyone. After a restart that is not the case yet, since the phone turns Wireless debugging off and Mingji does not turn it back on by itself; the session then says it is interrupted instead of reading as running.
 - Taking a preinstalled app off the whole phone no longer passes for done when the phone's installer interface cannot be reached: that fallback removes the app for the current user only, and now says so — under the app's actions, in what I changed, and in what the uninstalled list offers back. The shared package and the factory copy are still there, so Restore stays available instead of the page claiming only a system update brings the app back.
 - Waiting for the management lock no longer risks holding it after the wait gives up: the wait now releases whatever it took, so one change that timed out after two minutes is not followed by every later change timing out as well.
 
@@ -71,7 +73,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - The running card's app count now includes an app the system alone counted, so it agrees with the "accesses" figure beside it instead of reading "0 apps, 1 access".
 - Lookups are no longer lost when the database refuses to take them: a batch the store could not write is kept, merged with what was recorded meanwhile, and written on a later try, and a store that keeps failing is retried at growing intervals instead of on every flush.
-- A preinstalled app can now be taken off the whole phone, every user and work profile alike, from a link under its actions instead of only for this user; the confirmation says that the copy Jiumi keeps covers this user alone and cannot bring it back, and asks for the package name. Where the app carries an update, the same confirmation offers removing that update for every user first, which puts the app back on its factory version and clears its data. The change goes through the framework's installer, each step read back rather than trusted: a rollback that happened without the removal is reported as exactly that, and a refusal the phone maker wrote into its system log is shown as the phone blocking the change (probe protocol 35).
+- A preinstalled app can now be taken off the whole phone, every user and work profile alike, from a link under its actions instead of only for this user; the confirmation says that the copy Mingji keeps covers this user alone and cannot bring it back, and asks for the package name. Where the app carries an update, the same confirmation offers removing that update for every user first, which puts the app back on its factory version and clears its data. The change goes through the framework's installer, each step read back rather than trusted: a rollback that happened without the removal is reported as exactly that, and a refusal the phone maker wrote into its system log is shown as the phone blocking the change (probe protocol 35).
 
 ## [0.15.5] - 2026-12-14
 
@@ -81,7 +83,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - An app op the phone lets us read but will not let us change is shown as that, not as a switch; a change the phone refused now says it did not take effect.
 - When the phone refuses to disable or uninstall an app, the sentence its maker wrote into the system log is quoted with the failure. Only ColorOS's two known refusals count, matched by the system server's pid and the attempt's time window; their absence is reported as no evidence, never as protection.
-- One app's limits now sit in one place: its network, its background work, and whether it may wake, notify and draw over other apps, each read back from the system, with what Jiumi set able to be put back and what was set elsewhere shown as such.
+- One app's limits now sit in one place: its network, its background work, and whether it may wake, notify and draw over other apps, each read back from the system, with what Mingji set able to be put back and what was set elsewhere shown as such.
 - The copy kept before an app is uninstalled now comes through the monitor: it names the installation's APKs and their sizes, and streams each one over a pipe, so the app never reads another app's file paths and a package replaced mid-copy is refused instead of archived.
 - The attempt at opening the ADB shell — which listener to try in which order, the key offered, the health and identity checks on the shell it opened, and the loopback port it reports — now lives in a file of its own with its own generation, apart from the pairing state machine. Behaviour is unchanged.
 
@@ -112,13 +114,13 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [0.14.1] - 2026-12-12
 
-- Stopping domain recording from its notification now turns the setting off as well; before, the switch stayed on with nothing recorded, and recording started again the next time Jiumi was opened.
+- Stopping domain recording from its notification now turns the setting off as well; before, the switch stayed on with nothing recorded, and recording started again the next time Mingji was opened.
 
 ## [0.14.0] - 2026-12-12
 
-- Domain recording runs as a foreground service with its own notification, which says what is being recorded and stops it: Android could stop the VPN once Jiumi was in the background, so the setting stayed on while nothing was recorded.
-- A domain recording that could not start — the system refused the service, or the VPN could not be set up — is reported under the setting instead of failing silently, and is retried whenever Jiumi is opened.
-- Domain recording is set up again after the phone restarts or Jiumi is updated, when the user left it on and the VPN permission still stands; before, it waited for Jiumi to be opened. The notifications setting now says that this notification is not governed by it. On systems that keep a per-app auto-start setting — ColorOS, for one — Jiumi has to be allowed there, or the boot broadcast is skipped.
+- Domain recording runs as a foreground service with its own notification, which says what is being recorded and stops it: Android could stop the VPN once Mingji was in the background, so the setting stayed on while nothing was recorded.
+- A domain recording that could not start — the system refused the service, or the VPN could not be set up — is reported under the setting instead of failing silently, and is retried whenever Mingji is opened.
+- Domain recording is set up again after the phone restarts or Mingji is updated, when the user left it on and the VPN permission still stands; before, it waited for Mingji to be opened. The notifications setting now says that this notification is not governed by it. On systems that keep a per-app auto-start setting — ColorOS, for one — Mingji has to be allowed there, or the boot broadcast is skipped.
 - Add protocol tests for the DNS-over-TCP endpoint the VPN runs — handshake, a message split across segments, several queries on one connection, retransmission and its limit, a zero window and window-sized replies, FIN and RST, idle cleanup, and the connection and query limits — and for the choice of network whose DNS servers carry the queries, including when the phone moves between Wi-Fi and mobile.
 
 ## [0.13.0] - 2026-12-12
@@ -130,8 +132,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [0.12.0] - 2026-12-12
 
-- Settings › App management gains 「我改过的」: what Jiumi changed and the system still reports as in effect, one row per change — permissions and special access it turned off, a standby bucket it restricted, a battery exemption it removed — each read back from the system before it is listed, and each put back from this page; network rules stay with Network access (probe protocol 32).
-- Only what Jiumi's own record still matches is offered as undoable: an app installed again since, or a change already undone elsewhere, is left out of the list rather than guessed at.
+- Settings › App management gains 「我改过的」: what Mingji changed and the system still reports as in effect, one row per change — permissions and special access it turned off, a standby bucket it restricted, a battery exemption it removed — each read back from the system before it is listed, and each put back from this page; network rules stay with Network access (probe protocol 32).
+- Only what Mingji's own record still matches is offered as undoable: an app installed again since, or a change already undone elsewhere, is left out of the list rather than guessed at.
 
 ## [0.11.0] - 2026-12-12
 
@@ -144,10 +146,10 @@ Versions follow [Semantic Versioning](https://semver.org).
 - `summary.md` in an export carries two more tables: an app's own export says how often it read each kind of data and how often the system refused it, with the first and last time, and every export says why the system started the app's processes and which component it started them for. The totals table gains a `process_starts` column, counted per app.
 - A process start records the component the system actually named instead of everything the build wrote after it, so a start such as `{com.tencent.weread/com.tencent.weread.LauncherActivity},NULL` is no longer listed with `},NULL` on the end.
 
-- An app's page opens its background limits, under 「后台限制」: whether it is running now, with force-stop; whether it sits in the system's restricted standby bucket, which can be set and lifted; and whether it is exempt from battery optimization, which can be removed and put back. Each value is read back from the system after a change, only a restriction Jiumi set can be lifted here, and the phone's own battery-list entries are shown but never changed (probe protocol 30).
+- An app's page opens its background limits, under 「后台限制」: whether it is running now, with force-stop; whether it sits in the system's restricted standby bucket, which can be set and lifted; and whether it is exempt from battery optimization, which can be removed and put back. Each value is read back from the system after a change, only a restriction Mingji set can be lifted here, and the phone's own battery-list entries are shown but never changed (probe protocol 30).
 - An app's page opens its profile, under 「应用档案」: version and SDK levels, installed and updated time, APK size and splits, cleartext HTTP and debuggable, shared user ID, signing certificate fingerprints (tap to copy), apps sharing its UID or its signer, its native libraries by architecture, and its declared activities, services, receivers and providers with boot, exported and disabled marked. Only what the phone reports, and long lists show their first 20 until asked for the rest.
-- An app's own records can be exported from its page: the same archive as Settings → Export logs, holding that app's timeline, counts and raw tables only, saved as `jiumi-<package>-<time>.zip`. The archive also carries `summary.md`, the window's totals in one table, and `app/profile.json`, what the phone reports about that app (version, SDK levels, signing certificate, native libraries, components) — the latter a description of the app, not of what it did.
-- Apps can be sorted, under Settings → App management: by name, or by install, disable or uninstall time within each group that came from, newest or oldest first. A disable or uninstall time is taken from an action Jiumi verified here, and an app whose time is unknown is listed last. A list cached before Jiumi read install times is replaced whole on the next read instead of being kept, so the times appear as soon as the monitor has listed the phone once.
+- An app's own records can be exported from its page: the same archive as Settings → Export logs, holding that app's timeline, counts and raw tables only, saved as `mingji-<package>-<time>.zip`. The archive also carries `summary.md`, the window's totals in one table, and `app/profile.json`, what the phone reports about that app (version, SDK levels, signing certificate, native libraries, components) — the latter a description of the app, not of what it did.
+- Apps can be sorted, under Settings → App management: by name, or by install, disable or uninstall time within each group that came from, newest or oldest first. A disable or uninstall time is taken from an action Mingji verified here, and an app whose time is unknown is listed last. A list cached before Mingji read install times is replaced whole on the next read instead of being kept, so the times appear as soon as the monitor has listed the phone once.
 - A slot the system counted is placed once and only what it holds beyond the monitor's records stands, so the chart, an app's kinds of data and its counts read the same number; a slot that starts before the window counts only its share inside it, by time.
 - Reads less than a minute apart fold into one entry instead of five, and an entry never runs past midnight, so each day lists only that day's records.
 - The system's per-kind counts on an app's page cut a slot that reaches past the window by time, as the chart does, instead of counting the whole of it.
@@ -203,9 +205,9 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [0.7.1] - 2026-11-27
 
-- Improved Shizuku startup messages. Jiumi identifies failures in the connection, authorization, helper service, or monitor startup.
+- Improved Shizuku startup messages. Mingji identifies failures in the connection, authorization, helper service, or monitor startup.
 - Wireless debugging verifies the Android shell identity before starting the monitor. Both Wireless and Network debugging distinguish a launch command failure from a monitor that does not respond.
-- When an AppOps listener fails to register, Jiumi reads the affected system records periodically to reduce missed activity.
+- When an AppOps listener fails to register, Mingji reads the affected system records periodically to reduce missed activity.
 - Network debugging can recover an unreadable local ADB key and reports a key error if recovery fails.
 - The APK now requires a 64-bit ARM device running Android 11 or later.
 
@@ -217,23 +219,23 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [0.6.0] - 2026-11-24
 
-- **Hide Jiumi from recent apps.** Turn on **Hide task card** in **Settings → Advanced** to avoid swiping Jiumi away by accident. You can still open it from your home screen.
-- **New system switches in Permissions.** Limit supported operations such as clipboard reads and background activity. Re-enabling a switch restores the setting Jiumi saved for that app. Tap a package name to copy it.
-- **Expanded Expert mode.** Manage more default and system apps and change eligible role-granted or shared-UID permissions. Jiumi warns about wider effects and now reads shared-UID permission states more accurately.
+- **Hide Mingji from recent apps.** Turn on **Hide task card** in **Settings → Advanced** to avoid swiping Mingji away by accident. You can still open it from your home screen.
+- **New system switches in Permissions.** Limit supported operations such as clipboard reads and background activity. Re-enabling a switch restores the setting Mingji saved for that app. Tap a package name to copy it.
+- **Expanded Expert mode.** Manage more default and system apps and change eligible role-granted or shared-UID permissions. Mingji warns about wider effects and now reads shared-UID permission states more accurately.
 - **Fixed Wireless debugging pairing stalls.** An unfinished monitoring session resumes when Wi-Fi and Wireless debugging return and the existing pairing is still valid.
 - **Fixed an Android 17 monitoring crash** when reading location providers. Per-app network blocking requires Android 14 or later, and Android clears its rules on restart.
 
 ## [0.5.0] - 2026-11-23
 
-- **More ways to enter the wireless pairing code.** If notification entry is unavailable, use split screen, a small window, or the “Jiumi pairing” Quick Settings tile. The setup guide includes animations and steps.
-- The code entry screen helps keep both apps visible, can open Wireless debugging alongside Jiumi in split screen, and confirms successful pairing.
-- Fixed missing permission accesses on Android 11 by checking system records periodically. Jiumi now recognizes location providers on Android 11.
+- **More ways to enter the wireless pairing code.** If notification entry is unavailable, use split screen, a small window, or the “Mingji pairing” Quick Settings tile. The setup guide includes animations and steps.
+- The code entry screen helps keep both apps visible, can open Wireless debugging alongside Mingji in split screen, and confirms successful pairing.
+- Fixed missing permission accesses on Android 11 by checking system records periodically. Mingji now recognizes location providers on Android 11.
 - Fixed unreadable text in MIUI dark mode and restored system access history on Android 17.
 - Clarified when removing a preinstalled app for the current user requires Root.
 
 ## [0.4.1] - 2026-11-23
 
-- Improved freeze and unfreeze compatibility. Jiumi tries an alternate method after verifying that the primary method left the app state unchanged.
+- Improved freeze and unfreeze compatibility. Mingji tries an alternate method after verifying that the primary method left the app state unchanged.
 - Timeline and record details now load in pages. List updates wait until scrolling stops.
 - Speeded up grouping repeated events, reducing the time it takes to build large timelines.
 
@@ -241,7 +243,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - **Add activity charts and app rankings.** See access trends, attention heatmaps and per-app charts. Rank apps by all or background accesses.
 - **Add network debugging.** Find an existing ADB port on the phone automatically or enter it manually. Use this mode on trusted networks.
-- **Improve monitoring recovery.** Retry when Jiumi returns to the foreground, show recovery status and exclude interruptions from monitoring time.
+- **Improve monitoring recovery.** Retry when Mingji returns to the foreground, show recovery status and exclude interruptions from monitoring time.
 - **Update notifications and settings.** Show access and background counts in the optional notification summary, rename ADB persistence to Backup connection, and link to App management to enable preinstalled app removal.
 
 ## [0.3.2]
@@ -265,7 +267,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [0.2.3]
 
-- Fix setup getting stuck after root access has been granted. Jiumi checks existing grants automatically and reports when switching to the Android shell user fails.
+- Fix setup getting stuck after root access has been granted. Mingji checks existing grants automatically and reports when switching to the Android shell user fails.
 
 ## [0.2.2]
 
@@ -277,13 +279,13 @@ Versions follow [Semantic Versioning](https://semver.org).
 ## [0.2.1]
 
 - Streamlined setup for root and Shizuku, with clearer authorization steps.
-- Refresh root and Shizuku authorization when returning to Jiumi.
+- Refresh root and Shizuku authorization when returning to Mingji.
 - Improved navigation to Developer options for wireless and USB debugging.
 - Fixed stale authorization errors after access is granted.
 
 ## [0.2.0]
 
-- Manage permissions from each app’s details. Turn them off individually or together, and restore permissions Jiumi previously revoked.
+- Manage permissions from each app’s details. Turn them off individually or together, and restore permissions Mingji previously revoked.
 - Block or restore network access per app on supported devices, without a VPN.
 - See why a control is unavailable and check the state reported by Android when a change fails.
 
@@ -299,7 +301,7 @@ The first public release.
 - Android's own records are read too: its per-access record (about a week, with times) and its long-term counts (about a month, every permission), so an app's page shows what happened before monitoring began and parts of the system that cannot be watched live. Permissions a phone maker added are listed apart as the maker's own.
 - Connections appear within seconds of being seen, and are updated while they last.
 - An app's page shows how many times its alarms woke the sleeping phone since it was last restarted.
-- Monitoring picks itself up again after Jiumi is updated.
+- Monitoring picks itself up again after Mingji is updated.
 - Optional domain recording: a VPN on the phone that receives DNS queries only records the domains each app looks up, and connections show them.
 - First-launch pairing guide: one card walks through allowing notifications, turning on Developer options and pairing with Wireless debugging, ticking each step off when done.
 - Timeline: an app's network connections close together fold into one line, and the timeline can be narrowed to Background or Refused; Connect to the network sums up by app, each opening the domains and addresses it reached.

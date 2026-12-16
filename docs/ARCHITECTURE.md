@@ -1,13 +1,13 @@
 # 架构设计
 
-本文说明揪咪各部分的职责边界、进程与权限模型、数据流和关键不变量。产品需求范围见 [PRD](PRD.md)；代码文件导航见 [CODE_MAP](CODE_MAP.md)；功能范围与使用说明见 [README](../README.md)；威胁模型见 [SECURITY](../SECURITY.md)；表结构与事件格式见 [DATA_MODEL](DATA_MODEL.md)；系统版本与连接方式差异见 [COMPATIBILITY](COMPATIBILITY.md)。
+本文说明明迹各部分的职责边界、进程与权限模型、数据流和关键不变量。产品需求范围见 [PRD](PRD.md)；代码文件导航见 [CODE_MAP](CODE_MAP.md)；功能范围与使用说明见 [README](../README.md)；威胁模型见 [SECURITY](../SECURITY.md)；表结构与事件格式见 [DATA_MODEL](DATA_MODEL.md)；系统版本与连接方式差异见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 1. 组件与进程边界
 
 | 组件 | 进程与身份 | 职责 |
 |---|---|---|
 | `code/app` | App 进程，普通应用 UID | 界面、规则判定、记录整理、数据库、导出、更新、应用管理协调 |
-| `code/core/probe` | `jiumi_probe` 进程，**shell（UID 2000）** | 读取系统信号、事件缓冲、AppOps／进程／连接／跟踪采集、应用管理的执行与回读 |
+| `code/core/probe` | `mingji_probe` 进程，**shell（UID 2000）** | 读取系统信号、事件缓冲、AppOps／进程／连接／跟踪采集、应用管理的执行与回读 |
 | `code/core/adb` | App 进程内 | 无线调试配对、mDNS 发现、ADB 连接与 shell 通道 |
 | DNS VPN 服务 | App 进程内（前台服务） | 仅接收并转发 DNS 查询，记录域名；不接管其他流量 |
 | 监测通知服务 | App 进程内（前台服务） | 监测期间常驻通知，提供从通知停止监测的入口 |
@@ -27,7 +27,7 @@
 
 App 侧负责启动的类与入口：
 
-- `MonitorController`：协调启动、恢复、停止、刷新与应用管理，对上层界面只暴露状态流与动作。`JiumiApp.onCreate` 把它交给 IO 线程预热（构造末尾才 `startCollectors()`）；`state` 是 `stateIn(Eagerly, UiState())`，默认值先出，首屏只在预热没赶上时等剩下的构造时间，这段构造耗时写进诊断的 `controller built in N ms`。
+- `MonitorController`：协调启动、恢复、停止、刷新与应用管理，对上层界面只暴露状态流与动作。`MingjiApp.onCreate` 把它交给 IO 线程预热（构造末尾才 `startCollectors()`）；`state` 是 `stateIn(Eagerly, UiState())`，默认值先出，首屏只在预热没赶上时等剩下的构造时间，这段构造耗时写进诊断的 `controller built in N ms`。
 - `MonitorStartRules`：启动阶段的判定（能否后台恢复、结束后留下哪个问题、网络启动失败的原因、启动后的提示与自愈重试），纯函数，由 `MonitorController` 调用。
 - `MonitorNoticeRules`：常驻通知的判定（何时清掉"已通知过"标记、何时报中断、何时改报停止、每种问题用哪句话），纯函数，由 `MonitorController.showIndicator` 调用。
 - `MonitorRefreshRules`：刷新节奏的判定（何时清理旧记录、实时拉取何时值得重建、会话范围是否已直接显示当前会话、建好的报告是否仍属于当前视图），纯函数，由 `MonitorController.refresh`/`rebuild` 调用。
@@ -63,9 +63,9 @@ AppOps / 事件日志 / Perfetto / 连接表 / 进程扫描
         │（探针，shell 身份）
         ▼
 EventSpool（按序号分段的追加文件，位于 `/data/local/tmp/<包名>`，目录 0700、文件 0600，仅 shell 可读；App 经 Binder 分页读取，未读时保留）
-        │  JiumiSync.pullEvents（分页、游标、epoch）
+        │  MingjiSync.pullEvents（分页、游标、epoch）
         ▼
-JiumiStore（jiumi.db）
+MingjiStore（mingji.db）
         ├── Report / Activity / Timeline（界面展示）
         └── Export（CSV + summary.md，zip）
 ```
@@ -74,9 +74,9 @@ JiumiStore（jiumi.db）
 
 同一处也不再为每条记录造对象：各类数据的总数、后台占比与最后时间在读到记录时累加（`ReportBuilder.categorySummaries`），不再先铺一张“每条记录一个 Event”的表，也不再为每条记录造 `AppKey to 记录` 的中间列表——30 天窗口约 2.7 万行访问记录与 6.6 万行调用记录（计数合计约 42 万次），这几处原本各复制一遍。
 
-窗口也不再整个读进内存：报告先问窗口里有哪些 uid（`JiumiStore.uids`），一次只查一个 uid 的记录并逐片累加。跨行判定本来只在同一个 uid 内发生（`AccessIndex` 按 `AppKey` 分桶、`Overlap.absorb` 的候选键是调用方自己的 `AppKey`），所以逐片的结果与整窗相同；30 天窗口冷启动后首次构建的系统报告峰值从 129 MB 降到 71 MB，七天的视图也从 105 MB 降到 88 MB。代价是构建慢约 0.15 秒：这一台机器上 30 天窗口有 134 个 uid，原先整窗读两次，现在每个 uid 各读两次。
+窗口也不再整个读进内存：报告先问窗口里有哪些 uid（`MingjiStore.uids`），一次只查一个 uid 的记录并逐片累加。跨行判定本来只在同一个 uid 内发生（`AccessIndex` 按 `AppKey` 分桶、`Overlap.absorb` 的候选键是调用方自己的 `AppKey`），所以逐片的结果与整窗相同；30 天窗口冷启动后首次构建的系统报告峰值从 129 MB 降到 71 MB，七天的视图也从 105 MB 降到 88 MB。代价是构建慢约 0.15 秒：这一台机器上 30 天窗口有 134 个 uid，原先整窗读两次，现在每个 uid 各读两次。
 
-另有两条“系统自己的记录”，由 `JiumiSync` 定期读取并写入同一数据库：
+另有两条“系统自己的记录”，由 `MingjiSync` 定期读取并写入同一数据库：
 
 | 来源 | 读取方式 | 写入 | 用途 |
 |---|---|---|---|
@@ -143,7 +143,7 @@ JiumiStore（jiumi.db）
 打开应用（或手动检查）
   └─ Updates.checkIfDue：自动检查默认开启，距上次检查不足 6 小时直接复用缓存
        └─ 按 mirrors.json 顺序取清单：
-            jsdelivr（provider=direct）→ https://cdn.jsdelivr.net/gh/libai4hao/Jiumi@main/docs/release.json
+            jsdelivr（provider=direct）→ https://cdn.jsdelivr.net/gh/libai4hao/Mingji@main/docs/release.json
             github（provider=github） → releases/latest/download/release.json
             pan123（占位，enabled=false，不在 Mirrors.PROVIDERS 白名单）
        └─ ReleaseManifest.parse 校验后才信任：tag = "v" + version_name、
@@ -155,5 +155,5 @@ JiumiStore（jiumi.db）
 
 - `Mirrors.PROVIDERS = {"github", "direct"}`：未知 provider 或缺 `https` 地址会让整份 `mirrors.json` 被拒并退回仅 GitHub；每条镜像可只带清单、只带包或两者。
 - 给人点的下载页（如蓝奏云这类必须浏览器执行脚本的网盘）不放进 `mirrors`，而是独立列表：人工唯一维护处是 `docs/download-pages.json`，发布时由 `code/scripts/release.py verify-apk` 并入 `release.json` 的 `download_pages`；App 读到已发布清单后「关于」页与更新弹窗列出这些页面（更新弹窗显示“或从 <名称> 下载”），无清单缓存时退回 `assets/update/mirrors.json` 的 `downloadPages` 出厂兜底（只放本仓 Releases 页，不放会过期的单包地址）。
-- 静态副本与缓存：`docs/release.json` 是当次发布的静态副本（供连得上 `github.com` 但取不到 release 资产的网络先用它判断版本），发布或回填下载页后需刷新 jsDelivr 缓存（`curl https://purge.jsdelivr.net/gh/libai4hao/Jiumi@main/docs/release.json`），并用 `gh release upload vX.Y.Z docs/release.json --clobber` 覆盖 release 资产，否则仅剩 GitHub 兜底的网络会拿到旧清单。清单中的 `apk` 仍指向 GitHub 资产，所以这条路只解决“检查得到更新”，包体下载依赖网络可达或下载页手动获取。
+- 静态副本与缓存：`docs/release.json` 是当次发布的静态副本（供连得上 `github.com` 但取不到 release 资产的网络先用它判断版本），发布或回填下载页后需刷新 jsDelivr 缓存（`curl https://purge.jsdelivr.net/gh/libai4hao/Mingji@main/docs/release.json`），并用 `gh release upload vX.Y.Z docs/release.json --clobber` 覆盖 release 资产，否则仅剩 GitHub 兜底的网络会拿到旧清单。清单中的 `apk` 仍指向 GitHub 资产，所以这条路只解决“检查得到更新”，包体下载依赖网络可达或下载页手动获取。
 - 契约保护：`check_repository.py` 校验 `docs/release.json` 的 `tag`/`apk` 命名、`download_pages` 与 `docs/download-pages.json` 逐项一致（提示运行 `release.py sync-pages`），以及 `README.md` 与 `docs/readme/README.en.md` 中的手动下载链接与 `docs/download-pages.json` 一致。

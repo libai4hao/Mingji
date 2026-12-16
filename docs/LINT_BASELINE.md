@@ -6,10 +6,10 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 / 提交 | `0.15.9` / `dd491fd`（2026-12-16 复验，计数与 `9555442` 基线一致） |
+| 版本 / 提交 | `0.15.9` / 明迹改名后复验（2026-12-17，`NewerVersionAvailable` 由 5 降至 2） |
 | 工具链 | Gradle `8.14.5`、AGP `8.13.2`、Kotlin `2.1.0`、JDK 17、`compileSdk = 35`、`targetSdk = 35` |
 | 命令 | `cd code && ./gradlew :app:lintRelease`（Windows：`.\gradlew.bat :app:lintRelease`，需 `JAVA_HOME` 指向 JDK 17） |
-| 结果 | **0 error / 65 warning / 3 hint**，构建成功（报告路径：`code/app/build/reports/lint-results-release.{txt,html,xml}`，构建产物不入库） |
+| 结果 | **0 error / 62 warning / 3 hint**，构建成功（报告路径：`code/app/build/reports/lint-results-release.{txt,html,xml}`，构建产物不入库） |
 
 按问题类型统计：
 
@@ -17,7 +17,7 @@
 |---|---|---:|---|
 | `UseKtx` | Warning | 28 | 代码风格：可用 KTX 扩展替代的调用 |
 | `UnusedResources` | Warning | 17 | 未引用的字符串/资源，均为误报：`appop_*` 与 `access_group_*` 由 `getIdentifier("appop_${rule.label}", …)` / `getIdentifier("access_group_$key", …)` 动态取用（`ui/AppAccessScreen.kt`、`ui/AccessUi.kt`），不要按 lint 提示删除 |
-| `NewerVersionAvailable` | Warning | 5 | 依赖有更新版本（依赖升级提示，非缺陷） |
+| `NewerVersionAvailable` | Warning | 2 | 依赖有更新版本（依赖升级提示，非缺陷） |
 | `PluralsCandidate` | Warning | 5 | 可改为 plurals 的字符串格式 |
 | `TrustAllX509TrustManager` | Warning | 2 | 来自第三方依赖 jar（配对链路使用的库），非本仓库源码 |
 | `UseOfNonLambdaOffsetOverload` | Warning | 3 | Compose `offset` 重载风格提示 |
@@ -28,7 +28,7 @@
 | `OldTargetApi` | Warning | 1 | 有比 `targetSdk = 35` 更新的平台版本可用 |
 | `AutoboxingStateCreation` | Hint | 3 | 建议用 `mutableIntStateOf` 等替代装箱状态 |
 
-以上 0 error；65 条 warning 中 54 条为代码/资源风格或 Compose 写法（`UseKtx`、`UnusedResources`、`PluralsCandidate`、`UseOfNonLambdaOffsetOverload`、`ModifierParameter`），9 条为工具链/依赖版本提示（`NewerVersionAvailable` 5、`AndroidGradlePluginVersion` 1、`GradleDependency` 1、`OldTargetApi` 1、`ChromeOsAbiSupport` 1），2 条来自第三方依赖 jar；另有 3 条 hint。合计 65 warning + 3 hint = 68 条。
+以上 0 error；62 条 warning 中 54 条为代码/资源风格或 Compose 写法（`UseKtx`、`UnusedResources`、`PluralsCandidate`、`UseOfNonLambdaOffsetOverload`、`ModifierParameter`），6 条为工具链/依赖版本提示（`NewerVersionAvailable` 2、`AndroidGradlePluginVersion` 1、`GradleDependency` 1、`OldTargetApi` 1、`ChromeOsAbiSupport` 1），2 条来自第三方依赖 jar；另有 3 条 hint。合计 62 warning + 3 hint = 65 条。
 
 ## 使用与更新规则
 

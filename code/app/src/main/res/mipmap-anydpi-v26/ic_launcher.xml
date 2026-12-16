@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Jiumi's icon: the cat with a paw on the misbehaving app, drawn as one picture on its lilac ground;
+<!-- Mingji's icon: the cat with a paw on the misbehaving app, drawn as one picture on its lilac ground;
      the artwork stays within the circle every launcher mask keeps. Themed icons use its silhouette. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@mipmap/launcher_art" />

@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 ybblab
   SPDX-License-Identifier: Apache-2.0
 -->
-<!-- What Jiumi records stays on this phone: nothing is backed up to the cloud or carried to a new
+<!-- What Mingji records stays on this phone: nothing is backed up to the cloud or carried to a new
      phone in a device-to-device transfer, which allowBackup="false" alone no longer stops. -->
 <data-extraction-rules>
     <cloud-backup>

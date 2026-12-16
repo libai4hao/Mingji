@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "com.ybblab.jiumi.adb"
+    namespace = "com.libai4hao.mingji.adb"
     compileSdk = 35
     defaultConfig { minSdk = 30 }
     compileOptions {

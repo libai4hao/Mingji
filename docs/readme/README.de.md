@@ -1,13 +1,13 @@
 <div align="center">
 
-<img src="../images/jiumi-icon.png" alt="Jiumi-App-Symbol" width="80" />
+<img src="../images/mingji-icon.png" alt="Mingji-App-Symbol" width="80" />
 
-# Jiumi 揪咪
+# Mingji 明迹
 
 Sieh, was Apps im Vorder- und Hintergrund tun, und entscheide, ob du sie behältst, einschränkst, deaktivierst oder deinstallierst.
 <br>Für Android-Nutzer, die eine einmalige Einrichtung von Drahtlos-Debugging akzeptieren: kein Root und kein Computer, die Aufzeichnungen bleiben auf deinem Smartphone.
 
-**[APK herunterladen](https://github.com/libai4hao/Jiumi/releases/latest)** · [Anleitung](https://jiumi.ybblab.com/en/download/) · [Website](https://jiumi.ybblab.com/en/)
+**[APK herunterladen](https://github.com/libai4hao/Mingji/releases/latest)**
 
 <sub>Android 11 oder neuer · ARM64 · APK ca. 6 MB · <a href="../../LICENSE">Apache 2.0</a></sub>
 
@@ -15,11 +15,11 @@ Sieh, was Apps im Vorder- und Hintergrund tun, und entscheide, ob du sie behält
 
 </div>
 
-> **Dieses Repository ist ein persönlicher Build.** Es ist eine persönliche Abspaltung von [ybblab/Jiumi](https://github.com/ybblab/Jiumi). Die APKs werden mit einem eigenen, selbst erzeugten Zertifikat signiert; sie tragen denselben Paketnamen wie die offizielle Version, aber nicht denselben Signaturschlüssel, sodass sich beide nicht gegenseitig installieren oder aktualisieren lassen. Der Link „APK herunterladen“ oben führt zu den [Releases dieses Repositorys](https://github.com/libai4hao/Jiumi/releases/latest); die offiziellen Versionen des Upstream-Projekts stehen unter [ybblab/Jiumi Releases](https://github.com/ybblab/Jiumi/releases/latest).
+> **Dieses Repository ist ein persönlicher Build.** Es ist eine persönliche Abspaltung von [ybblab/Jiumi](https://github.com/ybblab/Jiumi), umbenannt in Mingji, mit eigenem Paketnamen `com.libai4hao.mingji` und einem selbst erzeugten Signaturzertifikat. Weder Paketname noch Signaturschlüssel stimmen mit dem Upstream-Jiumi oder früheren Builds überein, daher lässt sich keiner davon über einen anderen installieren oder aktualisieren. Der Link „APK herunterladen“ oben führt zu den [Releases dieses Repositorys](https://github.com/libai4hao/Mingji/releases/latest). Exportiere vor dem Wechsel von einem früheren Build zuerst deine Aufzeichnungen in der App: Beim Deinstallieren gehen die lokalen Überwachungsdaten verloren, exportierte Dateien bleiben dort, wo du sie gespeichert hast.
 
 > Diese Seite ist eine Übersetzung der englischen Fassung.
 
-> Die App-Oberfläche unterstützt derzeit nur Chinesisch und Englisch. Die Links „Anleitung“ und „Website“ oben verweisen auf Material des Upstream-Projekts und können von diesem persönlichen Build abweichen. Hinweis zu neueren Änderungen: „Für alle Nutzer deinstallieren“ erscheint nur im Expertenmodus; häufige Lesezugriffe auf die App-Liste werden unter „Beachtung“ standardmäßig eingeklappt; vor dem Wechsel zwischen Builds zuerst die Daten exportieren.
+> Die App-Oberfläche unterstützt derzeit nur Chinesisch und Englisch. Hinweis zu neueren Änderungen: „Für alle Nutzer deinstallieren“ erscheint nur im Expertenmodus; häufige Lesezugriffe auf die App-Liste werden unter „Beachtung“ standardmäßig eingeklappt; vor dem Wechsel zwischen Builds zuerst die Daten exportieren.
 
 ## Die App im Überblick
 
@@ -53,7 +53,7 @@ Sieh, was Apps im Vorder- und Hintergrund tun, und entscheide, ob du sie behält
 | Netzwerkaktivität | Sieh dir pro App die Verbindungsadressen und verfügbaren Messwerte zum Datenverkehr an. Bei aktiver Domainerfassung zeigen Verbindungen zusätzlich die zugehörige Domain an. |
 | Systemverlauf | Öffne die App-Details, um die von Android gespeicherten Einträge und Gesamtzahlen zu Berechtigungszugriffen einzusehen. Dazu gehören auch einige Aktivitäten vor Beginn der Überwachung. |
 | App-Profil | Öffne die App-Details, um zu sehen, was das Telefon über die App meldet: Version und SDK-Stufen, APK-Größe und Splits, Klartext-HTTP und Debug-fähig, gemeinsame Benutzer-ID, Fingerabdrücke der Signaturzertifikate (zum Kopieren antippen), Apps mit derselben UID oder demselben Signaturgeber, native Bibliotheken nach Architektur und die deklarierten Komponenten aller vier Arten. Nur was das Telefon meldet; lange Listen zeigen zunächst die ersten 20 Einträge. |
-| Hintergrundbeschränkungen | In den App-Details siehst du, ob die App gerade läuft, und kannst sie bei Bedarf hart beenden; ordne sie dem Standby-Bucket „Restricted“ des Systems zu oder hebe das auf; hebe die Akku-Ausnahme auf oder stelle sie wieder her. Jede Änderung fragt vorher nach und liest den Zustand danach aus dem System zurück; aufheben lassen sich hier nur Einschränkungen, die Jiumi selbst gesetzt hat. |
+| Hintergrundbeschränkungen | In den App-Details siehst du, ob die App gerade läuft, und kannst sie bei Bedarf hart beenden; ordne sie dem Standby-Bucket „Restricted“ des Systems zu oder hebe das auf; hebe die Akku-Ausnahme auf oder stelle sie wieder her. Jede Änderung fragt vorher nach und liest den Zustand danach aus dem System zurück; aufheben lassen sich hier nur Einschränkungen, die Mingji selbst gesetzt hat. |
 | App-Sortierung | Unter Settings › App management › App order sortierst du nach Name oder innerhalb jeder Gruppe nach Installations-, Deaktivierungs- oder Deinstallationszeit, neueste oder älteste zuerst. Apps mit unbekannter Zeit stehen am Ende. |
 | Eine App exportieren | Exportiere aus den App-Details die Aufzeichnungen dieser einen App: dasselbe Archiv wie unter Settings › Logs › Export logs, zusätzlich `summary.md` (die Summen des Zeitfensters in einer Tabelle, mit einer Tabelle je Datenart und einer Tabelle der Prozess-Startgründe) und `app/profile.json` (was das Telefon über die App meldet). |
 
@@ -61,13 +61,13 @@ Sieh, was Apps im Vorder- und Hintergrund tun, und entscheide, ob du sie behält
 
 | Funktion | Was du damit tun kannst |
 | --- | --- |
-| Überwachungs-Allowlist | Wähle unter **Settings › Monitoring › Monitoring allowlist** Apps, die nicht überwacht werden. Jiumi legt für sie keine neuen Einträge an und blendet vorhandene aus. Nach dem Entfernen erscheinen sie wieder. Aktivität aus der Ausnahmezeit wird nicht nachgetragen. |
-| Benachrichtigungen | Während der Überwachung zeigt eine Benachrichtigung die Laufzeit und eine Schaltfläche zum Beenden an. Unter **Settings › Notifications** kannst du sie abschalten. Beim Beenden wartet Jiumi, bis der Monitor fertig ist; wird das nicht binnen 30 Sekunden bestätigt, nennt die Karte den Grund und bietet **End anyway** an. Mit **Show summary** zeigt sie **die Zugriffszahlen der Sitzung und wie viele davon im Hintergrund erfolgten**, ohne App-Namen. Mit **Attention alerts** erhältst du bei einer neu erkannten Auffälligkeit eine Benachrichtigung, einmal je App und Auffälligkeit pro Sitzung. Mit aktivierter Domainerfassung bleibt zusätzlich die Benachrichtigung „Recording domains“ sichtbar, über die sich die Erfassung beenden lässt; der Schalter hier betrifft sie nicht. |
+| Überwachungs-Allowlist | Wähle unter **Settings › Monitoring › Monitoring allowlist** Apps, die nicht überwacht werden. Mingji legt für sie keine neuen Einträge an und blendet vorhandene aus. Nach dem Entfernen erscheinen sie wieder. Aktivität aus der Ausnahmezeit wird nicht nachgetragen. |
+| Benachrichtigungen | Während der Überwachung zeigt eine Benachrichtigung die Laufzeit und eine Schaltfläche zum Beenden an. Unter **Settings › Notifications** kannst du sie abschalten. Beim Beenden wartet Mingji, bis der Monitor fertig ist; wird das nicht binnen 30 Sekunden bestätigt, nennt die Karte den Grund und bietet **End anyway** an. Mit **Show summary** zeigt sie **die Zugriffszahlen der Sitzung und wie viele davon im Hintergrund erfolgten**, ohne App-Namen. Mit **Attention alerts** erhältst du bei einer neu erkannten Auffälligkeit eine Benachrichtigung, einmal je App und Auffälligkeit pro Sitzung. Mit aktivierter Domainerfassung bleibt zusätzlich die Benachrichtigung „Recording domains“ sichtbar, über die sich die Erfassung beenden lässt; der Schalter hier betrifft sie nicht. |
 | Protokollexport | Speichere unter **Settings › Logs › Export logs** die Einträge eines ausgewählten Zeitraums als ZIP-Archiv: die einzelnen Einträge, die Überwachungssitzungen, die Rohdaten-Tabellen und eine `summary.md` mit den Summen samt Startgründen der Prozesse. |
 
 ## Apps verwalten
 
-Die Apps sind nach Installationsquelle gruppiert. Öffne die Details einer App, um ihre Aktivitäten zu prüfen und zu entscheiden, ob du etwas ändern möchtest. Du stößt die Verwaltungsaktionen an. Nach jeder Änderung liest Jiumi den Zustand von Android erneut aus, um zu prüfen, ob die Änderung wirksam wurde. Wenn Android sie ablehnt, zeigt Jiumi den Grund an.
+Die Apps sind nach Installationsquelle gruppiert. Öffne die Details einer App, um ihre Aktivitäten zu prüfen und zu entscheiden, ob du etwas ändern möchtest. Du stößt die Verwaltungsaktionen an. Nach jeder Änderung liest Mingji den Zustand von Android erneut aus, um zu prüfen, ob die Änderung wirksam wurde. Wenn Android sie ablehnt, zeigt Mingji den Grund an.
 
 <p align="center">
   <a href="../images/app-disable.en.png"><img src="../images/app-disable.en.png" width="250" alt="Website-Demo mit Bestätigung zum Deaktivieren einer App" /></a>&nbsp;
@@ -77,27 +77,27 @@ Die Apps sind nach Installationsquelle gruppiert. Öffne die Details einer App, 
 
 | Aktion | Was dabei passiert |
 | --- | --- |
-| Berechtigungen | Unter **Permissions** in den App-Details kannst du Berechtigungen einzeln aus- und einschalten. Mit dem Schalter **Manageable permissions** schaltest du alle auf einmal aus. Beim Wiedereinschalten stellt Jiumi nur die Berechtigungen wieder her, die es selbst ausgeschaltet hat. Vom System gesperrte Berechtigungen werden als schreibgeschützt angezeigt. Eine Berechtigung, die das System zusammen mit einer anderen erteilt (wer den genauen Standort erhält, erhält auch den ungefähren), ist als „Granted through its group“ markiert; der Schalter in dieser Zeile ändert nur die ausdrückliche Erteilung. Die Schalter darunter unter System switches schalten App-Operationen einzeln aus oder wieder ein; manche Systeme lassen die Shell diese Operationen nicht ändern, dann meldet der Schalter, dass er nicht ausschalten konnte. |
+| Berechtigungen | Unter **Permissions** in den App-Details kannst du Berechtigungen einzeln aus- und einschalten. Mit dem Schalter **Manageable permissions** schaltest du alle auf einmal aus. Beim Wiedereinschalten stellt Mingji nur die Berechtigungen wieder her, die es selbst ausgeschaltet hat. Vom System gesperrte Berechtigungen werden als schreibgeschützt angezeigt. Eine Berechtigung, die das System zusammen mit einer anderen erteilt (wer den genauen Standort erhält, erhält auch den ungefähren), ist als „Granted through its group“ markiert; der Schalter in dieser Zeile ändert nur die ausdrückliche Erteilung. Die Schalter darunter unter System switches schalten App-Operationen einzeln aus oder wieder ein; manche Systeme lassen die Shell diese Operationen nicht ändern, dann meldet der Schalter, dass er nicht ausschalten konnte. |
 | Berechtigungsübersicht | Unter Settings › App management › Permission overview siehst du nach Berechtigungsgruppe, welche Berechtigungen die Apps auf diesem Telefon deklarieren und wie viele davon erteilt sind. Die Ansicht ist schreibgeschützt; öffne eine App, um Berechtigungen auf ihrer eigenen Seite zu ändern. |
 | Sonderzugriff | Unter Settings › App management › Special access stehen für „über anderen Apps anzeigen“, Systemeinstellungen ändern, Zugriff auf alle Dateien und Nutzungszugriff die Apps, die ausdrücklich gesetzt sind: erlaubte einzeln, abgelehnte oder ignorierte nur gezählt. Die Seite ist schreibgeschützt — geändert wird das in den Einstellungen des Systems — und was das Telefon nicht meldet, steht gesondert. |
-| Änderungen hier | Unter Settings › App management › Changes made here stehen die Änderungen, die Jiumi vorgenommen hat und die das System weiterhin als wirksam meldet, je eine Zeile: abgeschaltete Berechtigungen, abgeschalteter Sonderzugriff, ein auf „Restricted“ gesetzter Standby-Bucket und eine aufgehobene Akku-Ausnahme; Restore stellt eine davon wieder her. Netzwerkregeln stellst du unter Network access wieder her. |
-| Netzwerkzugriff | Auf unterstützten Geräten kannst du den Netzwerkzugriff einer einzelnen App mit der Android-eigenen Firewall sperren oder wiederherstellen. Der VPN-Platz bleibt dabei frei. Der Schalter wird mit Angabe des Grundes gesperrt, wenn die App eine UID mit anderen Apps teilt, ein anderes Tool die Regel gesetzt hat oder Jiumi nicht bestätigen kann, dass nur diese App betroffen ist. |
+| Änderungen hier | Unter Settings › App management › Changes made here stehen die Änderungen, die Mingji vorgenommen hat und die das System weiterhin als wirksam meldet, je eine Zeile: abgeschaltete Berechtigungen, abgeschalteter Sonderzugriff, ein auf „Restricted“ gesetzter Standby-Bucket und eine aufgehobene Akku-Ausnahme; Restore stellt eine davon wieder her. Netzwerkregeln stellst du unter Network access wieder her. |
+| Netzwerkzugriff | Auf unterstützten Geräten kannst du den Netzwerkzugriff einer einzelnen App mit der Android-eigenen Firewall sperren oder wiederherstellen. Der VPN-Platz bleibt dabei frei. Der Schalter wird mit Angabe des Grundes gesperrt, wenn die App eine UID mit anderen Apps teilt, ein anderes Tool die Regel gesetzt hat oder Mingji nicht bestätigen kann, dass nur diese App betroffen ist. |
 | App deaktivieren oder aktivieren | Die App wird nur für den aktuellen Benutzer deaktiviert, App und Daten bleiben erhalten. Unter **Apps › Disabled** kannst du die App wieder aktivieren. Deaktivierte Apps tragen ein Schneeflockensymbol. |
-| Erneut aktiviert | Stellt Jiumi fest, dass eine von ihm deaktivierte App wieder aktiv ist, erscheint **Re-enabled** in der Liste und in den App-Details. Der Zeitverlauf hält den Zeitpunkt der Erkennung fest. Wenn du **Settings › App management › Disable again when re-enabled** einschaltest, deaktiviert Jiumi die App erneut. |
-| Selbst installierte App deinstallieren | Gib zur Bestätigung den vollständigen Paketnamen ein. Vor der Deinstallation sichert Jiumi die Basis-APK und alle vorhandenen Split-APKs. Unter **Apps › Uninstalled** kannst du versuchen, die App erneut zu installieren. Jede Sicherung hält Paketname, Version, Signaturzertifikat und die SHA-256 jedes APK fest; die Wiederherstellung prüft all das, und eine Sicherung von einem älteren Jiumi oder eine nachträglich veränderte wird nicht installiert. **Bei der Deinstallation werden die App-Daten gelöscht. Die Sicherung enthält nur die Installationsdateien.** |
+| Erneut aktiviert | Stellt Mingji fest, dass eine von ihm deaktivierte App wieder aktiv ist, erscheint **Re-enabled** in der Liste und in den App-Details. Der Zeitverlauf hält den Zeitpunkt der Erkennung fest. Wenn du **Settings › App management › Disable again when re-enabled** einschaltest, deaktiviert Mingji die App erneut. |
+| Selbst installierte App deinstallieren | Gib zur Bestätigung den vollständigen Paketnamen ein. Vor der Deinstallation sichert Mingji die Basis-APK und alle vorhandenen Split-APKs. Unter **Apps › Uninstalled** kannst du versuchen, die App erneut zu installieren. Jede Sicherung hält Paketname, Version, Signaturzertifikat und die SHA-256 jedes APK fest; die Wiederherstellung prüft all das, und eine Sicherung von einem älteren Mingji oder eine nachträglich veränderte wird nicht installiert. **Bei der Deinstallation werden die App-Daten gelöscht. Die Sicherung enthält nur die Installationsdateien.** |
 | Vorinstallierte App deinstallieren | Aktiviere **Allow uninstalling preinstalled apps** unter **Settings › App management**, um unterstützte vorinstallierte Apps nur für den aktuellen Benutzer zu deinstallieren; Werkskopie und Daten bleiben erhalten, Wiederherstellung über Apps › Uninstalled. Erst wenn zusätzlich **Expert mode** aktiv ist, erscheint unten „Für alle Benutzer deinstallieren…“: Das gemeinsame Paket wird entfernt, alle Benutzer- und Arbeitsprofil-Daten werden gelöscht und dies lässt sich auf dem Gerät nicht rückgängig machen (das Backup deckt nur den aktuellen Benutzer ab). Die Bestätigung zeigt den Umfang und verlangt den Paketnamen. |
 
-Unter **Settings › App management** zeigt **Runs as**, mit welcher Benutzerkennung die Aktionen ausgeführt werden. Mit Root-Zugriff oder mit als Root gestartetem Shizuku werden das Deaktivieren und Aktivieren von Apps sowie das Deinstallieren und Wiederherstellen vorinstallierter Apps als Root ausgeführt. So kann Jiumi auch System-Apps ändern, die der Shell-Benutzer auf dem Gerät nicht ändern darf. Beim drahtlosen Debugging und beim Netzwerk-Debugging erfolgen diese Aktionen als Shell-Benutzer. Wenn das Gerät Änderungen an einer System-App blockiert, zeigt Jiumi den Grund an. Selbst installierte Apps deinstalliert und sichert die Shell. Das Deinstallieren betrifft nur den aktuellen Benutzer. Eine Kopie im Arbeitsprofil oder in einem zweiten Bereich bleibt erhalten.
+Unter **Settings › App management** zeigt **Runs as**, mit welcher Benutzerkennung die Aktionen ausgeführt werden. Mit Root-Zugriff oder mit als Root gestartetem Shizuku werden das Deaktivieren und Aktivieren von Apps sowie das Deinstallieren und Wiederherstellen vorinstallierter Apps als Root ausgeführt. So kann Mingji auch System-Apps ändern, die der Shell-Benutzer auf dem Gerät nicht ändern darf. Beim drahtlosen Debugging und beim Netzwerk-Debugging erfolgen diese Aktionen als Shell-Benutzer. Wenn das Gerät Änderungen an einer System-App blockiert, zeigt Mingji den Grund an. Selbst installierte Apps deinstalliert und sichert die Shell. Das Deinstallieren betrifft nur den aktuellen Benutzer. Eine Kopie im Arbeitsprofil oder in einem zweiten Bereich bleibt erhalten.
 
-Wichtige Systemkomponenten sind standardmäßig geschützt. Änderungen an einer Komponente, auf die das Smartphone angewiesen ist, können Systemfunktionen beeinträchtigen. Jiumi warnt vor solchen Änderungen.
+Wichtige Systemkomponenten sind standardmäßig geschützt. Änderungen an einer Komponente, auf die das Smartphone angewiesen ist, können Systemfunktionen beeinträchtigen. Mingji warnt vor solchen Änderungen.
 
-## Wie erkennt Jiumi Hintergrundaktivitäten ohne Root-Zugriff?
+## Wie erkennt Mingji Hintergrundaktivitäten ohne Root-Zugriff?
 
-Während Apps laufen, stellt Android Protokolle zu Berechtigungszugriffen, Verbindungstabellen, System-Traces und Ereignisprotokolle bereit. Der Jiumi-Monitor liest die verfügbaren Systemsignale als **Shell-Benutzer**. Die App ordnet sie anhand von Regeln und speichert sie in einer Datenbank auf deinem Smartphone. Die Überwachung schleust keinen Code in andere Apps ein. Aktionen wie das Deaktivieren oder Deinstallieren von Apps, Entziehen von Berechtigungen oder Sperren des Netzwerkzugriffs musst du in der App-Verwaltung selbst auslösen.
+Während Apps laufen, stellt Android Protokolle zu Berechtigungszugriffen, Verbindungstabellen, System-Traces und Ereignisprotokolle bereit. Der Mingji-Monitor liest die verfügbaren Systemsignale als **Shell-Benutzer**. Die App ordnet sie anhand von Regeln und speichert sie in einer Datenbank auf deinem Smartphone. Die Überwachung schleust keinen Code in andere Apps ein. Aktionen wie das Deaktivieren oder Deinstallieren von Apps, Entziehen von Berechtigungen oder Sperren des Netzwerkzugriffs musst du in der App-Verwaltung selbst auslösen.
 
-<p align="center"><img src="../images/how-it-works.en.png" alt="Apps erzeugen Android-Systemsignale. Jiumi liest sie als Shell-Benutzer, ordnet die Einträge und speichert sie auf dem Gerät. Die optionale Domainerfassung empfängt DNS-Anfragen über ein lokales VPN." width="900" /></p>
+<p align="center"><img src="../images/how-it-works.en.png" alt="Apps erzeugen Android-Systemsignale. Mingji liest sie als Shell-Benutzer, ordnet die Einträge und speichert sie auf dem Gerät. Die optionale Domainerfassung empfängt DNS-Anfragen über ein lokales VPN." width="900" /></p>
 
-| Signalquelle | Was Jiumi erkennen kann |
+| Signalquelle | Was Mingji erkennen kann |
 | --- | --- |
 | Protokolle zu Berechtigungszugriffen (AppOps) | Welche App wann eine Berechtigung genutzt hat, einschließlich des von Android gespeicherten Verlaufs. |
 | Verbindungstabellen | Mit welchen Adressen sich Apps verbunden haben. Standardmäßig werden die Tabellen alle fünf Sekunden abgetastet. |
@@ -110,19 +110,19 @@ Während Apps laufen, stellt Android Protokolle zu Berechtigungszugriffen, Verbi
 | --- | --- | --- | --- |
 | **Drahtloses Debugging** (empfohlen) | Die meisten Smartphones, ohne Root und Computer | Mit WLAN verbinden und einmal einen Kopplungscode eingeben | Die Kopplung bleibt. WLAN und drahtloses Debugging müssen an sein |
 | **Netzwerk-Debugging** | Smartphones mit bereits offenem ADB-Port | Port suchen oder eingeben und bei Bedarf in Android bestätigen. Ohne Kopplungscode | Das Smartphone muss den Port erneut öffnen |
-| **Shizuku** | Wer Shizuku bereits nutzt | Shizuku starten und Jiumi erlauben | Shizuku muss laufen |
-| **Root** | Gerootete Smartphones | Jiumi im Root-Manager erlauben | Funktioniert, solange die Freigabe besteht |
+| **Shizuku** | Wer Shizuku bereits nutzt | Shizuku starten und Mingji erlauben | Shizuku muss laufen |
+| **Root** | Gerootete Smartphones | Mingji im Root-Manager erlauben | Funktioniert, solange die Freigabe besteht |
 
 Alle vier führen den Monitor als Shell-Benutzer aus. Nur mit Root oder mit als Root gestartetem Shizuku laufen die oben genannten Verwaltungsaktionen als Root.
 
-> **Sicherheit beim Netzwerk-Debugging:** Jiumi verbindet sich nur mit der lokalen Adresse des Smartphones und öffnet nie einen Port für dich. Ein mit `adb tcpip` oder ähnlich geöffneter Port ist meist auch für andere Geräte im selben Netzwerk erreichbar. Nutze ihn nur in vertrauenswürdigen Netzwerken, bestätige keine unbekannten Debugging-Anfragen und schließe den Port, wenn du ihn nicht brauchst.
+> **Sicherheit beim Netzwerk-Debugging:** Mingji verbindet sich nur mit der lokalen Adresse des Smartphones und öffnet nie einen Port für dich. Ein mit `adb tcpip` oder ähnlich geöffneter Port ist meist auch für andere Geräte im selben Netzwerk erreichbar. Nutze ihn nur in vertrauenswürdigen Netzwerken, bestätige keine unbekannten Debugging-Anfragen und schließe den Port, wenn du ihn nicht brauchst.
 
-Die **optionale Domainerfassung** empfängt DNS-Anfragen über ein lokales VPN und leitet sie unverändert an die DNS-Server des aktuellen Netzwerks weiter. Der übrige Datenverkehr geht direkt ans Ziel. Die Domainerfassung belegt den VPN-Platz des Systems. Wenn eine App eigenes verschlüsseltes DNS nutzt oder ein privater DNS-Anbieter per Hostname konfiguriert ist, umgehen die Domainerfassung möglicherweise. Solange sie aktiv ist, bleibt die Benachrichtigung „Recording domains“ dauerhaft sichtbar, und die Erfassung lässt sich dort beenden. Nach einem Neustart des Smartphones oder einem Update von Jiumi wird sie automatisch wieder eingerichtet, sofern das System Jiumi beim Hochfahren starten lässt (bei manchen, etwa ColorOS, muss das unter „Autostart“ erlaubt werden); nicht, wenn die VPN-Berechtigung entzogen wurde oder eine andere App den VPN-Platz belegt.
+Die **optionale Domainerfassung** empfängt DNS-Anfragen über ein lokales VPN und leitet sie unverändert an die DNS-Server des aktuellen Netzwerks weiter. Der übrige Datenverkehr geht direkt ans Ziel. Die Domainerfassung belegt den VPN-Platz des Systems. Wenn eine App eigenes verschlüsseltes DNS nutzt oder ein privater DNS-Anbieter per Hostname konfiguriert ist, umgehen die Domainerfassung möglicherweise. Solange sie aktiv ist, bleibt die Benachrichtigung „Recording domains“ dauerhaft sichtbar, und die Erfassung lässt sich dort beenden. Nach einem Neustart des Smartphones oder einem Update von Mingji wird sie automatisch wieder eingerichtet, sofern das System Mingji beim Hochfahren starten lässt (bei manchen, etwa ColorOS, muss das unter „Autostart“ erlaubt werden); nicht, wenn die VPN-Berechtigung entzogen wurde oder eine andere App den VPN-Platz belegt.
 
 ## Herunterladen und Überwachung starten
 
-1. Lade auf einem ARM64-Smartphone mit Android 11 oder neuer die APK von [GitHub Releases](https://github.com/libai4hao/Jiumi/releases/latest) herunter und installiere sie.
-2. Wähle beim ersten Öffnen von Jiumi eine Startmethode. Für die empfohlene Methode, drahtloses Debugging, verbinde dich mit dem WLAN und folge der Einrichtung, um Benachrichtigungen zu erlauben und die Entwickleroptionen zu aktivieren. Gib in der Benachrichtigung von Jiumi den sechsstelligen Kopplungscode ein, den Android anzeigt. Lässt sich die Benachrichtigung nicht nutzen, tippe in Schritt 3 auf “Can’t type in the notification?” und gib den Code stattdessen im geteilten Bildschirm, in einem kleinen Fenster oder über die Schnelleinstellungs-Kachel ein. Ist bereits ein ADB-Port offen, kannst du auch Netzwerk-Debugging wählen.
+1. Lade auf einem ARM64-Smartphone mit Android 11 oder neuer die APK von [GitHub Releases](https://github.com/libai4hao/Mingji/releases/latest) herunter und installiere sie.
+2. Wähle beim ersten Öffnen von Mingji eine Startmethode. Für die empfohlene Methode, drahtloses Debugging, verbinde dich mit dem WLAN und folge der Einrichtung, um Benachrichtigungen zu erlauben und die Entwickleroptionen zu aktivieren. Gib in der Benachrichtigung von Mingji den sechsstelligen Kopplungscode ein, den Android anzeigt. Lässt sich die Benachrichtigung nicht nutzen, tippe in Schritt 3 auf “Can’t type in the notification?” und gib den Code stattdessen im geteilten Bildschirm, in einem kleinen Fenster oder über die Schnelleinstellungs-Kachel ein. Ist bereits ein ADB-Port offen, kannst du auch Netzwerk-Debugging wählen.
 3. Tippe auf der Seite **Monitor** auf **Start monitoring**. Während der Überwachung erscheint eine dauerhafte Benachrichtigung. Du kannst die Überwachung über die Benachrichtigung oder in der App beenden.
 
 <p align="center">
@@ -130,18 +130,18 @@ Die **optionale Domainerfassung** empfängt DNS-Anfragen über ein lokales VPN u
   <a href="../images/pairing-tile.en.png"><img src="../images/pairing-tile.en.png" width="196" alt="Weitere Kopplungswege: Schnelleinstellungs-Kachel" /></a>
 </p>
 
-Nach einem Neustart, einem Jiumi-Update oder einer Unterbrechung des Debugging-Dienstes versucht Jiumi, dieselbe Sitzung fortzusetzen, sobald die gewählte Verbindung verfügbar ist, und erneut, wenn du zur App zurückkehrst. Wenn die Karte **Monitoring interrupted** anzeigt, stelle die Verbindung wieder her und tippe auf **Resume**. Die Zeit der Unterbrechung zählt nicht zur Überwachungsdauer.
+Nach einem Neustart, einem Mingji-Update oder einer Unterbrechung des Debugging-Dienstes versucht Mingji, dieselbe Sitzung fortzusetzen, sobald die gewählte Verbindung verfügbar ist, und erneut, wenn du zur App zurückkehrst. Wenn die Karte **Monitoring interrupted** anzeigt, stelle die Verbindung wieder her und tippe auf **Resume**. Die Zeit der Unterbrechung zählt nicht zur Überwachungsdauer.
 
-Stoppt der Monitor beim Netzwerk-Debugging, probiert Jiumi den zuletzt genutzten Port oder sucht erneut einen lokalen Port, um die Sitzung fortzusetzen. Die Karte meldet, wenn kein Port gefunden wird oder eine Freigabe nötig ist.
+Stoppt der Monitor beim Netzwerk-Debugging, probiert Mingji den zuletzt genutzten Port oder sucht erneut einen lokalen Port, um die Sitzung fortzusetzen. Die Karte meldet, wenn kein Port gefunden wird oder eine Freigabe nötig ist.
 
-Wenn du drahtloses Debugging nutzt, solltest du zusätzlich USB-Debugging einschalten. Ohne USB-Debugging kann Android beim Verlust der WLAN-Verbindung den Debugging-Dienst abschalten und die Überwachung beenden. **Settings › Connection › Backup connection** ist standardmäßig aus und nur für Smartphones gedacht, deren System bereits einen auf das Gerät beschränkten ADB-Port bereitstellt. Jiumi prüft und nutzt diesen Port und öffnet keinen neuen. Details findest du in der [Einrichtungsanleitung](https://jiumi.ybblab.com/en/download/).
+Wenn du drahtloses Debugging nutzt, solltest du zusätzlich USB-Debugging einschalten. Ohne USB-Debugging kann Android beim Verlust der WLAN-Verbindung den Debugging-Dienst abschalten und die Überwachung beenden. **Settings › Connection › Backup connection** ist standardmäßig aus und nur für Smartphones gedacht, deren System bereits einen auf das Gerät beschränkten ADB-Port bereitstellt. Mingji prüft und nutzt diesen Port und öffnet keinen neuen.
 
 ## Datenschutz und Grenzen
 
-- **Die Aufzeichnungen bleiben auf deinem Smartphone.** Jiumi verwendet keine Benutzerkonten und lädt keine Überwachungsdaten hoch. Die App kann auf GitHub nach Updates suchen. Wenn du ein Update auswählst, lädt sie die APK herunter und prüft Dateigröße, SHA-256-Prüfsumme und Signatur. Die Updatesuche lässt sich abschalten.
-- **Die Einträge beschreiben Aktivitäten und Verbindungen.** Jiumi kann anzeigen, dass eine Berechtigung verwendet oder ein Zugriff abgelehnt wurde. Nachrichten, Passwörter und Inhalte des Netzwerkverkehrs kann die App nicht einsehen.
-- **Was erfasst werden kann, hängt vom System ab.** Kurze Verbindungen können zwischen zwei Abfragen enden. Aktionen wie direkte Dateizugriffe liefern möglicherweise kein auswertbares Signal. Messwerte zum Datenverkehr pro Verbindung setzen Android 14 oder neuer und passende Systemunterstützung voraus. Jiumi lässt einige nicht bestätigbare Aktivitäten weg, um Fehlmeldungen zu reduzieren.
-- **Übersicht und Rangliste zählen unterschiedlich.** Die Übersicht wird durch die von Android je Zeitabschnitt gespeicherten Zähler ergänzt und kann daher auch Zeit vor Beginn der Überwachung enthalten. Die Rangliste zählt nur Jiumis Einzeleinträge. Dauert eine Sitzung länger als 30 Tage, zählen die Übersicht **Session** und die Benachrichtigungszusammenfassung nur die letzten 30 Tage, die noch aufbewahrt werden, also denselben Zeitraum wie **30 days**.
+- **Die Aufzeichnungen bleiben auf deinem Smartphone.** Mingji verwendet keine Benutzerkonten und lädt keine Überwachungsdaten hoch. Die App kann auf GitHub nach Updates suchen. Wenn du ein Update auswählst, lädt sie die APK herunter und prüft Dateigröße, SHA-256-Prüfsumme und Signatur. Die Updatesuche lässt sich abschalten.
+- **Die Einträge beschreiben Aktivitäten und Verbindungen.** Mingji kann anzeigen, dass eine Berechtigung verwendet oder ein Zugriff abgelehnt wurde. Nachrichten, Passwörter und Inhalte des Netzwerkverkehrs kann die App nicht einsehen.
+- **Was erfasst werden kann, hängt vom System ab.** Kurze Verbindungen können zwischen zwei Abfragen enden. Aktionen wie direkte Dateizugriffe liefern möglicherweise kein auswertbares Signal. Messwerte zum Datenverkehr pro Verbindung setzen Android 14 oder neuer und passende Systemunterstützung voraus. Mingji lässt einige nicht bestätigbare Aktivitäten weg, um Fehlmeldungen zu reduzieren.
+- **Übersicht und Rangliste zählen unterschiedlich.** Die Übersicht wird durch die von Android je Zeitabschnitt gespeicherten Zähler ergänzt und kann daher auch Zeit vor Beginn der Überwachung enthalten. Die Rangliste zählt nur Mingjis Einzeleinträge. Dauert eine Sitzung länger als 30 Tage, zählen die Übersicht **Session** und die Benachrichtigungszusammenfassung nur die letzten 30 Tage, die noch aufbewahrt werden, also denselben Zeitraum wie **30 days**.
 - **Aufzeichnungen werden 30 Tage lang behalten.** Ältere Überwachungsdaten werden mit dem rollierenden Zeitfenster gelöscht; was du an Apps geändert hast, bleibt erhalten. Exporte, Übersicht und Rangliste decken dieses Fenster ab.
 - **Während der Überwachung steigt der Akkuverbrauch.** Wie viel, hängt von der App-Aktivität ab. Beende die Überwachung über die Benachrichtigung, wenn du sie nicht mehr brauchst.
 
@@ -160,19 +160,19 @@ cd code
 
 Issues und Pull Requests sind willkommen. Bitte melde Sicherheitsprobleme vertraulich nach den Hinweisen in [SECURITY.md](../../SECURITY.md).
 
-Jiumi steht unter der [Apache License 2.0](../../LICENSE). Drittanbieterkomponenten und ihre Lizenzen stehen in [NOTICE](../../NOTICE). Verwende Jiumi auf Geräten, die dir gehören oder die du mit Erlaubnis nutzen darfst.
+Mingji steht unter der [Apache License 2.0](../../LICENSE). Drittanbieterkomponenten und ihre Lizenzen stehen in [NOTICE](../../NOTICE). Verwende Mingji auf Geräten, die dir gehören oder die du mit Erlaubnis nutzen darfst.
 
 ## Verlauf der GitHub-Sterne
 
-<a href="https://www.star-history.com/#ybblab/Jiumi&amp;Date">
+<a href="https://www.star-history.com/#libai4hao/Mingji&amp;Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ybblab/Jiumi&amp;type=Date&amp;theme=dark" />
-    <img alt="Verlauf der GitHub-Sterne von Jiumi" src="https://api.star-history.com/svg?repos=ybblab/Jiumi&amp;type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=libai4hao/Mingji&amp;type=Date&amp;theme=dark" />
+    <img alt="Verlauf der GitHub-Sterne von Mingji" src="https://api.star-history.com/svg?repos=libai4hao/Mingji&amp;type=Date" />
   </picture>
 </a>
 
 <div align="center">
 
-**Wenn Jiumi dir hilft, die Aktivitäten deiner Apps zu verstehen, gib dem Projekt auf GitHub einen ⭐.**
+**Wenn Mingji dir hilft, die Aktivitäten deiner Apps zu verstehen, gib dem Projekt auf GitHub einen ⭐.**
 
 </div>

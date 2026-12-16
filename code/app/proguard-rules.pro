@@ -2,6 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Shizuku starts the shell helper by class name in its own process.
--keep class com.ybblab.jiumi.access.ShizukuShellService { *; }
--keep class com.ybblab.jiumi.access.IShizukuShellService$Stub { *; }
--keep class com.ybblab.jiumi.access.IShizukuShellService$Stub$Proxy { *; }
+-keep class com.libai4hao.mingji.access.ShizukuShellService { *; }
+-keep class com.libai4hao.mingji.access.IShizukuShellService$Stub { *; }
+-keep class com.libai4hao.mingji.access.IShizukuShellService$Stub$Proxy { *; }

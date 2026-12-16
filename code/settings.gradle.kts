@@ -23,7 +23,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Jiumi"
+rootProject.name = "Mingji"
 include(":app")
 include(":core:adb")
 include(":core:probe")

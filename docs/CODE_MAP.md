@@ -2,12 +2,12 @@
 
 本文是仓库的导航图：模块怎么分、一件事从系统到界面经过哪些文件、想改某个功能该从哪里入手。设计意图与不变量见 [ARCHITECTURE](ARCHITECTURE.md)，产品需求见 [PRD](PRD.md)，表与事件格式见 [DATA_MODEL](DATA_MODEL.md)，系统差异见 [COMPATIBILITY](COMPATIBILITY.md)，威胁模型见 [SECURITY](../SECURITY.md)，构建与提交约定见 [CONTRIBUTING](../CONTRIBUTING.md)。
 
-当前基线：版本 `0.15.9`（versionCode 38，协议版本 `ProbeProtocol.VERSION`、数据库版本 `JiumiStore.VERSION = 13`）。
+当前基线：版本 `0.15.9`（versionCode 38，协议版本 `ProbeProtocol.VERSION`、数据库版本 `MingjiStore.VERSION = 13`）。
 
 ## 1. 仓库总览
 
 ```
-Jiumi-main/
+Mingji-main/
 ├── code/
 │   ├── app/                    # 应用：界面、数据库、判定、导出、更新（Android application）
 │   ├── core/probe/             # 以 shell 身份运行的探针（Android library，含 AIDL 与单测）
@@ -29,7 +29,7 @@ Jiumi-main/
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
 | `code/app` | Android application，`compileSdk=35`、`minSdk=30`、`targetSdk=35`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，367 例 |
-| `code/core/probe` | Android library（`com.ybblab.jiumi.probe`），含 `IProbeService.aidl` | 独立进程 `jiumi_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，151 例 |
+| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，151 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，117 例 |
 
 测试合计 635 例（`:app` 含 debug/release 两个变体各跑 367 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
@@ -50,10 +50,10 @@ ProbeMain（app_process 启动，shell）
 EventSpool（/data/local/tmp/<包名>，按序号分段、JSON 行、epoch）
         │  IProbeService.readEvents（AIDL 分页；app 侧 ProbeClient）
         ▼
-JiumiSync.pullEvents（游标、epoch、lost 缺口、失败重试）
-  + 系统历史（readDiscreteHistory / readHistoricalOps）→ JiumiStore
+MingjiSync.pullEvents（游标、epoch、lost 缺口、失败重试）
+  + 系统历史（readDiscreteHistory / readHistoricalOps）→ MingjiStore
         ▼
-JiumiStore（jiumi.db，版本 13）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
+MingjiStore（mingji.db，版本 13）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
         ├── MonitorController.state（UiState.ledger / activity / live）→ Compose 界面
         └── LogExport（ZIP：timeline.csv、raw/*、sessions.csv、summary.md、app/profile.json…）
 ```
@@ -61,7 +61,7 @@ JiumiStore（jiumi.db，版本 13）→ ReportBuilder / Activity / TimelinePages
 ### 2.2 启动、连接与恢复
 
 ```
-JiumiApp.onCreate → 预热 MonitorController
+MingjiApp.onCreate → 预热 MonitorController
 MonitorController.startMonitor / resumeInterrupted
   ├── access/AccessMethod：WIRELESS（核心是 core/adb 的 AirModePairingManager）、NETWORK（NetworkAdb）、SHIZUKU（ShizukuShell/ShizukuShellService）、ROOT（RootShell）
   ├── ProbeLaunch（shell 命令启动 app_process，包名校验）
@@ -81,18 +81,18 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
       ├── PackageDump / PackageApks / PackageInventory / PackagePermissions / PackageProtection / PackageEnabledChange
       ├── BackupIntegrity / PackageApks（卸载备份生成与恢复校验）
       └── Shell.kt / ShellContext.kt / SystemRemoval 的 pm 回落
-  → 回读系统状态 → JiumiStore.user_action（含每次尝试的结果、身份、范围与原文）/ package_event → OwnedChanges / ManageLogScreen / Freezes / Restricted / UI 文案
+  → 回读系统状态 → MingjiStore.user_action（含每次尝试的结果、身份、范围与原文）/ package_event → OwnedChanges / ManageLogScreen / Freezes / Restricted / UI 文案
 ```
 
 ## 3. `code/app` 地图
 
-包根：`code/app/src/main/java/com/ybblab/jiumi/`。
+包根：`code/app/src/main/java/com/libai4hao/mingji/`。
 
 ### 3.1 入口、生命周期与通知
 
 | 文件 | 职责 |
 |---|---|
-| `JiumiApp.kt` | Application：装配偏好、数据库、DNS、控制器；`onCreate` 在 IO 线程预热 `controller`，记录 `controllerBuiltMs`（写入诊断） |
+| `MingjiApp.kt` | Application：装配偏好、数据库、DNS、控制器；`onCreate` 在 IO 线程预热 `controller`，记录 `controllerBuiltMs`（写入诊断） |
 | `MainActivity.kt` | 唯一 Activity：Compose 页面栈与路由（见 3.6）、3 秒前台实时刷新、首次设置门禁、启动时更新检查与弹窗 |
 | `MonitorController.kt` | 核心协调器（约 2045 行）：监测生命周期、启动/停止/恢复、事件同步、报告重建、会话、配对与连接、应用管理调用、诊断、导出入口；对外暴露 `state: StateFlow<UiState>` 与动作 |
 | `MonitorStartRules.kt` / `MonitorNoticeRules.kt` / `MonitorRefreshRules.kt` / `MonitorWindows.kt` / `ResumeRules.kt` | 从控制器拆出的纯判定：启动与恢复、常驻通知文案、刷新/清理节奏、时间窗口、恢复触发 |
@@ -114,8 +114,8 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 分组 | 文件与职责 |
 |---|---|
-| 存储 | `JiumiStore.kt`（SQLite 表结构 v13、迁移、查询、写入、清理）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
-| 同步 | `JiumiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；系统逐条历史与分时段计数写入） |
+| 存储 | `MingjiStore.kt`（SQLite 表结构 v13、迁移、查询、写入、清理）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
+| 同步 | `MingjiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；系统逐条历史与分时段计数写入） |
 | 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace 缺口判定）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
 | 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |
 | 证据 | `Evidence.kt`（四档 `reported`/`inferred`/`partial`/`unobserved` 与界面/导出口径） |
@@ -145,11 +145,11 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 应用标签与详情 | `AppsScreen.kt`（分组/筛选/搜索/排序）、`AppListRows.kt`、`AppDetailScreen.kt`（应用总览）、`AppProfileScreen.kt`（应用档案）、`AppAccessScreen.kt`（权限管理与系统开关）、`AppBackgroundScreen.kt`（后台限制与运行状态）、`RestrictionScreen.kt`（单项限制详情）、`AppManagePanel.kt`（管理动作、确认框、备份/恢复/整机卸载说明） |
 | 设置 | `SettingsScreen.kt`（六节：连接、监测、通知、日志、应用管理、高级；以及主题/语言/关于入口）、`SettingsSubScreens.kt`（主题、语言、应用排序、缓冲上限、监测记录列表）、`MonitoringExclusionsScreen.kt`、`SpecialAccessScreen.kt`、`PermissionOverviewScreen.kt`、`OwnedChangesScreen.kt`、`ManageLogScreen.kt`、`NetworkManagementScreen.kt`、`ExportScreen.kt` |
 | 关于与更新 | `AboutScreen.kt`（版本、检查更新、手动下载页列表、开源许可、免责声明） |
-| 通用组件 | `Components.kt`、`Charts.kt`、`EvidenceBadge.kt`、`FastScroller.kt`、`HidingTopBar.kt`、`LiquidGlass.kt`、`Strings.kt`、`AppLabels.kt`、`AccessUi.kt`；`theme/`（Color/IconSize/Shape/Theme/Typography）；`icons/JiumiIcons.kt` |
+| 通用组件 | `Components.kt`、`Charts.kt`、`EvidenceBadge.kt`、`FastScroller.kt`、`HidingTopBar.kt`、`LiquidGlass.kt`、`Strings.kt`、`AppLabels.kt`、`AccessUi.kt`；`theme/`（Color/IconSize/Shape/Theme/Typography）；`icons/MingjiIcons.kt` |
 
 ## 4. `code/core/probe` 地图
 
-包：`code/core/probe/src/main/java/com/ybblab/jiumi/probe/`；AIDL：`src/main/aidl/com/ybblab/jiumi/probe/IProbeService.aidl`。
+包：`code/core/probe/src/main/java/com/libai4hao/mingji/probe/`；AIDL：`src/main/aidl/com/libai4hao/mingji/probe/IProbeService.aidl`。
 
 | 分组 | 文件与职责 |
 |---|---|
@@ -163,7 +163,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ## 5. `code/core/adb` 地图
 
-包：`code/core/adb/src/main/java/com/ybblab/jiumi/adb/`。
+包：`code/core/adb/src/main/java/com/libai4hao/mingji/adb/`。
 
 | 分组 | 文件与职责 |
 |---|---|
@@ -187,7 +187,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | `.../assets/about/acknowledgements.json` | 关于页致谢名单 |
 | `.../assets/licenses/` | lucide 图标许可 |
 | `code/app/src/main/res/` | `values`（英文，含 strings/colors/themes）、`values-zh`（中文）、`values-night`；drawable/mipmap/layout/xml（`file_paths.xml`、`data_extraction_rules.xml`）；无其他语言 |
-| `code/app/src/main/cpp/shell_launcher.c` + `CMakeLists.txt` | 打包进 APK 的小型原生启动器（`jiumi_shell`），用于从安装包目录以 shell 身份拉起 `app_process` |
+| `code/app/src/main/cpp/shell_launcher.c` + `CMakeLists.txt` | 打包进 APK 的小型原生启动器（`mingji_shell`），用于从安装包目录以 shell 身份拉起 `app_process` |
 | `code/third_party/libadb/` | `README.md`、`source.lock.json`、`provenance.json`、`build_android.py`、`CMakeLists.txt`；产出预编译 `libadb.so`，由 `check_repository.py` 校验哈希 |
 | `code/app/src/main/AndroidManifest.xml` | 权限（WRITE_SECURE_SETTINGS、PACKAGE_USAGE_STATS、RECEIVE_BOOT_COMPLETED、FOREGROUND_SERVICE*、QUERY_ALL_PACKAGES、GET_INSTALLED_APPS、INTERNET、REQUEST_INSTALL_PACKAGES）、服务（监测通知、DomainVpnService、PairingTileService、ShizukuProvider、ResumeReceiver、FileProvider）、`allowBackup=false` |
 
@@ -205,7 +205,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ## 8. 测试地图
 
-- `code/app/src/test/java/com/ybblab/jiumi/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录与恢复；`update/` 覆盖版本比较、镜像/下载页解析与发布清单；`ui/OpenedLogsTest`。
+- `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录与恢复；`update/` 覆盖版本比较、镜像/下载页解析与发布清单；`ui/OpenedLogsTest`。
 - `code/core/probe/src/test/.../probe/`：探针启动命令、spool、AppOps 解析（discrete/history/table）、事件日志、连接与包元数据、备份完整性、包 dump/权限/保护、SystemRemoval、ProtoCursor 等。
 - `code/core/adb/src/test/.../adb/`：配对状态机、配对决策/报文、信任、搜索规则、mDNS 解析、回环端口、密钥、连接失败策略、ADB shell 回复等。
 
@@ -219,8 +219,8 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 新增关注规则/阈值 | `assets/rules/attention.json`；`data/AttentionRules.kt` | 两语文案；`Report`/`Activity` 的命中计算与单测 |
 | 增加一种应用管理动作 | `data/AppManagement.kt`（`ManageAction`）；`MonitorController.manage/appAccess/background`；`core/probe` 的 `ProbeService` + `AppAccess.kt` 或 `SystemRemoval.kt` | 回读与记账（`OwnedChanges`/`Restrictions`）、两语文案、导出说明、探针协议版本如变更 AIDL |
 | 改监测生命周期/启动恢复 | `MonitorController.kt`、`MonitorStartRules.kt`、`ResumeRules.kt`、`ResumeReceiver.kt`、`MonitorNoticeRules.kt` | 单测 + 真机回归；`docs/ARCHITECTURE.md` 生命周期节 |
-| 改刷新/保留/清理节奏 | `MonitorRefreshRules.kt`、`MonitorController.kt`（`KEPT_DAYS`）、`JiumiStore.kt`、`JiumiSync.kt`（`COUNT_DAYS`） | `docs/DATA_MODEL.md` 保留与清理节 |
-| 改数据库表/版本 | `data/JiumiStore.kt`（`VERSION`、`onCreate`/`onUpgrade`） | 同步更新 `docs/DATA_MODEL.md`；契约脚本会检查版本与迁移步骤是否随动 |
+| 改刷新/保留/清理节奏 | `MonitorRefreshRules.kt`、`MonitorController.kt`（`KEPT_DAYS`）、`MingjiStore.kt`、`MingjiSync.kt`（`COUNT_DAYS`） | `docs/DATA_MODEL.md` 保留与清理节 |
+| 改数据库表/版本 | `data/MingjiStore.kt`（`VERSION`、`onCreate`/`onUpgrade`） | 同步更新 `docs/DATA_MODEL.md`；契约脚本会检查版本与迁移步骤是否随动 |
 | 改探针 AIDL / 启动参数 | `core/probe/src/main/aidl/.../IProbeService.aidl`、`ProbeProtocol.kt`、`ProbeLaunch.kt`、`ProbeClient.kt`、`ProbeService.kt` | `ProbeProtocol.VERSION + 1`；契约脚本强制 |
 | 改导出内容 | `data/LogExport.kt` | 单测 `LogExportSummaryTest`、导出说明 `README.txt`、`docs/DATA_MODEL.md` |
 | 改界面某屏 | `ui/` 中对应文件；路由在 `MainActivity.kt` | 两语文案全部走 `strings.xml`；深色主题 |
@@ -240,7 +240,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | [SECURITY](../SECURITY.md) | 威胁模型、信任边界、残余风险、漏洞报告方式 |
 | [ADR](ADR/) | 六个关键决策：只观察、回读或如实说不知道、独立 shell 探针、规则放 JSON、应用管理边界与危险操作分级（0005）、更新分发与镜像策略（0006） |
 | [CONTRIBUTING](../CONTRIBUTING.md) | 构建测试、检查脚本、代码结构、更新镜像、提交规范 |
-| [LINT_BASELINE](LINT_BASELINE.md) | `lintRelease` 当前基线（0 error / 65 warning / 3 hint）、问题分类与增量判断规则 |
+| [LINT_BASELINE](LINT_BASELINE.md) | `lintRelease` 当前基线（0 error / 62 warning / 3 hint）、问题分类与增量判断规则 |
 | [CHANGELOG](../CHANGELOG.md) | 各版本用户可见变化（含 `[Unreleased]`） |
 
 维护约定：新增模块、移动文件、改数据流或新增对外入口时，同步更新本文对应小节；架构级决策写 ADR；用户可见行为变化进 `CHANGELOG.md` 的 `[Unreleased]`。

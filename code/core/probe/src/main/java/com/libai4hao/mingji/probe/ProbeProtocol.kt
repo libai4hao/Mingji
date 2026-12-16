@@ -1,0 +1,68 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.libai4hao.mingji.probe
+
+/** Contract shared by the app and the shell-identity monitor started from the same APK. */
+object ProbeProtocol {
+    const val VERSION = 36
+    const val STOP_PARTIAL_TRACE = "partial_trace"
+    /**
+     * A note with this state says the tracer failed at the step in its reason ("trace read", "trace
+     * start"): the calls of that session are missing from the record. It says nothing about whether
+     * the monitor ran, so the coverage walk leaves it out of its arithmetic and counts it apart.
+     */
+    const val TRACE_GAP = "trace"
+    /** On an alive note: the device slept since the previous note, so the gap is not an interruption. */
+    const val ALIVE_AFTER_SLEEP = "slept"
+    const val SHELL_UID = 2000
+    const val MAIN_CLASS = "com.libai4hao.mingji.probe.ProbeMain"
+    const val PROCESS_NAME = "mingji_probe"
+    const val ACTION_READY = "com.libai4hao.mingji.action.PROBE_READY"
+    /** Only holders of DUMP (the shell) may deliver the monitor binder. */
+    const val SENDER_PERMISSION = "android.permission.DUMP"
+    const val EXTRA_BINDER = "probe_binder"
+    const val EXTRA_UID = "probe_uid"
+    const val EXTRA_PROTOCOL = "probe_protocol"
+    const val EXTRA_SOURCE = "probe_source"
+    const val EXTRA_UPDATED_AT = "probe_updated_at"
+
+    fun dataDirectory(packageName: String): String = "/data/local/tmp/$packageName"
+
+    /**
+     * A package name as the system writes one: at least two segments of letters, digits and underscores.
+     * Everything the monitor writes goes under a path built from this name, so a name that is not one —
+     * with a slash, a pair of dots, a space — must not get as far as building that path.
+     */
+    private val PACKAGE_NAME = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")
+
+    fun isPackageName(name: String): Boolean = PACKAGE_NAME.matches(name)
+}
+
+/** Machine-readable reasons returned by package management commands. */
+enum class PackageChangeFailure {
+    PERMISSION_DENIED, NOT_APPLIED, UNVERIFIED,
+    /** The restore was refused before installing anything: no trusted manifest, or the APKs differ from it. */
+    BACKUP_UNVERIFIED,
+    /** The updates were taken off for every user and the app is still installed. */
+    RESET_ONLY,
+    /** The phone refuses changes to this app; the vendor's own refusal is quoted as evidence. */
+    VENDOR_BLOCKED,
+    /** The installer reports the change blocked by the phone's policy, without naming the app as protected. */
+    POLICY_BLOCKED;
+
+    companion object {
+        private val permissionDenial = Regex(
+            """^(?:Error:\s*)?(?:(?:java\.lang\.)?Security\s*Exception|Permission Denial|Permission denied)(?::|\.|$)""",
+            RegexOption.IGNORE_CASE
+        )
+        private const val ROOT_ONLY_REMOVAL = "Failure [only root can delete system app for a particular user]"
+
+        fun fromCommandOutput(output: String): PackageChangeFailure? = PERMISSION_DENIED.takeIf {
+            output.lineSequence().any { line ->
+                val message = line.trim()
+                message.equals(ROOT_ONLY_REMOVAL, ignoreCase = true) || permissionDenial.containsMatchIn(message)
+            }
+        }
+    }
+}

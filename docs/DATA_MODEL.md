@@ -1,10 +1,10 @@
 # 数据模型
 
-本文描述揪咪在本机保存的内容：数据库表、事件格式、时间与来源口径、保留与清理策略。实现位于 `code/app/.../data/JiumiStore.kt`（表结构）与 `code/core/probe/.../EventSpool.kt`（事件缓冲）；文件级代码导航见 [CODE_MAP](CODE_MAP.md)，需求口径与验收见 [PRD](PRD.md)。
+本文描述明迹在本机保存的内容：数据库表、事件格式、时间与来源口径、保留与清理策略。实现位于 `code/app/.../data/MingjiStore.kt`（表结构）与 `code/core/probe/.../EventSpool.kt`（事件缓冲）；文件级代码导航见 [CODE_MAP](CODE_MAP.md)，需求口径与验收见 [PRD](PRD.md)。
 
 ## 1. 存储位置与版本
 
-- 数据库：应用私有目录 `jiumi.db`，当前版本 **11**（`JiumiStore.VERSION`）。
+- 数据库：应用私有目录 `mingji.db`，当前版本 **11**（`MingjiStore.VERSION`）。
 - 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件，App 读过即删。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件。
 - 卸载备份：为「恢复已卸载应用」保留的安装包，写在应用外部文件目录 `getExternalFilesDir/backups/<包名>/`（`AppBackups.kt`），因为恢复时要由 shell 身份的探针读取并安装；权威的恢复清单仍在应用私有目录。
@@ -79,7 +79,7 @@
 
 `op_history` 保存系统自己的长时段计数：每个应用、每个操作、每个时间槽一行，区分前台、后台与各自被拒的次数。时间槽的粒度随新旧变化（近期约 15 分钟，较早的为天或周），因此**只有时段，没有具体时刻**；界面按槽的中点把它放进曲线上，并标注“来自系统记录”。
 
-覆盖范围是最近 31 天（`JiumiSync.COUNT_DAYS`），每次读取整窗重读并替换；读取失败时保留已有内容并上报问题。允许名单里被隐藏的应用，其槽位在刷新时保留。
+覆盖范围是最近 31 天（`MingjiSync.COUNT_DAYS`），每次读取整窗重读并替换；读取失败时保留已有内容并上报问题。允许名单里被隐藏的应用，其槽位在刷新时保留。
 
 ### session 与 monitor_event
 

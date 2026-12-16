@@ -1,5 +1,5 @@
 {
-  "comment": "Open-source work Jiumi is built on, as the About page lists it. files: license texts bundled under assets/, shown in full when the entry is opened; url: the project, opened when there are no files. The app's own source and license links come from the jiumiRepository build property.",
+  "comment": "Open-source work Mingji is built on, as the About page lists it. files: license texts bundled under assets/, shown in full when the entry is opened; url: the project, opened when there are no files. The app's own source and license links come from the mingjiRepository build property.",
   "entries": [
     {
       "name": "Shizuku",

@@ -8,7 +8,7 @@
 
     <application>
         <receiver
-            android:name="com.ybblab.jiumi.adb.AirModePairingReceiver"
+            android:name="com.libai4hao.mingji.adb.AirModePairingReceiver"
             android:exported="false" />
     </application>
 </manifest>

@@ -2,9 +2,9 @@
 
 简体中文 | [English](#english)
 
-感谢你愿意改进揪咪。提交 Issue 或 Pull Request 前，请先读完下面几条。
+感谢你愿意改进明迹。提交 Issue 或 Pull Request 前，请先读完下面几条。
 
-## 揪咪的原则
+## 明迹的原则
 
 - **只观察，不干预。** 监测服务以 shell 身份运行，只读取系统已经产生的信号：不注入应用、不拦截或修改调用、不代理网络流量。会改变这一点的改动不会被接受。
 - **宁可漏报，不误报。** 只写测到的事实，不推测动机。没把握判定的记录宁可不提醒。
@@ -14,7 +14,7 @@
 ## 报告问题
 
 - 安全漏洞请**不要**公开提 Issue，按 [SECURITY.md](SECURITY.md) 私下报告。
-- 其他问题请写明：手机品牌和型号、系统版本（如 HyperOS 3 / Android 15）、揪咪版本、连接方式（无线调试、网络调试、Shizuku 或 Root），以及复现步骤。
+- 其他问题请写明：手机品牌和型号、系统版本（如 HyperOS 3 / Android 15）、明迹版本、连接方式（无线调试、网络调试、Shizuku 或 Root），以及复现步骤。
 - 误报或漏报请说明涉及的应用包名、类别和你期望的结果。附日志或导出文件前，先删掉你不想公开的内容（其他应用、地址、账号等）。
 
 ## 提交代码
@@ -104,7 +104,7 @@ python3 scripts/check_repository.py --base origin/main
 
 ## English
 
-Thanks for helping improve Jiumi. Please read the following before opening an issue or pull request.
+Thanks for helping improve Mingji. Please read the following before opening an issue or pull request.
 
 ### Principles
 
@@ -116,7 +116,7 @@ Thanks for helping improve Jiumi. Please read the following before opening an is
 ### Reporting problems
 
 - Do **not** file security vulnerabilities as public issues; report them privately as described in [SECURITY.md](SECURITY.md).
-- For other issues, include the phone model, system version (such as HyperOS 3 / Android 15), Jiumi version, how the monitor was started (Wireless debugging, network debugging, Shizuku or root) and the steps to reproduce.
+- For other issues, include the phone model, system version (such as HyperOS 3 / Android 15), Mingji version, how the monitor was started (Wireless debugging, network debugging, Shizuku or root) and the steps to reproduce.
 - For a false or missed report, give the package name, the category and what you expected. Before attaching logs or exports, remove anything you do not want public (other apps, addresses, accounts).
 
 ### Building and testing
