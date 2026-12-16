@@ -96,7 +96,7 @@ internal fun ServiceCard(
     val needsPairing = !paired && !pairingFlow
     val last = state.session?.takeIf { !it.running }
     val lastText = last?.let { stringResource(R.string.monitor_last, shortDateTime(it.session.start), formatDuration(it.coverage.coveredMs)) }
-    val showIdleHint = paired && !pairingFlow && state.busy == null && state.problem == null
+    val showIdleHint = paired && !pairingFlow && !state.running && state.busy == null && state.problem == null
     Column {
         MonitorCapsule(
             tone = if (needsPairing) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
