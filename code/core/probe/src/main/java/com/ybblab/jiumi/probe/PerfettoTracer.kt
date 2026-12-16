@@ -50,11 +50,11 @@ internal class PerfettoTracer(
     /** The last break written as a note, so one break is not written once per failed bucket. */
     @Volatile private var lastGapOperation: String? = null
     @Volatile private var lastGapAt = 0L
-    /** The perfetto started and not yet reaped: killed only when a drain will not end. */
+    /** The perfetto started and not yet reaped; asked to stop on a stop, forced only if it will not end. */
     @Volatile private var active: Process? = null
     /**
      * The session whose output the tracer thread is draining. Not the same as [active]: the next
-     * session is started before this one is drained, so a stop has to kill the process being read.
+     * session is started before this one is drained, so a stop has to ask both processes to end.
      */
     @Volatile private var draining: Process? = null
 
@@ -124,17 +124,24 @@ internal class PerfettoTracer(
      * so a later configuration must not find it still tracing.
      */
     fun finishRecording(): Boolean {
+        // Perfetto stops and writes its trace when asked with SIGTERM; waiting out the remaining
+        // `duration_ms` instead would kill a session that started less than DRAIN_TIMEOUT_MS ago,
+        // losing its calls and marking a stop as partial even though it could be saved. Setting
+        // [finishing] under [lock] and checking it in [startSession] keep a new session from being
+        // started after this snapshot.
         synchronized(lock) {
             finishing = true
             lock.notifyAll()
         }
+        signalPerfettoSessions()
         try {
             join(DRAIN_TIMEOUT_MS)
             if (isAlive) {
                 // A perfetto that will not drain used to fail the whole stop, leaving the monitor
                 // unstoppable. Kill the one being drained and report the trace incomplete; what was
-                // recorded stands. The next session's process is left alone: it is still being written.
-                runCatching { (draining ?: active)?.destroy() }.onFailure { markIncomplete("trace kill", it) }
+                // recorded stands.
+                runCatching { synchronized(lock) { draining ?: active }?.destroyForcibly() }
+                    .onFailure { markIncomplete("trace kill", it) }
                 markIncomplete("trace drain", IllegalStateException("Perfetto did not drain in time"))
                 // Give the reader a moment to reap it, so its file and registration go away before this ends.
                 join(REAP_TIMEOUT_MS)
@@ -149,30 +156,52 @@ internal class PerfettoTracer(
         return incomplete
     }
 
+    /**
+     * Asks the perfetto processes started by this probe to end with SIGTERM. Android's Process
+     * does not expose its pid and Process.destroy() closes its pipes (the reader would then see an
+     * IOException instead of the trace perfetto wrote), so the children are found in /proc.
+     */
+    private fun signalPerfettoSessions() {
+        val ownPid = android.os.Process.myPid().toString()
+        File("/proc").listFiles { file -> file.name.all(Char::isDigit) }.orEmpty().forEach { dir ->
+            runCatching {
+                val stat = File(dir, "stat").readText()
+                if (stat.substringAfterLast(')').trim().split(' ')[1] != ownPid) return@runCatching
+                val args = File(dir, "cmdline").readText().split('\u0000').filter { it.isNotEmpty() }
+                if (args.firstOrNull()?.substringAfterLast('/') != "perfetto") return@runCatching
+                android.os.Process.sendSignal(dir.name.toInt(), SIGNAL_TERM)
+            }
+        }
+    }
+
     private class Session(val process: Process, val file: File, val startedAt: Long)
 
     private fun startSession(): Session? = runCatching {
         val file = File(TRACE_DIRECTORY, "$packageName-calls-${sessionCounter++ % 4}.pftrace")
         file.delete()
         val startedAt = System.currentTimeMillis()
-        val process = ProcessBuilder("perfetto", "--txt", "-c", "-", "-o", file.path)
-            .redirectErrorStream(true).start()
-        register(process)
-        active = process
-        try {
-            process.outputStream.use { it.write(config().toByteArray()) }
-            Session(process, file, startedAt)
-        } catch (error: Exception) {
-            process.destroy()
-            unregister(process)
-            active = null
-            file.delete()
-            throw error
+        synchronized(lock) {
+            // A stop may have begun while this session was being prepared; then it must not start.
+            if (finishing) return@runCatching null
+            val process = ProcessBuilder("perfetto", "--txt", "-c", "-", "-o", file.path)
+                .redirectErrorStream(true).start()
+            register(process)
+            active = process
+            try {
+                process.outputStream.use { it.write(config().toByteArray()) }
+                Session(process, file, startedAt)
+            } catch (error: Exception) {
+                process.destroy()
+                unregister(process)
+                active = null
+                file.delete()
+                throw error
+            }
         }
     }.onFailure { markIncomplete("trace start", it) }.getOrNull()
 
     private fun finish(session: Session) {
-        draining = session.process
+        synchronized(lock) { draining = session.process }
         try {
             session.process.inputStream.use { it.readBytes() }
             check(session.process.waitFor() == 0) { "Perfetto did not finish successfully" }
@@ -181,9 +210,11 @@ internal class PerfettoTracer(
         } catch (error: Exception) {
             markIncomplete("trace read", error)
         } finally {
-            unregister(session.process)
-            if (draining === session.process) draining = null
-            if (active === session.process) active = null
+            synchronized(lock) {
+                unregister(session.process)
+                if (draining === session.process) draining = null
+                if (active === session.process) active = null
+            }
             session.file.delete()
         }
     }
@@ -312,7 +343,9 @@ internal class PerfettoTracer(
         const val PROVIDER_PREFIX = "ContentProvider@"
         const val TRACE_DIRECTORY = "/data/misc/perfetto-traces"
         const val SESSION_MS = 30_000L
-        /** How long a stop waits for a session to end by itself; the app waits 30 s for the whole stop. */
+        /** SIGTERM: asks perfetto to end its session and write the trace before exiting. */
+        const val SIGNAL_TERM = 15
+        /** How long a stop waits for sessions to drain after being asked to end; the app waits 30 s for the whole stop. */
         const val DRAIN_TIMEOUT_MS = 15_000L
         /** How long the killed session gets to be reaped, so its file and registration go away. */
         const val REAP_TIMEOUT_MS = 5_000L

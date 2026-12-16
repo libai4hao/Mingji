@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Stopping monitoring no longer loses the current Perfetto trace or reports “some records could not be saved” when the 30-second trace session has not finished yet: the session is asked to end and write its trace at once instead of waiting 15 seconds and then killing it, which used to drop up to the last 30 seconds of system-call and packet records whenever monitoring was stopped early in a session.
+
 - Every management action is now kept in an audit log, including failures and attempts that never ran. Each row records when, what was asked for and what actually took effect, how it ended, whether shell or root ran it, whether it touched this user or the whole phone, the options chosen (keep data, roll back updates) and the phone's own output or refusal; the log survives the 30-day monitoring window, is shown under Settings › App management › Management log in pages of 50, and is exported as raw/user_actions.csv.
 
 - CI now runs `lintRelease`, the task the lint baseline is measured with, instead of `lintDebug`, and the unverified-device paths in the compatibility page are checklists that record what was tried on which phone. No app behaviour changes.
