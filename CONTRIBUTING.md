@@ -65,6 +65,8 @@ python3 scripts/check_repository.py --base origin/main
 
 - 新增类别、操作或被跟踪的方法时，同时在 `values/strings.xml`（英文）和 `values-zh/strings.xml`（中文）补齐名称与说明。
 - 面向用户的文字一律放进字符串资源，中英文两份都要完整。
+- `code/app/src/main/assets/rules/` 随包发布：`access_categories.json` 定义数据类别、AppOps/调用归属与分组，`app_ops.json` 定义权限页列出的 AppOps，`attention.json` 定义「需要关注」条目、阈值与低敏感类别，`manage.json` 定义应用管理的共享 UID、保护名单与提醒范围，`permission_groups.json` 定义权限概览分组。
+- 规则是内部配置，不提供用户自定义规则（见 [ADR 0004](docs/ADR/0004-json-rules.md)）；修改后运行上文 `check_repository.py` 与单测，检查规则字段、规则文本与两语文案。
 
 ### 更新镜像
 

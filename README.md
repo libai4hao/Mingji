@@ -13,11 +13,13 @@
 
 **简体中文** · [English](docs/readme/README.en.md) · [日本語](docs/readme/README.ja.md) · [한국어](docs/readme/README.ko.md) · [Español](docs/readme/README.es.md) · [Deutsch](docs/readme/README.de.md) · [Français](docs/readme/README.fr.md) · [हिन्दी](docs/readme/README.hi.md) · [Bahasa Indonesia](docs/readme/README.id.md) · [Português (Brasil)](docs/readme/README.pt-BR.md) · [Русский](docs/readme/README.ru.md)
 
+<sub>多语言为 README 译文；应用界面仅支持中文 / English。</sub>
+
 </div>
 
 > **本仓是个人构建。** 这是 [ybblab/Jiumi](https://github.com/ybblab/Jiumi) 的个人分支，已改名为明迹 Mingji，使用独立包名 `com.libai4hao.mingji` 与自签证书，与上游揪咪及其他构建的包名、签名均不同，不能互相覆盖安装或升级。上方「下载 APK」指向[本仓 Releases](https://github.com/libai4hao/Mingji/releases/latest)。从旧构建切换到明迹前，请先在应用内导出记录：卸载会丢失本机监测数据，导出文件请自行保管。
 
-> 应用界面目前只支持中文和英文。
+> **语言说明：** 上方链接是 README 的多语言译文；应用界面目前只支持中文和英文。
 
 **三步开始：** ① 按引导开启无线调试并输入 6 位配对码 → ② 在「监测」页点「开始监测」→ ③ 看「需要关注」和按应用排行，再决定是否限制、停用或卸载。
 
@@ -137,6 +139,8 @@ Android 在应用运行时会产生权限访问记录、连接表、系统跟踪
 使用网络调试时，探针停止后明迹会尝试用之前连接过的端口或重新查找本机端口来续上监测。找不到端口或需要授权时，会在监测卡片上提示。
 
 使用无线调试时，建议同时开启 USB 调试。仅开启无线调试时，断开 Wi-Fi 可能让系统关闭调试服务并结束监测。「设置 › 连接 › 备用连接」默认关闭，只适用于系统已配置本机专用 ADB 端口的手机，明迹验证后复用这个端口，不会开启新端口。
+
+**遇到问题：** 无线调试配对或连接失败时，可在配对页点「复制配对诊断」；导出的日志 ZIP 也带 `diagnostics/pairing.log` 和 `diagnostics/monitor.txt`（不含监测记录）。应用管理操作被系统拒绝时，页面会显示手机返回的原因，完整的请求与原文见「设置 › 应用管理 › 管理操作日志」和导出里的 `raw/user_actions.csv`。反馈问题时附上这些诊断，并先删掉不想公开的记录。
 
 ## 隐私与使用边界
 

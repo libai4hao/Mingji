@@ -75,7 +75,22 @@ fun AboutScreen(labels: AppLabels, onBack: () -> Unit, onOpenLicenses: () -> Uni
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = Ink.primary)
                     Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodyMedium, color = Ink.secondary,
                         modifier = Modifier.padding(top = 4.dp))
+                    Text(stringResource(R.string.about_version, updates.currentVersion),
+                        style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
+                        modifier = Modifier.padding(top = 2.dp))
                 }
+            }
+            item {
+                Card {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(stringResource(R.string.about_build_title), style = MaterialTheme.typography.labelLarge,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = Ink.primary)
+                        Text(stringResource(R.string.about_build_body, context.packageName),
+                            style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
             }
             item {
                 val repo = com.libai4hao.mingji.BuildConfig.REPOSITORY.ifBlank { "libai4hao/Mingji" }

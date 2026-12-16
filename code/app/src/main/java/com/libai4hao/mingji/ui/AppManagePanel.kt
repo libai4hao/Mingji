@@ -360,10 +360,16 @@ private fun ConfirmManage(
     val typesName = action == ManageAction.UNINSTALL || action == ManageAction.REMOVE_SYSTEM
     val needsAck = risk != null || action == ManageAction.REMOVE_SYSTEM
     val typedOut = (!typesName || typed.trim() == pkg) && (!needsAck || acknowledged)
+    val irreversible = action == ManageAction.REMOVE_SYSTEM
+    val dangerIcon: (@Composable () -> Unit)? = if (irreversible) {
+        { Icon(MingjiIcons.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+    } else null
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(stringResource(title, name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
+        icon = dangerIcon,
+        title = { Text(stringResource(title, name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            color = if (irreversible) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
         text = {
             Column {
                 if (risk != null) RiskWarning(risk, Modifier.padding(bottom = 12.dp))

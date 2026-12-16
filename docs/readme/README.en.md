@@ -13,11 +13,13 @@ See what apps do in the foreground and background, then decide to keep, restrict
 
 [简体中文](../../README.md) · **English** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
 
+<sub>README translations; the app interface supports Chinese and English only.</sub>
+
 </div>
 
 > **This repository is a personal build.** It is a personal fork of [ybblab/Jiumi](https://github.com/ybblab/Jiumi), renamed Mingji, with its own package name `com.libai4hao.mingji` and a self-generated signing certificate. It shares neither package name nor signing key with the upstream Jiumi or earlier builds, so none of them can be installed over or upgraded to another. The “Download APK” link above points to [this repository’s releases](https://github.com/libai4hao/Mingji/releases/latest). Before switching from an earlier build, export your records in the app: uninstalling loses local monitoring data, while exported files stay where you saved them.
 
-> The app interface currently supports Chinese and English only.
+> **Language note:** the links above are README translations; the app interface currently supports Chinese and English only.
 
 **Three steps to start:** ① follow the setup to turn on wireless debugging and enter the 6-digit pairing code → ② tap Start monitoring on the Monitor page → ③ review Attention and the ranking by app, then decide whether to restrict, disable or uninstall.
 
@@ -137,6 +139,8 @@ After a phone restart, a Mingji update or an interruption to the debugging servi
 If the monitor stops when using network debugging, Mingji tries the port it last used or looks for a local port again to resume the session. The monitoring card tells you when no port is found or authorization is needed.
 
 When using wireless debugging, turning on USB debugging as well helps keep a running monitor alive if Android turns wireless debugging off when Wi-Fi disconnects. Settings › Connection › Backup connection is off by default and is only for phones whose system already provides an ADB port restricted to the phone. Mingji verifies and reuses that port and opens no new one.
+
+**Troubleshooting:** if wireless debugging pairing or connection fails, tap “Copy pairing diagnostics” on the pairing page; exported log ZIPs also include `diagnostics/pairing.log` and `diagnostics/monitor.txt` (they contain no monitoring records). When the system refuses a management action, the page shows the reason it returned, and the full request and output are in Settings › App management › Management log and in `raw/user_actions.csv` in an export. Attach these diagnostics when reporting a problem, after removing anything you do not want to share.
 
 ## Privacy and limitations
 

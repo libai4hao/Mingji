@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The About page now shows the version and explains this build's identity — a personal fork of ybblab/Jiumi with package name `com.libai4hao.mingji` and a self-signed certificate — and reminds you to export records under Settings › Logs › Export logs before switching builds or uninstalling, since neither installs over the other and uninstalling clears local data. The whole-phone removal confirmation gains an error-toned warning icon and title, the domain recording description notes that named Private DNS and in-app encrypted DNS may bypass recording, and the README adds troubleshooting pointers to pairing/monitor diagnostics and the management log. CONTRIBUTING lists the rule files and notes that rules are not user-customizable (ADR 0004).
+
 ## [0.16.0] - 2026-12-17
 
 - The project is renamed from Jiumi to Mingji (明迹): the app name, Android package `com.libai4hao.mingji`, class and file names, release asset names (`mingji-<version>.apk`), update mirror addresses and documentation all follow the new name, and the probe protocol version rises to 36 for the renamed AIDL package. Because the package name changes, Mingji installs alongside Jiumi rather than over it: export your records from the old build before switching.
