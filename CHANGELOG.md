@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-17
+
 - The launcher icon is redrawn for Mingji: a blue lens and activity trace with an amber attention dot on deep navy, split into adaptive foreground/background layers with a matching monochrome themed-icon layer, refreshed legacy icons and a matching README icon.
 
 - The idle monitoring card carries a one-line battery note, and the remaining README translations now carry the language-support note and troubleshooting pointers.
