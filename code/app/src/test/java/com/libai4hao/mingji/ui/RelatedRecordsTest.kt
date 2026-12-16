@@ -57,4 +57,17 @@ class RelatedRecordsTest {
 
         assertEquals(listOf(nearStart), relatedRecords(timeline, segment))
     }
+
+    @Test
+    fun aMemberDoesNotListTheRunThatContainsIt() {
+        val first = entry(base)
+        val second = entry(base + 2_000)
+        val segment = LogEntry(app, TimelineItem.Segment(listOf(second.item, first.item)))
+        val sibling = entry(base + 4_000)
+        val timeline = listOf(segment, sibling)
+        val member = LogEntry(app, second.item)
+
+        assertEquals(listOf(sibling), relatedRecords(timeline, member).filter { it.item is TimelineItem.ProcessItem })
+        assertTrue(relatedRecords(timeline, member).none { it.item is TimelineItem.Segment })
+    }
 }

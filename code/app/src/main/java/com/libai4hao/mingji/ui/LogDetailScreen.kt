@@ -342,9 +342,14 @@ internal fun relatedRecords(
 ): List<LogEntry> {
     val anchor = (entry.item as? TimelineItem.Segment)?.first ?: entry.item.t
     return timeline.asSequence()
-        .filter { it.key == entry.key && it != entry && kotlin.math.abs(it.item.t - anchor) <= windowMs }
+        .filter { it.key == entry.key && it != entry && !contains(it.item, entry.item) &&
+            kotlin.math.abs(it.item.t - anchor) <= windowMs }
         .sortedBy { kotlin.math.abs(it.item.t - anchor) }
         .take(limit)
         .sortedByDescending { it.item.t }
         .toList()
 }
+
+/** True when [item] is a merged run holding [member], so a member's own page does not list its run back. */
+private fun contains(item: TimelineItem, member: TimelineItem): Boolean =
+    (item as? TimelineItem.Segment)?.members?.contains(member) == true
