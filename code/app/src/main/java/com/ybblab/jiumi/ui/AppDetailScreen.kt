@@ -169,7 +169,7 @@ fun AppDetailScreen(
         // What may be done to the app comes first, right under its name.
         managed?.let { m ->
             item(key = "manage") {
-                ManageBar(controller, m, name, monitorRunning = state.running,
+                ManageBar(controller, m, name,
                     onChanged = { manageRevision++ }, onDiscarded = onBack, onOpenAppManagement = onOpenAppManagement)
             }
         }

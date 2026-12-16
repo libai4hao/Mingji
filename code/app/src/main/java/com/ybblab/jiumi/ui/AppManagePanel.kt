@@ -66,13 +66,13 @@ import kotlinx.coroutines.launch
  * app left alone says why instead.
  */
 @Composable
-internal fun ManageBar(controller: MonitorController, m: MonitorController.Managed, name: String, monitorRunning: Boolean,
+internal fun ManageBar(controller: MonitorController, m: MonitorController.Managed, name: String,
                       onChanged: () -> Unit, onDiscarded: () -> Unit, onOpenAppManagement: () -> Unit) {
     val scope = rememberCoroutineScope()
     var asking by rememberSaveable(m.pkg) { mutableStateOf<String?>(null) }
     var outcome by rememberSaveable(m.pkg, stateSaver = manageResultSaver) { mutableStateOf<ManageResult?>(null) }
     var working by remember(m.pkg) { mutableStateOf(false) }
-    // The buttons always answer; a monitor that is not running is started on the way.
+    // A monitor that is not running is not started here: the change reports NO_MONITOR and does nothing.
     val run = { action: ManageAction, resetUpdates: Boolean ->
         asking = null
         working = true
@@ -120,7 +120,7 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
         }
         val status = outcome?.status
         val explanation = when (status) {
-            ManageStatus.NO_MONITOR -> R.string.manage_monitor_failed
+            ManageStatus.NO_MONITOR -> R.string.manage_needs_monitor_explanation
             ManageStatus.PERMISSION_DENIED ->
                 if (outcome?.asRoot == true) R.string.manage_permission_denied_root else R.string.manage_permission_denied
             ManageStatus.NOT_APPLIED -> if (outcome?.asRoot == true) R.string.manage_not_applied_root else R.string.manage_not_applied
@@ -141,12 +141,13 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
             status == ManageStatus.VENDOR_BLOCKED -> R.string.manage_vendor_blocked
             status == ManageStatus.RESET_ONLY -> R.string.manage_reset_only
             status == ManageStatus.BUSY -> R.string.manage_busy
+            status == ManageStatus.NO_MONITOR -> R.string.manage_needs_monitor
             explanation != null -> R.string.manage_failed
             else -> null
         }
         val facts = m.facts
         val note = when {
-            working -> stringResource(if (monitorRunning) R.string.manage_working else R.string.manage_starting_monitor)
+            working -> stringResource(R.string.manage_working)
             failureTitle != null -> null
             m.refusal != null && m.expertUnlocks -> when (m.refusal.reason) {
                 Refusal.Reason.PROTECTED -> stringResource(R.string.refusal_protected_expert)

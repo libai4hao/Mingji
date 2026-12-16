@@ -613,8 +613,8 @@
     <string name="about_source">开源地址</string>
     <string name="about_license">许可协议</string>
     <string name="about_licenses">第三方许可</string>
-    <string name="manage_starting_monitor">正在启动监测服务…</string>
-    <string name="manage_monitor_failed">监测服务没有启动。请确认无线调试已打开，再试一次。</string>
+    <string name="manage_needs_monitor">监测服务未运行</string>
+    <string name="manage_needs_monitor_explanation">这次操作没有执行。请先在“监测”页开启监测，再回来重试。</string>
     <!-- First-launch setup and the pairing page -->
     <string name="setup_all_done">准备就绪</string>
     <string name="app_tagline">安卓应用行为监测与管理 App</string>

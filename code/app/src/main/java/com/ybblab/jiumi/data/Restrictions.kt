@@ -38,10 +38,10 @@ enum class Restriction {
 }
 
 /**
- * What the system says about one restriction. RESTRICTED means it is in effect and was set from
- * here; LOCKED means it is decided elsewhere (a UID-wide mode, another user's rule); UNPERMITTED
- * means this phone let us read it but refuses to let us change it; UNSUPPORTED means this phone
- * does not answer for it at all.
+ * What the system says about one restriction. RESTRICTED means it is in effect, whether it was set
+ * here ([RestrictionReading.owned]) or elsewhere; LOCKED means it is decided elsewhere and cannot
+ * be lifted here (a UID-wide mode, another user's rule); UNPERMITTED means this phone let us read
+ * it but refuses to let us change it; UNSUPPORTED means this phone does not answer for it at all.
  */
 enum class RestrictionState { AVAILABLE, RESTRICTED, LOCKED, UNSUPPORTED, UNKNOWN, UNPERMITTED }
 

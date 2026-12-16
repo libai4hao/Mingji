@@ -103,8 +103,9 @@ class JiumiStore(context: Context, private val exclusionState: StateFlow<Monitor
      * read rather than once. What is kept here is what this phone observed, so the record starts
      * over: an older app installed over a newer one opens with an empty history, not a crash.
      *
-     * The tables are rebuilt at this version, while the opened database keeps the older version
-     * number, so every step of [onUpgrade] is written to run again without effect.
+     * The tables are rebuilt at this version; the helper then records the current version, and every
+     * step of [onUpgrade] is written to leave a database that already holds its tables and columns
+     * as it is.
      */
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         android.util.Log.w(TAG, "database at version $oldVersion, this build reads $newVersion: starting the record over")

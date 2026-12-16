@@ -622,8 +622,8 @@
     <string name="about_source">Source on GitHub</string>
     <string name="about_license">License</string>
     <string name="about_licenses">Third-party licenses</string>
-    <string name="manage_starting_monitor">Starting the monitor…</string>
-    <string name="manage_monitor_failed">The monitor did not start. Check that Wireless debugging is on, then try again.</string>
+    <string name="manage_needs_monitor">Monitoring is not running</string>
+    <string name="manage_needs_monitor_explanation">Nothing was changed. Start monitoring on the Monitor tab, then try again.</string>
     <!-- First-launch setup and the pairing page -->
     <string name="setup_all_done">Ready</string>
     <string name="app_tagline">Android app behavior monitor and manager</string>

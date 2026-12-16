@@ -554,14 +554,13 @@ class MonitorController(
 
     /**
      * Carries out [action] on [pkg] through the monitor, which alone may change packages, and
-     * records it. A monitor that is not running is started first, continuing the open session as
-     * resuming would. An app deleted from here is first backed up, so it can be installed again.
+     * records it. A monitor that is not running is left that way and the answer is
+     * [ManageStatus.NO_MONITOR]: changing an app never starts one. An app deleted from here is
+     * first backed up, so it can be installed again.
      */
     suspend fun manage(
         pkg: String, action: ManageAction, keepData: Boolean = true, resetUpdates: Boolean = false
     ): ManageResult = withContext(Dispatchers.IO) {
-        // Starting the monitor goes through manageLock too (startOverShizuku), so it has to happen
-        // before this lock is taken: inside, the start would wait on this very coroutine and time out.
         if (managedNow(pkg)?.let { action in it.actions } != true) return@withContext ManageResult(ManageStatus.FAILED)
         // Rolling back updates clears every user's data and only fits a whole-phone removal.
         if (resetUpdates && (keepData || action != ManageAction.REMOVE_SYSTEM ||
@@ -823,7 +822,8 @@ class MonitorController(
     /**
      * How the app may run in the background, as the monitor reads it, or the [action] applied first:
      * "forceStop", "bucketRestrict", "bucketRestore", "batteryRemove", "batteryRestore". A read needs a
-     * running monitor; a change starts one. See [com.ybblab.jiumi.data.AppProfile] and IProbeService.
+     * running monitor, and so does a change: neither starts one, an answer says "lock": "monitor"
+     * instead. See [com.ybblab.jiumi.data.AppProfile] and IProbeService.
      */
     suspend fun background(key: com.ybblab.jiumi.data.AppKey, action: String = "background"):
         org.json.JSONObject? = withContext(Dispatchers.IO) {
@@ -1959,7 +1959,7 @@ class MonitorController(
         /** Days of records kept, the longest range shown included. */
         const val KEPT_DAYS = 30
         /** How often old records are dropped; the store is opened most days, so this is enough. */
-            const val TAG = "JiumiSync"
+        const val TAG = "JiumiSync"
         const val MONITOR_LOG = "monitor.log"
         const val SHIZUKU_TAG = "JiumiShizuku"
         const val KEY_SPOOL_MB = "spool_limit_mb"
