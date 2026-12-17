@@ -19,6 +19,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
 
@@ -49,6 +50,37 @@ sealed interface UpdateCheck {
     /** The repository has no release yet. */
     data object NoRelease : UpdateCheck
     data class Failed(val reason: String) : UpdateCheck
+}
+
+/**
+ * The newest of the releases read from several manifest sources. Each pair carries the source's
+ * manifest body so the caller can cache exactly the one it selected. Null means no source answered.
+ */
+internal fun pickNewestRelease(candidates: List<Pair<String, ReleaseInfo>>): Pair<String, ReleaseInfo>? =
+    candidates.reduceOrNull { best, candidate ->
+        if (VersionComparator.isNewer(candidate.second.tag, best.second.tag)) candidate else best
+    }
+
+/** Stale files in the update directory: everything but the file being resumed. */
+internal fun staleUpdateFiles(files: List<File>, target: File): List<File> = files.filter { it != target }
+
+/**
+ * Whole-file gate: size, SHA-256 and the injected upgrade check must all pass. [isUpgrade] is injected
+ * so the gate can be tested without PackageManager.
+ */
+internal fun verifyDownload(file: File, info: ReleaseInfo, isUpgrade: (File) -> Boolean): Boolean {
+    if (file.length() != info.sizeBytes) return false
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            digest.update(buffer, 0, n)
+        }
+    }
+    val hex = digest.digest().joinToString("") { "%02x".format(it) }
+    return hex == info.sha256 && isUpgrade(file)
 }
 
 /**
@@ -135,15 +167,22 @@ class Updates(
 
     suspend fun check(): UpdateCheck = withContext(Dispatchers.IO) {
         if (!enabled) return@withContext UpdateCheck.Disabled
+        val candidates = mutableListOf<Pair<String, ReleaseInfo>>()
         var lastError: Exception? = null
-        for (url in manifestSources()) {
+        // One budget for the whole check, shared out over the sources still to come: a source that
+        // hangs must not eat the time the next one needs, and the last source is always asked.
+        val sources = manifestSources()
+        val deadline = System.currentTimeMillis() + READ_MANIFEST_MS
+        for ((index, url) in sources.withIndex()) {
+            val left = deadline - System.currentTimeMillis()
+            if (left < 1) {
+                lastError = SocketTimeoutException("update check ran out of time")
+                break
+            }
+            val share = (left / (sources.size - index)).toInt()
             try {
-                val body = readManifest(url)
-                val release = ReleaseManifest.parse(body, repository, context.packageName, currentVersion)
-                prefs.edit().putString(KEY_MANIFEST, body).putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
-                val newer = VersionComparator.isNewer(release.tag, currentVersion)
-                UpdateNotice.available.value = release.takeIf { newer }
-                return@withContext if (newer) UpdateCheck.Available(release) else UpdateCheck.UpToDate(currentVersion)
+                val body = readManifest(url, share)
+                candidates += body to ReleaseManifest.parse(body, repository, context.packageName, currentVersion)
             } catch (e: ManifestMissing) {
                 // This source has no release at all; the next one is tried before giving up.
                 continue
@@ -152,13 +191,21 @@ class Updates(
                 lastError = e
             }
         }
-        if (lastError != null) {
-            UpdateCheck.Failed(lastError.message ?: lastError.javaClass.simpleName)
-        } else {
-            // Every source said there is no release: drop what was cached and remember the check.
-            prefs.edit().remove(KEY_MANIFEST).putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
-            UpdateCheck.NoRelease
+        val picked = pickNewestRelease(candidates)
+        if (picked == null) {
+            return@withContext if (lastError != null) {
+                UpdateCheck.Failed(lastError.message ?: lastError.javaClass.simpleName)
+            } else {
+                // Every source said there is no release: drop what was cached and remember the check.
+                prefs.edit().remove(KEY_MANIFEST).putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
+                UpdateCheck.NoRelease
+            }
         }
+        val (body, release) = picked
+        prefs.edit().putString(KEY_MANIFEST, body).putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
+        val newer = VersionComparator.isNewer(release.tag, currentVersion)
+        UpdateNotice.available.value = release.takeIf { newer }
+        return@withContext if (newer) UpdateCheck.Available(release) else UpdateCheck.UpToDate(currentVersion)
     }
 
     /** The release notes URLs, in the order the configuration puts them. */
@@ -178,7 +225,8 @@ class Updates(
     private val githubManifest get() = "https://github.com/$repository/releases/latest/download/release.json"
 
     /** Reads one manifest, saying plainly whether the source has no release or could not be read. */
-    private fun readManifest(url: String): String = get(url, READ_MANIFEST_MS).use { c ->
+    private fun readManifest(url: String, timeoutMs: Int): String =
+        get(url, timeoutMs, connectMs = timeoutMs).use { c ->
         val code = c.responseCode
         requireHttps(c)
         when {
@@ -196,8 +244,8 @@ class Updates(
      */
     suspend fun download(release: ReleaseInfo, onProgress: (Long, Long) -> Unit): File? = withContext(Dispatchers.IO) {
         if (!updateDir.isDirectory && !updateDir.mkdirs()) return@withContext null
-        updateDir.listFiles()?.forEach { it.delete() }
         val target = File(updateDir, release.apkName)
+        staleUpdateFiles(updateDir.listFiles().orEmpty().toList(), target).forEach { it.delete() }
         for (url in apkSources(release)) {
             repeat(3) { attempt ->
                 val ok = runCatching { fetchInto(url, release, target, onProgress) }.getOrDefault(false)
@@ -264,20 +312,8 @@ class Updates(
     }
 
     /** The whole file has to match the manifest before the installer ever sees it. */
-    private fun verifyDownload(apk: File, release: ReleaseInfo): Boolean {
-        if (apk.length() != release.sizeBytes) return false
-        val digest = MessageDigest.getInstance("SHA-256")
-        apk.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                digest.update(buffer, 0, n)
-            }
-        }
-        val hex = digest.digest().joinToString("") { "%02x".format(it) }
-        return hex == release.sha256 && isUpgradeOfThisApp(apk)
-    }
+    private fun verifyDownload(apk: File, release: ReleaseInfo): Boolean =
+        verifyDownload(apk, release, ::isUpgradeOfThisApp)
 
     /** The APK URLs, in the order the configuration puts them, with the release's own last. */
     private fun apkSources(release: ReleaseInfo): List<String> = buildList {
@@ -331,10 +367,10 @@ class Updates(
      * rather than a source that does not answer. The package download keeps the longer wait, since a
      * big file over a slow connection is a different thing from a twelve-kilobyte one that never comes.
      */
-    private fun get(url: String, readMs: Int = READ_FILE_MS, rangeStart: Long = 0L): HttpURLConnection {
+    private fun get(url: String, readMs: Int = READ_FILE_MS, rangeStart: Long = 0L, connectMs: Int = CONNECT_MS): HttpURLConnection {
         require(url.startsWith("https://")) { "updates are fetched over HTTPS only" }
         return (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = CONNECT_MS
+            connectTimeout = connectMs
             readTimeout = readMs
             instanceFollowRedirects = true
             useCaches = false
