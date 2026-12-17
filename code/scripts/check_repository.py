@@ -258,8 +258,32 @@ def page_shape(entries):
     return shaped
 
 
-def manifest_errors(root):
+def digest_format_errors(manifest):
+    """The size and digest the updater checks have to be well-formed before anyone can trust them."""
+    errors = []
+    sha = str(manifest.get("sha256", ""))
+    if len(sha) != 64 or any(c not in "0123456789abcdefABCDEF" for c in sha):
+        errors.append(f"docs/release.json: sha256 {sha!r} is not a 64-character hex digest")
+    size = manifest.get("size_bytes")
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        errors.append(f"docs/release.json: size_bytes {size!r} is not a positive integer")
+    return errors
+
+
+def published_manifest_errors(published, generated):
+    """The published manifest must name the very bytes the release pipeline verified."""
+    errors = []
+    for key in ("sha256", "size_bytes"):
+        if published.get(key) != generated.get(key):
+            errors.append(f"docs/release.json: {key} {published.get(key)!r} does not match "
+                          f"the generated {generated.get(key)!r}")
+    return errors
+
+
+def manifest_errors(root, generated=None):
     """The published manifest has to name this release and the pages the hand-edited file names.
+
+    When [generated] is given, its digest and size must match the published one too.
 
     A package is uploaded before its share link exists, so the manifest published with it carries the
     pages current at build time; filling the link in later is `release.py sync-pages`, and forgetting
@@ -273,6 +297,9 @@ def manifest_errors(root):
     if not isinstance(manifest, dict):
         yield "docs/release.json: the manifest must be an object"
         return
+    yield from digest_format_errors(manifest)
+    if generated is not None:
+        yield from published_manifest_errors(manifest, generated)
     tag, version, apk = (str(manifest.get(key, "")) for key in ("tag", "version_name", "apk"))
     if not version or tag != f"v{version}":
         yield f"docs/release.json: tag {tag!r} does not name version {version!r}"
@@ -324,6 +351,8 @@ def repository_errors(root, base):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="Git revision to compare for protocol, schema and release checks")
+    parser.add_argument("--generated", type=Path,
+                        help="Release identity JSON whose size and digest the published manifest must match")
     args = parser.parse_args()
     try:
         errors = list(localization_errors(ROOT))
@@ -331,7 +360,8 @@ def main():
         errors.extend(native_provenance_errors(ROOT))
         errors.extend(readme_errors(ROOT))
         errors.extend(readme_download_errors(ROOT))
-        errors.extend(manifest_errors(ROOT))
+        generated = json.loads(args.generated.read_text(encoding="utf-8")) if args.generated else None
+        errors.extend(manifest_errors(ROOT, generated))
         errors.extend(repository_errors(ROOT, args.base))
     except (ValueError, OSError, ElementTree.ParseError, subprocess.CalledProcessError) as exc:
         sys.exit(str(exc))

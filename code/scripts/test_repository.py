@@ -143,6 +143,7 @@ class RepositoryContractsTest(unittest.TestCase):
         page = '{"id": "lanzou", "name": "蓝奏云", "url": "https://host.lanzoub.com/iabc"}'
         self.put(Path("docs/download-pages.json"), '{"pages": [' + page + ']}')
         agreed = '{"tag": "v0.1.0", "version_name": "0.1.0", "apk": "mingji-0.1.0.apk", ' \
+                 '"size_bytes": 123, "sha256": "' + "a" * 64 + '", ' \
                  '"download_pages": [' + page + ']}'
         self.put(Path("docs/release.json"), agreed)
         self.assertEqual(list(manifest_errors(self.root)), [])
