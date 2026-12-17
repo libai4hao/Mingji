@@ -3,9 +3,27 @@
 
 package com.libai4hao.mingji.data
 
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+
+/**
+ * Writes the export to [scratch] first and copies it to [out] only when that finished, then removes
+ * [scratch]. Nothing is written to [out] when building the export fails; if the copy itself fails,
+ * [out] holds a prefix of it, and blocking that residue is the caller's job — it owns the target and
+ * is what surfaces the failure.
+ */
+internal fun writeAtomically(out: OutputStream, scratch: File, writeScratch: (OutputStream) -> Unit) {
+    try {
+        FileOutputStream(scratch).use(writeScratch)
+        FileInputStream(scratch).use { it.copyTo(out) }
+    } finally {
+        scratch.delete()
+    }
+}
 
 /**
  * Writes the record of a time window as a zip of CSV files, split by purpose:
@@ -34,6 +52,24 @@ class LogExport(
     class SessionRow(val session: MingjiStore.Session, val coverage: Coverage.Result)
 
     fun write(
+        out: OutputStream,
+        from: Long,
+        to: Long,
+        report: Report,
+        sessions: List<SessionRow>,
+        readme: String,
+        diagnostics: Map<String, ByteArray> = emptyMap(),
+        only: AppKey? = null,
+        profile: AppProfile? = null
+    ) {
+        val scratch = File.createTempFile("mingji-export-", ".zip")
+        writeAtomically(out, scratch) { target ->
+            writeZip(target, from, to, report, sessions, readme, diagnostics, only, profile)
+        }
+    }
+
+    /** The zip body, written straight to [out] once [write] has given it a scratch file. */
+    internal fun writeZip(
         out: OutputStream,
         from: Long,
         to: Long,

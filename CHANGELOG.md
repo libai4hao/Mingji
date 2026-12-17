@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Exporting logs now builds the ZIP in a scratch file first, so an export that fails while recording is not written to the chosen file at all.
+
 - Update checks now read every configured source, pick the newest release among them and share one time budget across the sources, and a downloaded package must match the manifest's size and SHA-256 and pass the signature check before it reaches the installer.
 
 - App backups now record the identity of the APKs they were made from, so a backup whose bytes no longer match shows as changed instead of being reported as unverified-then-installable, and deleting a backup also removes one whose metadata no longer matches its identity and which the list therefore hides.
