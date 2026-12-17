@@ -28,8 +28,8 @@ class DomainRecorderTest {
         written += batch
     }
 
-    private fun DomainRecorder.ask(name: String, uid: Int = 10_000, at: Long = NOW) =
-        add(at, uid, name, 1, listOf("93.184.216.34"), 0)
+    private fun DomainRecorder.ask(name: String, uid: Int = 10_000, at: Long = NOW, rcode: Int = 0) =
+        add(at, uid, name, 1, listOf("93.184.216.34"), rcode)
 
     @Test fun whatWasWrittenIsNotWrittenTwice() {
         val recorder = recorder()
@@ -137,6 +137,21 @@ class DomainRecorderTest {
         assertEquals(2, row.count)
         assertEquals(NOW, row.t)
         assertEquals(NOW + 500, row.end)
+    }
+
+    @Test fun theLaterAnswerDecidesTheRcodeOfAMergedRow() {
+        val recorder = recorder()
+        refusal = IllegalStateException("database is locked")
+        recorder.ask("example.com", at = NOW, rcode = 3)
+        recorder.flush(now = 0)
+
+        recorder.ask("example.com", at = NOW + 1_000, rcode = 0)
+        refusal = null
+        recorder.flush(now = RETRY)
+
+        val row = written.single().single()
+        assertEquals(0, row.rcode)
+        assertEquals(2, row.count)
     }
 
     private companion object {

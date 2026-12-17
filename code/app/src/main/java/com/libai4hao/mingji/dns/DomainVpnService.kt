@@ -66,8 +66,13 @@ class DomainVpnService : VpnService() {
     private lateinit var connectivity: ConnectivityManager
     /** The networks the phone is on, apart from VPNs, with what the system says of each. */
     private val networks = java.util.concurrent.ConcurrentHashMap<Network, Pair<NetworkCapabilities?, LinkProperties?>>()
-    @Volatile private var upstream: Network? = null
-    @Volatile private var servers: List<InetAddress> = emptyList()
+    /**
+     * The network queries are sent on and the servers of that same network, replaced in one write so
+     * a query thread never pairs a new network with the servers of the one before it.
+     */
+    @Volatile private var snapshot = NetworkSnapshot(network = null, servers = emptyList())
+
+    private data class NetworkSnapshot(val network: Network?, val servers: List<InetAddress>)
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
@@ -95,8 +100,7 @@ class DomainVpnService : VpnService() {
             )
         }
         val best = DomainUpstream.pick(candidates)
-        upstream = best?.network
-        servers = best?.dnsServers.orEmpty()
+        snapshot = NetworkSnapshot(best?.network, best?.dnsServers.orEmpty())
         _strictPrivateDns.value = best?.privateDns == true
     }
 
@@ -253,8 +257,8 @@ class DomainVpnService : VpnService() {
         val t = System.currentTimeMillis()
         val uid = ownerOf(OsConstants.IPPROTO_TCP, DnsPacket.address(peer.src), peer.srcPort,
             DnsPacket.address(peer.dst), peer.dstPort)
-        val network = upstream
-        val reply = servers.take(2).firstNotNullOfOrNull { server -> runCatching { tcp(server, network, message) }.getOrNull() }
+        val current = snapshot
+        val reply = current.servers.take(2).firstNotNullOfOrNull { server -> runCatching { tcp(server, current.network, message) }.getOrNull() }
         complete(reply)
         record(t, uid, message, reply)
     }
@@ -283,12 +287,12 @@ class DomainVpnService : VpnService() {
         var ran = false
         val once = { if (!ran) { ran = true; runCatching(meanwhile) } }
         try {
-            val network = upstream
-            val targets = servers.take(2)
+            val current = snapshot
+            val targets = current.servers.take(2)
             if (targets.isEmpty() || query.size < 12) return null
-            val (server, reply) = runCatching { udp(targets, network, query, once) }.getOrNull() ?: return null
+            val (server, reply) = runCatching { udp(targets, current.network, query, once) }.getOrNull() ?: return null
             val truncated = DnsPacket.readMessage(reply)?.truncated == true
-            return if (truncated) runCatching { tcp(server, network, query) }.getOrNull() ?: reply else reply
+            return if (truncated) runCatching { tcp(server, current.network, query) }.getOrNull() ?: reply else reply
         } finally {
             once()
         }
