@@ -722,7 +722,7 @@ internal class ProbeService(
         if (dirCanonical.parentFile != rootCanonical || !dirCanonical.isDirectory) return false to "invalid backup directory"
 
         val verified = BackupIntegrity.verify(dirCanonical, pkg, trustedIdentity, ::archivedIdentity)
-            ?: return false to "${BACKUP_UNVERIFIED_PREFIX}this backup predates identity verification or has been changed"
+            ?: return false to "${BACKUP_UNVERIFIED_PREFIX}this backup's identity is missing or does not match its bytes"
 
         val created = runCatching { Shell.run(listOf("pm", "install-create", "-r", "--user", "$user")) }.getOrNull()
             ?: return false to "could not create install session"

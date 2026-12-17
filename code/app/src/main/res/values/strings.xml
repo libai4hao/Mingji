@@ -574,7 +574,9 @@
     <string name="manage_unverified">Could not confirm the new package state</string>
     <string name="manage_unverified_explanation">Mingji could not read the confirmed state from Android. Reopen this page to check again.</string>
     <string name="manage_backup_unavailable">Backup is not installable</string>
-    <string name="manage_backup_unavailable_explanation">Mingji installs a backup only when its APKs match the package, version, signing certificate and SHA-256 values it recorded in app-private storage. This backup predates that check or has been changed, so nothing was installed. Reinstall the app from another source, then back it up again.</string>
+    <string name="manage_backup_unavailable_explanation">Mingji installs a backup only when its APKs match the package, version, signing certificate and SHA-256 values it recorded in app-private storage. This backup predates that check, so nothing was installed. Reinstall the app from another source, then back it up again.</string>
+    <string name="manage_backup_tampered">Backup was changed</string>
+    <string name="manage_backup_tampered_explanation">Mingji records the package, version, signing certificate and SHA-256 of every backup in app-private storage. This backup\'s APKs no longer match that record, so nothing was installed and the backup is kept as evidence. If you did not change it, treat the app as suspect and reinstall it from a source you trust.</string>
     <string name="manage_backup_not_created">Could not make a verifiable backup</string>
     <string name="manage_backup_not_created_explanation">Mingji could not read this app\'s APKs or signing certificate, so it did not remove the app: without a verifiable backup there would be nothing to restore.</string>
     <string name="manage_disabled_explanation">Android disabled this app for the current user. Earlier records stay in the timeline. Open a record to check when it happened.</string>
@@ -950,6 +952,7 @@
     <string name="manage_log_not_applied">Not applied</string>
     <string name="manage_log_unverified">Could not confirm result</string>
     <string name="manage_log_backup_unavailable">Backup unavailable</string>
+    <string name="manage_log_backup_tampered">Backup changed</string>
     <string name="manage_log_backup_not_created">Backup not created</string>
     <string name="manage_log_reset_only">Updates removed only</string>
     <string name="manage_log_vendor_blocked">Blocked by phone maker</string>

@@ -161,6 +161,7 @@ private fun statusLabel(result: String?, ok: Boolean): String {
         status == ManageStatus.NOT_APPLIED -> stringResource(R.string.manage_log_not_applied)
         status == ManageStatus.UNVERIFIED -> stringResource(R.string.manage_log_unverified)
         status == ManageStatus.BACKUP_UNAVAILABLE -> stringResource(R.string.manage_log_backup_unavailable)
+        status == ManageStatus.BACKUP_TAMPERED -> stringResource(R.string.manage_log_backup_tampered)
         status == ManageStatus.BACKUP_NOT_CREATED -> stringResource(R.string.manage_log_backup_not_created)
         status == ManageStatus.RESET_ONLY -> stringResource(R.string.manage_log_reset_only)
         status == ManageStatus.VENDOR_BLOCKED -> stringResource(R.string.manage_log_vendor_blocked)

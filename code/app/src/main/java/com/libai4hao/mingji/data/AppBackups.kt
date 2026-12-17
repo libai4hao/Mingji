@@ -37,13 +37,13 @@ class AppBackups(private val context: Context) {
         dirs.map { it.name }.filter { it.startsWith(PREVIOUS) }
             .map { it.removePrefix(PREVIOUS) }.filter(Management::isPackageName).forEach { restorePrevious(base, it) }
         return base.listFiles { f -> f.isDirectory && Management.isPackageName(f.name) }.orEmpty()
-            .mapNotNull(::read).sortedByDescending { it.t }
+            .mapNotNull { read(it, it.name) }.sortedByDescending { it.t }
     }
 
     @Synchronized
     fun get(pkg: String): Backup? = if (Management.isPackageName(pkg)) root?.let { base ->
         restorePrevious(base, pkg)
-        read(File(base, pkg))
+        read(File(base, pkg), pkg)
     } else null
 
     fun icon(pkg: String): Bitmap? = get(pkg)?.let { b -> File(b.dir, ICON).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) } }
@@ -111,7 +111,7 @@ class AppBackups(private val context: Context) {
                 return null
             }
             identityCommitted = true
-            read(dir)
+            read(dir, pkg)
         } catch (_: Exception) {
             null
         } finally {
@@ -139,7 +139,10 @@ class AppBackups(private val context: Context) {
     @Synchronized
     fun delete(pkg: String) {
         if (!Management.isPackageName(pkg)) return
-        get(pkg)?.dir?.deleteRecursively()
+        // Deleted by path, not through get(): a backup whose metadata no longer matches its identity
+        // is hidden from list()/get() and would otherwise stay on disk with no way to remove it.
+        root?.let { File(it, pkg).deleteRecursively() }
+        root?.let { File(it, "$PREVIOUS$pkg").deleteRecursively() }
         File(identities, "$pkg.json").delete()
     }
 
@@ -148,8 +151,8 @@ class AppBackups(private val context: Context) {
         val dir = File(base, pkg)
         val previous = File(base, "$PREVIOUS$pkg")
         if (!previous.exists()) return
-        val currentReadable = read(dir) != null
-        val previousReadable = read(previous) != null
+        val currentReadable = read(dir, pkg) != null
+        val previousReadable = read(previous, pkg) != null
         when {
             currentReadable && matchesIdentity(dir, pkg) -> previous.deleteRecursively()
             previousReadable && matchesIdentity(previous, pkg) && (!dir.exists() || dir.deleteRecursively()) -> move(previous, dir)
@@ -176,7 +179,8 @@ class AppBackups(private val context: Context) {
         Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }.isSuccess
 
-    private fun read(dir: File): Backup? {
+    private fun read(dir: File, pkg: String): Backup? {
+        if (!matchesIdentity(dir, pkg)) return null
         val metadata = File(dir, META)
         if (!metadata.isFile || metadata.length() !in 1..(64 * 1024L)) return null
         val meta = runCatching { JSONObject(metadata.readText(Charsets.UTF_8)) }.getOrNull() ?: return null

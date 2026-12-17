@@ -92,7 +92,9 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
         Unit
     }
     // A deleted app's backup can also be thrown away.
-    val discard = m.backup != null && m.facts == null
+    // A backup whose APKs no longer match its record is evidence; offering to discard it would invite
+    // the user to destroy exactly what says the app was tampered with.
+    val discard = m.backup != null && m.facts == null && outcome?.status != ManageStatus.BACKUP_TAMPERED
     val actions = (if (m.removable) m.actions + ManageAction.REMOVE else m.actions).filter { it != ManageAction.REMOVE_SYSTEM }
     // Taking a preinstalled app off every user is a high-risk action: its entry only appears in
     // expert mode, apart from the ordinary current-user actions, and still asks for the package name.
@@ -129,6 +131,7 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
             ManageStatus.NOT_APPLIED -> if (outcome?.asRoot == true) R.string.manage_not_applied_root else R.string.manage_not_applied
             ManageStatus.UNVERIFIED -> R.string.manage_unverified_explanation
             ManageStatus.BACKUP_UNAVAILABLE -> R.string.manage_backup_unavailable_explanation
+            ManageStatus.BACKUP_TAMPERED -> R.string.manage_backup_tampered_explanation
             ManageStatus.BACKUP_NOT_CREATED -> R.string.manage_backup_not_created_explanation
             ManageStatus.RESET_ONLY -> R.string.manage_reset_only_explanation
             ManageStatus.VENDOR_BLOCKED -> R.string.manage_vendor_blocked_explanation
@@ -140,6 +143,7 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
         val failureTitle = when {
             status == ManageStatus.UNVERIFIED -> R.string.manage_unverified
             status == ManageStatus.BACKUP_UNAVAILABLE -> R.string.manage_backup_unavailable
+            status == ManageStatus.BACKUP_TAMPERED -> R.string.manage_backup_tampered
             status == ManageStatus.BACKUP_NOT_CREATED -> R.string.manage_backup_not_created
             status == ManageStatus.VENDOR_BLOCKED -> R.string.manage_vendor_blocked
             status == ManageStatus.RESET_ONLY -> R.string.manage_reset_only

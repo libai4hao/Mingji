@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- App backups now record the identity of the APKs they were made from, so a backup whose bytes no longer match shows as changed instead of being reported as unverified-then-installable, and deleting a backup also removes one whose metadata no longer matches its identity and which the list therefore hides.
+
 - A record opened from a merged run no longer lists the run that contains it under related records.
 
 - The record detail page now lists other records of the same app within 30 seconds (up to 8, newest first, each opens its own record) so a process start, the reads that followed and a connection can be read together, and states the observation limits of network records (connection-table interval, per-connection traffic version requirement, encrypted DNS bypass). The app detail network section carries the same limits note.

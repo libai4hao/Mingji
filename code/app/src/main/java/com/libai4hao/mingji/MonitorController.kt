@@ -516,6 +516,8 @@ class MonitorController(
         DONE, DISABLED, REMOVED, NO_MONITOR, FAILED, PERMISSION_DENIED, NOT_APPLIED, UNVERIFIED,
         /** Nothing was installed: the backup has no trusted manifest or its APKs no longer match it. */
         BACKUP_UNAVAILABLE,
+        /** Nothing was installed: the backup's APKs no longer match the record Mingji keeps of them. */
+        BACKUP_TAMPERED,
         /** Nothing was changed: a verifiable backup of the app could not be made. */
         BACKUP_NOT_CREATED,
         /** The updates were taken off for every user; whether the app went too could not be confirmed. */
@@ -624,16 +626,9 @@ class MonitorController(
                 }.getOrNull() else null
                 if (ok && action == ManageAction.REINSTALL) backups.delete(pkg)
                 shellReadAt = 0L
-                val status = when (response?.optString("failure")) {
-                    PackageChangeFailure.PERMISSION_DENIED.name -> ManageStatus.PERMISSION_DENIED
-                    PackageChangeFailure.NOT_APPLIED.name -> ManageStatus.NOT_APPLIED
-                    PackageChangeFailure.UNVERIFIED.name -> ManageStatus.UNVERIFIED
-                    PackageChangeFailure.BACKUP_UNVERIFIED.name -> ManageStatus.BACKUP_UNAVAILABLE
-                    PackageChangeFailure.RESET_ONLY.name -> ManageStatus.RESET_ONLY
-                    PackageChangeFailure.VENDOR_BLOCKED.name -> ManageStatus.VENDOR_BLOCKED
-                    PackageChangeFailure.POLICY_BLOCKED.name -> ManageStatus.POLICY_BLOCKED
-                    else -> if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) ManageStatus.UNVERIFIED else ManageStatus.FAILED
-                }
+                val named = manageStatusFor(response?.optString("failure"))
+                val status = named.takeUnless { it == ManageStatus.FAILED }
+                    ?: if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) ManageStatus.UNVERIFIED else ManageStatus.FAILED
                 if (ok || status == ManageStatus.UNVERIFIED || status == ManageStatus.RESET_ONLY) runCatching { shellPackages() }
                 appsChanged()
                 refresh()
@@ -2077,3 +2072,18 @@ internal fun stopProblem(answered: Boolean, traceIncomplete: Boolean): MonitorCo
 /** Whether the card offers to end the session anyway: only after a stop the monitor did not confirm. */
 internal val MonitorController.Problem?.allowsEndAnyway: Boolean
     get() = this == MonitorController.Problem.STOP
+
+/**
+ * How a change ended, from the failure name the monitor reported. [MonitorController.ManageStatus.FAILED]
+ * means either that no name came back or that it was one this app does not know.
+ */
+internal fun manageStatusFor(failure: String?): MonitorController.ManageStatus = when (failure) {
+    PackageChangeFailure.PERMISSION_DENIED.name -> MonitorController.ManageStatus.PERMISSION_DENIED
+    PackageChangeFailure.NOT_APPLIED.name -> MonitorController.ManageStatus.NOT_APPLIED
+    PackageChangeFailure.UNVERIFIED.name -> MonitorController.ManageStatus.UNVERIFIED
+    PackageChangeFailure.BACKUP_UNVERIFIED.name -> MonitorController.ManageStatus.BACKUP_TAMPERED
+    PackageChangeFailure.RESET_ONLY.name -> MonitorController.ManageStatus.RESET_ONLY
+    PackageChangeFailure.VENDOR_BLOCKED.name -> MonitorController.ManageStatus.VENDOR_BLOCKED
+    PackageChangeFailure.POLICY_BLOCKED.name -> MonitorController.ManageStatus.POLICY_BLOCKED
+    else -> MonitorController.ManageStatus.FAILED
+}
