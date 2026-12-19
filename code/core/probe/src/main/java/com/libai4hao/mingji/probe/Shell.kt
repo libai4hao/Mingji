@@ -6,6 +6,18 @@ package com.libai4hao.mingji.probe
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
+/** Runs a platform command; tests substitute a fake to feed package-management branches known answers. */
+internal interface ShellRunner {
+    fun run(
+        command: List<String>,
+        stdin: String? = null,
+        timeoutMs: Long = 10_000,
+        stdinFile: java.io.File? = null,
+        stdinStream: java.io.InputStream? = null,
+        digest: MessageDigest? = null
+    ): Shell.Result
+}
+
 /**
  * Runs a short platform command as the shell user, with a deadline and bounded output.
  *
@@ -13,7 +25,7 @@ import java.util.concurrent.TimeUnit
  * written to the command are hashed as they are sent, so a caller can prove that the data the
  * command received is the data it verified without reading the file twice.
  */
-internal object Shell {
+internal object Shell : ShellRunner {
     class Result(
         val exitCode: Int,
         val output: String,
@@ -25,13 +37,13 @@ internal object Shell {
 
     private const val MAX_OUTPUT_CHARS = 8_000_000
 
-    fun run(
+    override fun run(
         command: List<String>,
-        stdin: String? = null,
-        timeoutMs: Long = 10_000,
-        stdinFile: java.io.File? = null,
-        stdinStream: java.io.InputStream? = null,
-        digest: MessageDigest? = null
+        stdin: String?,
+        timeoutMs: Long,
+        stdinFile: java.io.File?,
+        stdinStream: java.io.InputStream?,
+        digest: MessageDigest?
     ): Result {
         val process = try {
             ProcessBuilder(command).redirectErrorStream(true).start()

@@ -28,6 +28,7 @@ internal class ProbeService(
     private val accessWatcher: AccessWatcher,
     private val tracer: PerfettoTracer,
     private val connectionWatcher: ConnectionWatcher,
+    private val shell: ShellRunner = Shell,
     private val onDetached: () -> Unit
 ) : IProbeService.Stub() {
     private val startedAt = SystemClock.elapsedRealtime()
@@ -221,7 +222,7 @@ internal class ProbeService(
     private data class AppOpsDumpOptions(val hasHistory: Boolean, val hasHistoryLimit: Boolean, val hasIncludeDiscrete: Boolean)
 
     private val appOpsDumpOptions by lazy {
-        val help = Shell.run(listOf("dumpsys", "appops", "-h"))
+        val help = shell.run(listOf("dumpsys", "appops", "-h"))
         check(help.exitCode == 0 && !help.truncated) {
             "AppOps dump options could not be read"
         }
@@ -250,7 +251,7 @@ internal class ProbeService(
     }
 
     private fun runAppOpsDump(args: List<String>, header: (String) -> Boolean): String {
-        val result = Shell.run(listOf("dumpsys", "-t", "25", "appops") + args, timeoutMs = 30_000)
+        val result = shell.run(listOf("dumpsys", "-t", "25", "appops") + args, timeoutMs = 30_000)
         check(result.exitCode == 0 && !result.truncated && !result.output.contains("DUMP TIMEOUT") &&
             result.output.lineSequence().any { header(it.trim()) }) {
             "AppOps history could not be read"
@@ -546,7 +547,7 @@ internal class ProbeService(
         ?: runCatching { readPackageDump(pkg, user)?.userStates?.get(pkg)?.takeIf { it.installed }?.enabled }.getOrNull()
 
     private fun runEnabledCommand(command: List<String>): PackageCommand = try {
-        val result = Shell.run(command, timeoutMs = 60_000)
+        val result = shell.run(command, timeoutMs = 60_000)
         val output = result.output.trim()
         val outcome = when {
             PackageChangeFailure.fromCommandOutput(output) == PackageChangeFailure.PERMISSION_DENIED -> PackageCommandOutcome.DENIED
@@ -560,21 +561,8 @@ internal class ProbeService(
         PackageCommand(PackageCommandOutcome.UNKNOWN, error.toString())
     }
 
-    /**
-     * What a package command did. [ambiguous] means its own answer cannot be trusted either way (it timed
-     * out or died, or exited 0 with text that looks like a failure), so the state is read back before
-     * anything is reported (ADR 0002).
-     */
-    private class PmRun(val ok: Boolean, val output: String, val ambiguous: Boolean)
-
-    /** Runs a package command; pm prints "Success" or the new state, and a failure exits non-zero or names it. */
-    private fun runPm(command: List<String>): PmRun {
-        val result = runCatching { Shell.run(command, timeoutMs = 60_000) }
-        val run = result.getOrNull()
-        val output = run?.output?.trim() ?: result.exceptionOrNull()?.message.orEmpty()
-        val verdict = classifyPm(run?.exitCode, run?.output ?: output)
-        return PmRun(ok = verdict == PmVerdict.CLEAN, output = output, ambiguous = verdict == PmVerdict.AMBIGUOUS)
-    }
+    /** Runs a package command through [shell]; pm prints "Success" or the new state, and a failure exits non-zero or names it. */
+    private fun runPm(command: List<String>): PmRun = runPackageCommand(shell, command)
 
     /** Verify the active package entry for the same user before reporting the requested state. */
     private fun changePackageState(
@@ -585,10 +573,8 @@ internal class ProbeService(
         val output = run.output
         if (!run.ok && !run.ambiguous) return manageResult(false, output)
         val state = runCatching { readPackageDump(pkg, user)?.userStates?.get(pkg) }.getOrNull()
-            ?: return manageResult(false, output, failure = PackageChangeFailure.UNVERIFIED)
-        if (!matches(state)) return manageResult(false, output, failure = PackageChangeFailure.NOT_APPLIED)
-        // The state is as asked, but the command did not answer cleanly: nothing says this change made it so.
-        if (!run.ok) return manageResult(false, output, failure = PackageChangeFailure.UNVERIFIED)
+        val checked = settlePackageState(run) { state?.let(matches) }
+        if (!checked.ok) return manageResult(false, output, failure = checked.failure)
         val running = if (checkRunning) packageProcessRunning(pkg, user) else null
         return manageResult(true, output, running = running)
     }
@@ -608,12 +594,11 @@ internal class ProbeService(
             return manageResult(false, output, vendor = PackageProtection.query(pkg, disable = false, started))
         }
         val listed = packageList("--user", "$user")
-        absenceFailure(listed, pkg)?.let {
-            return manageResult(false, output, failure = it,
-                vendor = PackageProtection.query(pkg, disable = false, started))
+        val checked = settlePackageAbsence(run, listed, pkg)
+        if (!checked.ok) {
+            val vendor = if (absenceFailure(listed, pkg) != null) PackageProtection.query(pkg, disable = false, started) else null
+            return manageResult(false, output, failure = checked.failure, vendor = vendor)
         }
-        // The app is gone, but the command did not answer cleanly: reported as unconfirmed, not as a failure.
-        if (!run.ok) return manageResult(false, output, failure = PackageChangeFailure.UNVERIFIED)
         val running = if (checkRunning) packageProcessRunning(pkg, user) else null
         return manageResult(true, output, running = running)
     }
@@ -644,13 +629,13 @@ internal class ProbeService(
     }
 
     private fun packageProcessRunning(pkg: String, user: Int): Boolean? = runCatching {
-        val result = Shell.run(listOf("dumpsys", "activity", "processes", pkg), timeoutMs = 5_000)
+        val result = shell.run(listOf("dumpsys", "activity", "processes", pkg), timeoutMs = 5_000)
         if (result.exitCode == 0) PackageDump.processRunning(result.output, user) else null
     }.getOrNull()
 
     override fun locationProviders(): String {
         enforceOwner()
-        val result = Shell.run(listOf("dumpsys", "location"), timeoutMs = 30_000)
+        val result = shell.run(listOf("dumpsys", "location"), timeoutMs = 30_000)
         // A failed or cut-off dump is not "no provider bound": the app would keep the empty answer in
         // place of what it had. It is reported, and the app keeps what it has.
         check(result.exitCode == 0 && !result.truncated) { "location dump unavailable" }
@@ -682,7 +667,7 @@ internal class ProbeService(
         // The packages with an icon in the launcher, which some phones hide from the app itself.
         val launcherFuture = java.util.concurrent.CompletableFuture.supplyAsync {
             runCatching {
-                Shell.run(listOf("cmd", "package", "query-activities", "--components", "--user", "$user",
+                shell.run(listOf("cmd", "package", "query-activities", "--components", "--user", "$user",
                     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"), timeoutMs = 30_000).output
                     .lineSequence().map { it.substringBefore('/').trim() }.filter { PACKAGE_NAME.matches(it) }.toSet()
             }.getOrNull()
@@ -711,12 +696,12 @@ internal class ProbeService(
     }
 
     private fun packageList(vararg flags: String): String? = runCatching {
-        Shell.run(listOf("pm", "list", "packages") + flags, timeoutMs = 30_000)
+        shell.run(listOf("pm", "list", "packages") + flags, timeoutMs = 30_000)
             .takeIf { it.exitCode == 0 && !it.truncated }?.output
     }.getOrNull()
 
     private fun readPackageDump(target: String, user: Int): PackageDump? {
-        val result = Shell.run(listOf("dumpsys", "package", target), timeoutMs = 30_000)
+        val result = shell.run(listOf("dumpsys", "package", target), timeoutMs = 30_000)
         return if (result.exitCode == 0 && !result.truncated) PackageDump.parse(result.output, user) else null
     }
 
@@ -737,15 +722,15 @@ internal class ProbeService(
         val verified = BackupIntegrity.verify(dirCanonical, pkg, trustedIdentity, ::archivedIdentity)
             ?: return false to "${BACKUP_UNVERIFIED_PREFIX}this backup's identity is missing or does not match its bytes"
 
-        val created = runCatching { Shell.run(listOf("pm", "install-create", "-r", "--user", "$user")) }.getOrNull()
+        val created = runCatching { shell.run(listOf("pm", "install-create", "-r", "--user", "$user")) }.getOrNull()
             ?: return false to "could not create install session"
         val session = Regex("\\[(\\d+)]").find(created.output)?.groupValues?.get(1)
         if (created.exitCode != 0 || created.truncated || !created.output.contains("Success", ignoreCase = true) || session == null) {
-            session?.let { runCatching { Shell.run(listOf("pm", "install-abandon", it)) } }
+            session?.let { runCatching { shell.run(listOf("pm", "install-abandon", it)) } }
             return false to created.output.take(MAX_OUTPUT)
         }
 
-        fun abandon() { runCatching { Shell.run(listOf("pm", "install-abandon", session)) } }
+        fun abandon() { runCatching { shell.run(listOf("pm", "install-abandon", session)) } }
         for (apk in verified.apks) {
             val record = verified.records[apk.name]
             if (record == null) {
@@ -755,7 +740,7 @@ internal class ProbeService(
             // Hash the stream as it is sent, so the checked bytes and the installed bytes are the same.
             val digest = MessageDigest.getInstance("SHA-256")
             val written = runCatching {
-                Shell.run(
+                shell.run(
                     listOf("pm", "install-write", "-S", "${record.size}", session, apk.name, "-"),
                     timeoutMs = writeTimeout(record.size),
                     stdinStream = FileInputStream(apk),
@@ -773,7 +758,7 @@ internal class ProbeService(
             }
         }
 
-        val committed = runCatching { Shell.run(listOf("pm", "install-commit", session), timeoutMs = 120_000) }.getOrNull()
+        val committed = runCatching { shell.run(listOf("pm", "install-commit", session), timeoutMs = 120_000) }.getOrNull()
         if (committed == null) return false to "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
         val commitReportedSuccess = committed.exitCode == 0 && !committed.truncated &&
             committed.output.contains("Success", ignoreCase = true)
