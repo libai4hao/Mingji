@@ -61,6 +61,28 @@ internal fun pickNewestRelease(candidates: List<Pair<String, ReleaseInfo>>): Pai
         if (VersionComparator.isNewer(candidate.second.tag, best.second.tag)) candidate else best
     }
 
+/**
+ * The manifest to act on: a fresh one older than the one already cached (a stale CDN copy, or the only
+ * source that answered) must not replace it, or a known newer release would drop out of sight.
+ */
+internal fun keepNewerManifest(
+    fresh: Pair<String, ReleaseInfo>, cached: Pair<String, ReleaseInfo>?
+): Pair<String, ReleaseInfo> =
+    if (cached != null && VersionComparator.isNewer(cached.second.tag, fresh.second.tag)) cached else fresh
+
+/** Reads at most [limit] bytes as UTF-8 text; a longer body is refused rather than held in memory. */
+internal fun readBounded(input: java.io.InputStream, limit: Int): String {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) break
+        if (out.size() + n > limit) throw IOException("body larger than $limit bytes")
+        out.write(buffer, 0, n)
+    }
+    return out.toString(Charsets.UTF_8.name())
+}
+
 /** Stale files in the update directory: everything but the file being resumed. */
 internal fun staleUpdateFiles(files: List<File>, target: File): List<File> = files.filter { it != target }
 
@@ -201,7 +223,10 @@ class Updates(
                 UpdateCheck.NoRelease
             }
         }
-        val (body, release) = picked
+        val cachedPair = prefs.getString(KEY_MANIFEST, null)?.let { old ->
+            runCatching { old to ReleaseManifest.parse(old, repository, context.packageName, currentVersion) }.getOrNull()
+        }
+        val (body, release) = keepNewerManifest(picked, cachedPair)
         prefs.edit().putString(KEY_MANIFEST, body).putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
         val newer = VersionComparator.isNewer(release.tag, currentVersion)
         UpdateNotice.available.value = release.takeIf { newer }
@@ -231,7 +256,7 @@ class Updates(
         requireHttps(c)
         when {
             code == HttpURLConnection.HTTP_NOT_FOUND -> throw ManifestMissing(url)
-            code in 200..299 -> c.inputStream.bufferedReader().use { it.readText() }
+            code in 200..299 -> c.inputStream.use { readBounded(it, MAX_MANIFEST_BYTES) }
             else -> throw IOException("HTTP $code")
         }
     }
@@ -396,6 +421,8 @@ class Updates(
         const val AUTO_INTERVAL_MS = 6 * 60 * 60 * 1000L
         const val CONNECT_MS = 8_000
         const val READ_MANIFEST_MS = 12_000
+        /** A release manifest is a few kilobytes; anything near this is not one. */
+        const val MAX_MANIFEST_BYTES = 256 * 1024
         const val READ_FILE_MS = 45_000
     }
 
