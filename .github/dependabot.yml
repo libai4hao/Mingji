@@ -10,3 +10,12 @@ updates:
       prefix: "ci"
     labels:
       - "ci"
+  # Gradle dependencies (Compose BOM, coroutines, lifecycle, AGP...) were not covered before.
+  - package-ecosystem: "gradle"
+    directory: "/code"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps"
+    labels:
+      - "dependencies"
