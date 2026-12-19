@@ -207,7 +207,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ## 8. 测试地图
 
-- `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录与恢复；`update/` 覆盖版本比较、镜像/下载页解析与发布清单，以及注入假网络后的检查→下载→`Range` 续传→校验整条流程（`UpdateFlowTest`）；`ui/OpenedLogsTest`。
+- `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`、`ManageFlowTest`（注入假监控的 manage 编排：调用、备份失败不触达监控、丢答复回读与审计）、`ManageHardListTest`（探针硬名单与 `manage.json` 一致）、`MonitorControllerConstructionTest`；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录与恢复；`update/` 覆盖版本比较、镜像/下载页解析与发布清单，以及注入假网络后的检查→下载→`Range` 续传→校验整条流程（`UpdateFlowTest`）；`ui/OpenedLogsTest`。
 - `code/core/probe/src/test/.../probe/`：探针启动命令、spool、AppOps 解析（discrete/history/table）、事件日志、连接与包元数据、备份完整性、包 dump/权限/保护、SystemRemoval、包管理命令判定与假 shell 驱动下的回读分支（`PackageCommandChecksTest`）、ProtoCursor 等。
 - `code/core/adb/src/test/.../adb/`：配对状态机、配对决策/报文、信任、搜索规则、mDNS 解析、回环端口、密钥、连接失败策略、ADB shell 回复等。
 

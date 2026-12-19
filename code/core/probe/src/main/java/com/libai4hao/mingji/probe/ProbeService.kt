@@ -424,6 +424,10 @@ internal class ProbeService(
         // The app decides what may be changed; the monitor only refuses what is never a target.
         require(PACKAGE_NAME.matches(packageName)) { "not a package name" }
         require(packageName != this.packageName) { "the monitor does not change its own app" }
+        // Second line of defence: the app's rules refuse these too, but the monitor refuses on its own.
+        if (packageName in ProbeProtocol.NEVER_CHANGE_PACKAGES) {
+            return manageResult(false, "the monitor never changes $packageName", PackageChangeFailure.POLICY_BLOCKED)
+        }
         require(!resetUpdates || (action == REMOVE_SYSTEM && !keepData)) { "only a whole-phone removal resets updates" }
         val user = Binder.getCallingUid() / PER_USER_RANGE
         val target = listOf("--user", "$user", packageName)

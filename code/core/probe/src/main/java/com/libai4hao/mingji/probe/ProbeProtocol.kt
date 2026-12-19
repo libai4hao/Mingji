@@ -42,6 +42,28 @@ object ProbeProtocol {
      */
     internal val COMPONENT_PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*")
 
+    /**
+     * Core components management never changes: the framework itself and the packages without which
+     * the phone cannot boot, unlock, call or be set up again. The app's `rules/manage.json` lists the
+     * same names for its own refusal; the monitor checks this copy again so a request that reaches it
+     * another way is still refused. A contract test keeps the two lists equal.
+     */
+    val NEVER_CHANGE_PACKAGES: Set<String> = setOf(
+        "android",
+        "com.android.systemui",
+        "com.android.settings",
+        "com.android.phone",
+        "com.android.shell",
+        "com.android.keychain",
+        "com.android.location.fused",
+        "com.android.inputdevices",
+        "com.android.server.telecom",
+        "com.android.providers.telephony",
+        "com.android.se",
+        "com.android.nfc",
+        "com.android.bluetooth"
+    )
+
     fun isPackageName(name: String): Boolean = PACKAGE_NAME.matches(name)
 
     fun isComponentPackageName(name: String): Boolean = COMPONENT_PACKAGE_NAME.matches(name)
