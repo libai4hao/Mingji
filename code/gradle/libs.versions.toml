@@ -3,16 +3,16 @@
 
 [versions]
 appcompat = "1.8.0"
-agp = "8.13.2"
-kotlin = "2.2.21"
-composeBom = "2026.06.01"
+agp = "9.5.3"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
 conscrypt = "2.10.0"
-coreKtx = "1.18.0"
-lifecycle = "2.10.0"
+coreKtx = "1.20.0"
+lifecycle = "2.11.1"
 activityCompose = "1.13.1"
 coroutines = "1.11.0"
 junit = "4.13.2"
-orgJson = "20240303"
+orgJson = "20261213"
 robolectric = "4.15.1"
 # Runtime jar Robolectric 4.15.1 loads for its SDK 34 tests; update with [versions].robolectric.
 robolectricAndroidAll = "14-robolectric-10818077-i7"
@@ -41,5 +41,4 @@ shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizu
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

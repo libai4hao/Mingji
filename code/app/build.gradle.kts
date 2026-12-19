@@ -3,7 +3,6 @@
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -16,7 +15,9 @@ require(repository.isEmpty() || repository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-
 
 android {
     namespace = "com.libai4hao.mingji"
-    compileSdk = 36
+    compileSdk = 37
+    compileSdkMinor = 2
+    buildToolsVersion = "37.0.0"
     ndkVersion = "28.2.13676358"
 
     defaultConfig {

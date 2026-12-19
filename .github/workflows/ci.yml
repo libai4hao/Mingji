@@ -44,6 +44,11 @@ jobs:
       # under Gradle's proprietary terms, which an Apache-2.0 project should not
       # accept implicitly.
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+      - name: Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"
       - name: Unit tests, lint and builds
         # assembleRelease matters: R8 and shrinking only run there, so a green debug build can still
         # ship a release that crashes.
