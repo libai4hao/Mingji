@@ -192,7 +192,8 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
             n++
         }
     }
-        /** Lets [prune] find old rows of every table by time alone. */
+
+    /** Lets [prune] find old rows of every table by time alone. */
     private fun indexRecordTimes(db: SQLiteDatabase) {
         db.execSQL("CREATE INDEX IF NOT EXISTS call_time ON call (t)")
         db.execSQL("CREATE INDEX IF NOT EXISTS connection_time ON connection (t)")

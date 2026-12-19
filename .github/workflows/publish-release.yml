@@ -1,10 +1,11 @@
 # SPDX-FileCopyrightText: 2026 ybblab
 # SPDX-License-Identifier: Apache-2.0
 #
-# Runs when a release draft is published, or on demand with a published tag after the download pages
-# changed: puts the release's verified APK and release.json on the release-assets mirror branch in one
-# commit, so jsDelivr serves a matching pair from one branch; writes the same manifest into
+# Runs when a non-prerelease draft is published, or on demand with a published tag after the download
+# pages changed: puts the release's verified APK and release.json on the release-assets mirror branch in
+# one commit, so jsDelivr serves a matching pair from one branch; writes the same manifest into
 # docs/release.json on main, checks the repository contracts against it, and purges the jsDelivr entries.
+# A prerelease stays out of the mirror: the app reads jsDelivr first and would offer it to everyone.
 name: Publish release mirror
 on:
   release:
@@ -22,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    if: (github.event_name == 'release' && !github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -71,18 +72,9 @@ jobs:
           git -C "$mirror" add mingji.apk release.json
           git -C "$mirror" commit -m "Publish ${RELEASE_TAG} APK and manifest for the jsDelivr mirror"
           git -C "$mirror" push --force "$remote" release-assets:refs/heads/release-assets
-          # The manifest snapshot on main; a manifest already naming this release is left as it is.
-          git add docs/release.json
-          if git diff --cached --quiet; then
-            echo "docs/release.json already carries ${RELEASE_TAG}"
-          else
-            git commit -m "Publish the ${version} manifest"
-            git push "$remote" HEAD:refs/heads/main
-          fi
-      - name: Purge the jsDelivr entries
-        run: |
-          set -euo pipefail
-          for path in "release-assets/mingji.apk" "release-assets/release.json" "main/docs/release.json"; do
+          # Purge the mirror before touching main: a later failure on main must not leave jsDelivr on the
+          # previous release's cache while release-assets already carries this one.
+          for path in "release-assets/mingji.apk" "release-assets/release.json"; do
             for attempt in 1 2 3; do
               if curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@${path}" >/dev/null; then
                 break
@@ -90,4 +82,31 @@ jobs:
               if [ "$attempt" = 3 ]; then echo "jsDelivr purge failed: ${path}"; exit 1; fi
               sleep 3
             done
+          done
+          # The manifest snapshot on main; a manifest already naming this release is left as it is.
+          git add docs/release.json
+          if git diff --cached --quiet; then
+            echo "docs/release.json already carries ${RELEASE_TAG}"
+          else
+            git commit -m "Publish the ${version} manifest"
+            # main can move while the release is being mirrored; rebase onto it and try again.
+            for attempt in 1 2 3; do
+              if git push "$remote" HEAD:refs/heads/main; then
+                break
+              fi
+              if [ "$attempt" = 3 ]; then echo 'push to main failed'; exit 1; fi
+              git fetch "$remote" main
+              git rebase FETCH_HEAD
+              sleep 2
+            done
+          fi
+      - name: Purge the jsDelivr manifest snapshot on main
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/docs/release.json" >/dev/null; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then echo "jsDelivr purge failed: main/docs/release.json"; exit 1; fi
+            sleep 3
           done
