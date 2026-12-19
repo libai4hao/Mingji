@@ -5,6 +5,8 @@ package com.libai4hao.mingji.data
 
 import com.libai4hao.mingji.probe.MonitoringExclusions
 import kotlinx.coroutines.flow.MutableStateFlow
+import android.database.sqlite.SQLiteDatabase
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +81,53 @@ class MingjiStoreTest {
         store.onDowngrade(db, 14, 13)
         assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
         assertTrue(store.insertAccess(db, access(NOW + 1)))
+    }
+
+    @Test fun aDatabaseFromANewerBuildIsKeptAsideInsteadOfDropped() {
+        val db = store.writableDatabase
+        store.insertAccess(db, access())
+        store.insertUserAction(MingjiStore.UserAction(NOW, UID, PKG, "disable"))
+        store.close()
+        val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 14 }
+        val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
+        try {
+            assertTrue(reopened.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+            assertTrue(reopened.managementLog(0, NOW + 1).isEmpty())
+            assertTrue(reopened.insertAccess(reopened.writableDatabase, access(NOW + 1)))
+            val kept = File(file.parentFile, "mingji.db.kept-v14")
+            assertTrue(kept.exists())
+            SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
+                assertEquals(14, old.version)
+                old.rawQuery("SELECT action FROM user_action", null).use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals("disable", c.getString(0))
+                }
+                old.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals(1, c.getInt(0))
+                }
+            }
+        } finally {
+            reopened.close()
+        }
+    }
+
+    @Test fun aKeptDatabaseNameThatAlreadyExistsIsNotOverwritten() {
+        val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
+        file.parentFile?.mkdirs()
+        store.close()
+        File(file.parentFile, "mingji.db.kept-v14").writeText("earlier")
+        val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
+        try {
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { it.version = 14 }
+            // Opening the helper renames the newer file next to the one already kept.
+            reopened.writableDatabase
+            assertEquals("earlier", File(file.parentFile, "mingji.db.kept-v14").readText())
+            assertTrue(File(file.parentFile, "mingji.db.kept-v14.2").exists())
+        } finally {
+            reopened.close()
+        }
     }
 
     @Test fun actionsAndEventsReadBackTogetherInTimeOrder() {

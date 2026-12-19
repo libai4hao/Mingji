@@ -7,9 +7,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import com.libai4hao.mingji.probe.MonitoringExclusions
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Local record of observed accesses and process starts. Nothing leaves the device.
@@ -102,15 +107,20 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
 
     /**
      * An older build than the one that wrote this database cannot read it, and would fail on every
-     * read rather than once. What is kept here is what this phone observed, so the record starts
-     * over: an older app installed over a newer one opens with an empty history, not a crash.
+     * read rather than once. Before the helper opens a database written by a newer build (a higher
+     * `user_version`), the whole file is renamed aside next to the live one (see [keptDatabaseFile])
+     * and a fresh database takes its place: the older app opens with an empty history, not a crash,
+     * and nothing this phone recorded — including the management audit in `user_action`, which is
+     * promised never to be pruned — is dropped. The kept file can be read with SQLite or copied off
+     * the phone while the app's data directory is accessible.
      *
-     * The tables are rebuilt at this version; the helper then records the current version, and every
-     * step of [onUpgrade] is written to leave a database that already holds its tables and columns
-     * as it is.
+     * The helper calls this only when the on-disk version is still newer than [VERSION] after
+     * [preserveNewerDatabase] ran (for example, another helper in this process opened the newer
+     * file between the check and the open); it rebuilds in place as a last resort so reads still
+     * work, and leaves the newer data to the next process start's rename.
      */
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        android.util.Log.w(TAG, "database at version $oldVersion, this build reads $newVersion: starting the record over")
+        android.util.Log.w(TAG, "database at version $oldVersion, this build reads $newVersion: rebuilding in place")
         val tables = db.rawQuery(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
             null
@@ -120,7 +130,69 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         recordedIdentities.clear()
     }
 
-    /** Lets [prune] find old rows of every table by time alone. */
+    /**
+     * Renames a database written by a newer build aside before [SQLiteOpenHelper] would open it.
+     * `-wal`, `-shm` and `-journal` companions move with the main file so the kept database stays
+     * consistent. Only runs while the helper is about to open for the first time in this object;
+     * the file's own `user_version` is read through SQLite so a version change still living in the
+     * write-ahead log counts too.
+     */
+    override fun getWritableDatabase(): SQLiteDatabase {
+        preserveNewerDatabase()
+        return super.getWritableDatabase()
+    }
+
+    override fun getReadableDatabase(): SQLiteDatabase {
+        preserveNewerDatabase()
+        return super.getReadableDatabase()
+    }
+
+    @Synchronized
+    private fun preserveNewerDatabase() {
+        if (checkedForNewerDatabase) return
+        if (!databaseFile.exists()) {
+            checkedForNewerDatabase = true
+            return
+        }
+        val onDisk = try {
+            SQLiteDatabase.openDatabase(databaseFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version }
+        } catch (e: SQLiteException) {
+            // Leave a file SQLite itself cannot open to SQLiteOpenHelper's own handling.
+            null
+        }
+        if (onDisk == null || onDisk <= VERSION) {
+            checkedForNewerDatabase = true
+            return
+        }
+        val kept = keptDatabaseFile(onDisk)
+        val moves = listOf("", "-wal", "-shm", "-journal").map { File(databaseFile.path + it) }
+            .filter { it.exists() }
+            .map { it to File(kept.path + it.name.removePrefix(databaseFile.name)) }
+        for ((from, to) in moves) {
+            try {
+                Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: IOException) {
+                // Different volume or a file system without atomic rename: fall back to a plain move.
+                Files.move(from.toPath(), to.toPath())
+            }
+        }
+        android.util.Log.w(TAG, "database at version $onDisk, this build reads $VERSION: kept as ${kept.name}, starting the record over")
+        recordedIdentities.clear()
+        checkedForNewerDatabase = true
+    }
+
+    /** Where a database written at [oldVersion] is kept after a downgrade; numbered if that name is taken. */
+    internal fun keptDatabaseFile(oldVersion: Int): File {
+        val base = File(databaseFile.parentFile, "${databaseFile.name}.kept-v$oldVersion")
+        if (!base.exists()) return base
+        var n = 2
+        while (true) {
+            val candidate = File(base.parentFile, "${base.name}.$n")
+            if (!candidate.exists()) return candidate
+            n++
+        }
+    }
+        /** Lets [prune] find old rows of every table by time alone. */
     private fun indexRecordTimes(db: SQLiteDatabase) {
         db.execSQL("CREATE INDEX IF NOT EXISTS call_time ON call (t)")
         db.execSQL("CREATE INDEX IF NOT EXISTS connection_time ON connection (t)")
@@ -726,8 +798,12 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      */
     private val recordedIdentities = java.util.concurrent.ConcurrentHashMap<Int, List<Pair<String, Int>>>()
 
+    private val databaseFile: File = context.getDatabasePath(DATABASE_NAME)
+    @Volatile private var checkedForNewerDatabase = false
+
     private companion object {
         const val TAG = "MingjiStore"
+        const val DATABASE_NAME = "mingji.db"
         const val VERSION = 13
         /** How much of a phone's output or refusal a management log row keeps. */
         const val MAX_ACTION_DETAIL = 4_000

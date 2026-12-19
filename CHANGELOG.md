@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- When an older build opens a database written by a newer one, the newer database file is now renamed aside (`mingji.db.kept-v<version>`) instead of being dropped, so monitoring records and the management audit stay in that file while the older build still starts with an empty history.
+
 - App management now reads the package state back when the shell command's own answer is unclear (it timed out, or exited 0 with failure-looking text), so restore, unsuspend and remove report what the state shows — unconfirmed when the change took effect without a clean answer, not applied when it did not — instead of a plain failure, and the management log records the same.
 
 - The About page, the READMEs and the release-page note now say that uninstalling also removes the install-file backups of apps deleted from Mingji, and that any backup worth keeping should be restored under Apps › Uninstalled first.
