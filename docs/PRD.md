@@ -188,11 +188,11 @@
 
 | 编号 | 需求 | 验收口径 |
 |---|---|---|
-| UPD-01（P0） | 更新检查 | 打开应用时最多每 6 小时检查一次，可关闭；只读取 `release.json` 清单（不调用 GitHub API），来源按 `assets/update/mirrors.json` 顺序尝试（jsDelivr 静态副本 → jsDelivr 镜像分支 `release-assets` 的稳定 `mingji.apk` → GitHub latest release）；清单校验 tag=version、包名、APK 名、大小、SHA-256 后可信；文档须说明该请求会连接 jsDelivr 或 GitHub，可能暴露 IP 与请求时间，但不携带监测记录或统计信息 |
+| UPD-01（P0） | 更新检查 | 打开应用时最多每 6 小时检查一次，可关闭；只读取 `release.json` 清单（不调用 GitHub API），来源按 `assets/update/mirrors.json` 顺序尝试（jsDelivr 镜像分支 `release-assets` 上的 `release.json` → GitHub latest release）；镜像分支的清单与包体 `mingji.apk` 由发布工作流放在同一提交；清单校验 tag=version、包名、APK 名、大小、SHA-256 后可信；文档须说明该请求会连接 jsDelivr 或 GitHub，可能暴露 IP 与请求时间，但不携带监测记录或统计信息 |
 | UPD-02（P0） | 下载与安装 | 仅用户选择更新后下载 APK：优先 jsDelivr 镜像分支 `release-assets` 的稳定 `mingji.apk`，失败回退 GitHub Release 资产；同一次下载的重试保留已接收字节并用 HTTP `Range` 续传（服务端忽略 `Range` 时从头重下，全部来源与重试都失败则清除部分文件）；校验精确大小、SHA-256、包名、版本号与签名证书；系统版本低于 `minSdk` 时不提供更新；校验通过后交系统安装器，安装 Intent 通过 `ClipData` 携带读授权 |
 | UPD-03（P1） | 手动下载页 | 更新弹窗提供「或从 <平台> 下载」和关于页列出下载页；地址来自已发布清单的 `download_pages`，读不到时退回出厂兜底（仅本仓 Releases 页，不含单包链接）；无清单缓存时也能显示兜底页；单条无效页只隐藏自身；当前手动页为 jsDelivr 镜像（蓝奏云于 2026-12-17 停用） |
 | UPD-04（P0） | 镜像配置 | `mirrors.json` 的 `mirrors` 条目只允许 `github`/`direct` 两类 provider，每条可只带清单、只带包或两者；当前包体来源为 jsDelivr 镜像分支 `release-assets` 的稳定 `mingji.apk` 优先、GitHub Release 资产回退；未知 provider、缺 https 地址使整份配置被拒并退回仅 GitHub；`pan123` 为占位且关闭，启用前需解析器与平台凭证 |
-| UPD-05（P1） | 发布清单与下载页回填 | `docs/download-pages.json` 是人工维护下载页的唯一位置；发布时 `release.py verify-apk` 并入 `release.json` 的 `download_pages`；换包后用 `release.py sync-pages` 回填 `docs/release.json` 并刷新 jsDelivr、覆盖 release 资产的 `release.json`；`check_repository.py` 拒绝不一致清单；发布流程用 `release.py notice` 固定把手动下载链接与“签名不兼容/切换前先导出”提示追加到 GitHub Releases 说明；`release.yml` 同步刷新 `release-assets` 分支上的镜像 APK |
+| UPD-05（P1） | 发布清单与下载页回填 | `docs/download-pages.json` 是人工维护下载页的唯一位置；发布时 `release.py verify-apk` 并入 `release.json` 的 `download_pages`；换包后用 `release.py sync-pages` 回填 `docs/release.json`、覆盖 release 资产并触发 `Publish release mirror` 工作流刷新镜像分支与 jsDelivr 缓存；`check_repository.py` 拒绝不一致清单；发布流程用 `release.py notice` 固定把手动下载链接与“签名不兼容/切换前先导出”提示追加到 GitHub Releases 说明；`publish-release.yml` 在草稿公开后经 `release.py verify-published` 校验 APK 与清单，把两者放进 `release-assets` 分支同一次提交并清理缓存 |
 | UPD-06（P1） | 版本与变更记录 | `CHANGELOG.md` 记录用户可见变化，`[Unreleased]` 为待发布；发布提交与 tag 规范见 `CONTRIBUTING.md`；应用内更新说明来自发布清单两语 `release_notes` |
 
 ### 5.7 隐私与安全（SEC）

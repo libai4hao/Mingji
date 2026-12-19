@@ -8,7 +8,8 @@ version, alignment and signing certificate, and writes release.json, the manifes
 offer the update (size, SHA-256 and both languages' notes), next to the APK. It also copies the pages
 a person uses for a hand download from docs/download-pages.json, so the manifest carries the address
 of the package actually uploaded rather than one frozen into the build; `sync-pages` writes the same
-pages into the manifest already committed to docs/ after a package is uploaded.
+pages into the manifest already committed to docs/ after a package is uploaded. `verify-published`
+re-checks the APK and manifest assets of a published release before they are copied to the mirror branch.
 """
 from pathlib import Path
 import argparse
@@ -145,6 +146,35 @@ def download_notice(root=ROOT):
     return "\n".join(zh + en) + "\n"
 
 
+def verify_published(tag, manifest, apk):
+    """The APK and manifest published with a release must still be the pair verify-apk wrote.
+
+    The publish workflow copies these very bytes to the mirror branch and docs/; a hand-replaced
+    asset or a manifest naming another tag, APK or size has to stop here, before anything is mirrored.
+    """
+    data = json.loads(manifest.read_text(encoding='utf-8'))
+    version = tag[1:] if tag.startswith('v') else ''
+    if not version or data.get('tag') != tag or data.get('version_name') != version:
+        raise ValueError(f'Manifest is for {data.get("tag")!r}, not {tag!r}')
+    if data.get('apk') != apk.name:
+        raise ValueError(f'Manifest names APK {data.get("apk")!r}, not {apk.name!r}')
+    size = apk.stat().st_size
+    if data.get('size_bytes') != size:
+        raise ValueError(f'APK size {size} does not match the manifest size_bytes {data.get("size_bytes")!r}')
+    digest = file_digest(apk)
+    if data.get('sha256') != digest:
+        raise ValueError(f'APK SHA-256 {digest} does not match the manifest sha256 {data.get("sha256")!r}')
+    return data
+
+
+def file_digest(path):
+    hasher = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def verify_apk(apk, expected, sdk, certificate):
     analyzer = sdk / 'cmdline-tools/latest/bin/apkanalyzer'
     tools = sorted((sdk / 'build-tools').iterdir())[-1]
@@ -160,11 +190,7 @@ def verify_apk(apk, expected, sdk, certificate):
     fingerprint = certificate.replace(':', '').lower()
     if not re.fullmatch('[a-f0-9]{64}', fingerprint) or [s.lower() for s in signers] != [fingerprint]:
         raise ValueError('Final APK signing certificate does not match the distribution identity')
-    hasher = hashlib.sha256()
-    with apk.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-            hasher.update(chunk)
-    digest = hasher.hexdigest()
+    digest = file_digest(apk)
     return dict(expected, apk=apk.name, size_bytes=apk.stat().st_size, sha256=digest,
                 signing_certificate_sha256=fingerprint)
 
@@ -182,6 +208,10 @@ def main():
     verify.add_argument('--certificate', required=True)
     sub.add_parser('check-body')
     sub.add_parser('notice')
+    published = sub.add_parser('verify-published')
+    published.add_argument('--tag', required=True)
+    published.add_argument('--manifest', type=Path, required=True)
+    published.add_argument('--apk', type=Path, required=True)
     sync = sub.add_parser('sync-pages')
     sync.add_argument('--manifest', type=Path, default=ROOT / DOCS_MANIFEST)
     args = parser.parse_args()
@@ -190,6 +220,9 @@ def main():
         print('Release body has Chinese then English bullets')
     elif args.command == 'notice':
         sys.stdout.write(download_notice())
+    elif args.command == 'verify-published':
+        verify_published(args.tag, args.manifest, args.apk)
+        print('Published APK and manifest describe the same release')
     elif args.command == 'sync-pages':
         manifest_path = args.manifest.resolve()
         manifest = json.loads(manifest_path.read_text(encoding='utf-8'))

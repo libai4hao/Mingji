@@ -143,7 +143,8 @@ MingjiStore（mingji.db）
 打开应用（或手动检查）
   └─ Updates.checkIfDue：自动检查默认开启，距上次检查不足 6 小时直接复用缓存
        └─ 按 mirrors.json 顺序取清单：
-            jsdelivr（provider=direct）→ https://cdn.jsdelivr.net/gh/libai4hao/Mingji@main/docs/release.json
+            jsdelivr（provider=direct）→ https://cdn.jsdelivr.net/gh/libai4hao/Mingji@release-assets/release.json
+            jsdelivr-apk（provider=direct）→ 同一分支同一提交的 https://cdn.jsdelivr.net/gh/libai4hao/Mingji@release-assets/mingji.apk
             github（provider=github） → releases/latest/download/release.json
             pan123（占位，enabled=false，不在 Mirrors.PROVIDERS 白名单）
        └─ ReleaseManifest.parse 校验后才信任：tag = "v" + version_name、
@@ -155,5 +156,5 @@ MingjiStore（mingji.db）
 
 - `Mirrors.PROVIDERS = {"github", "direct"}`：未知 provider 或缺 `https` 地址会让整份 `mirrors.json` 被拒并退回仅 GitHub；每条镜像可只带清单、只带包或两者。
 - 给人点的下载页（如必须浏览器执行脚本的网盘，或直接给 APK 的镜像页）不放进只跑自动解析的清单，而是独立列表：人工唯一维护处是 `docs/download-pages.json`，发布时由 `code/scripts/release.py verify-apk` 并入 `release.json` 的 `download_pages`；App 读到已发布清单后「关于」页与更新弹窗列出这些页面（更新弹窗显示“或从 <名称> 下载”），无清单缓存时退回 `assets/update/mirrors.json` 的 `downloadPages` 出厂兜底（只放本仓 Releases 页，不放会过期的单包地址）。
-- 静态副本与缓存：`docs/release.json` 是当次发布的静态副本（供连得上 `github.com` 但取不到 release 资产的网络先用它判断版本），发布或回填下载页后需刷新 jsDelivr 缓存（`curl https://purge.jsdelivr.net/gh/libai4hao/Mingji@main/docs/release.json`），并用 `gh release upload vX.Y.Z docs/release.json --clobber` 覆盖 release 资产，否则仅剩 GitHub 兜底的网络会拿到旧清单。包体下载优先使用 `mirrors.json` 里的 jsDelivr 镜像地址（`release-assets` 分支的稳定 `mingji.apk`，每次发布由工作流覆盖并刷新缓存），失败后回退清单中的 GitHub 资产；下载中断后同一次下载的重试用 `Range` 续传（全部来源与重试都失败则清除部分文件），完整文件仍按大小、SHA-256、包名、版本与签名校验。
+- 镜像分支与缓存：草稿公开后 `Publish release mirror` 工作流把通过 `verify-apk` 的 `mingji.apk` 与 `release.json` 放进 `release-assets` 分支的同一个提交，一次推送后清理 jsDelivr 上两个地址的缓存，清单与包体不会各自停在不同版本；同时把同一份清单提交到 `docs/release.json`（仓库内快照）并用 `check_repository.py --generated` 核对契约。换下载页后用 `release.py sync-pages` 回填 `docs/release.json`，`gh release upload vX.Y.Z docs/release.json --clobber` 覆盖 release 资产，再触发同工作流刷新镜像分支与缓存，否则仅剩 GitHub 兜底的网络会拿到旧清单。包体下载优先使用 `mirrors.json` 里的 jsDelivr 镜像地址（`release-assets` 分支的稳定 `mingji.apk`），失败后回退清单中的 GitHub 资产；下载中断后同一次下载的重试用 `Range` 续传（全部来源与重试都失败则清除部分文件），完整文件仍按大小、SHA-256、包名、版本与签名校验。
 - 契约保护：`check_repository.py` 校验 `docs/release.json` 的 `tag`/`apk` 命名、`download_pages` 与 `docs/download-pages.json` 逐项一致（提示运行 `release.py sync-pages`），以及 `README.md` 与 `docs/readme/README.en.md` 中的手动下载链接与 `docs/download-pages.json` 一致。

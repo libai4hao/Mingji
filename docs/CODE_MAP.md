@@ -18,7 +18,7 @@ Mingji/
 │   ├── build.gradle.kts / settings.gradle.kts / gradle.properties
 │   └── gradlew / gradlew.bat
 ├── docs/                       # 架构、产品、数据、兼容性、ADR、发布清单、多语言 README 与图片
-├── .github/workflows/          # ci.yml（契约/单测/lint/构建）、release.yml（发布）
+├── .github/workflows/          # ci.yml（契约/单测/lint/构建）、release.yml（标签构建发布）、publish-release.yml（发布后刷新镜像分支/清单/缓存）
 ├── README.md                   # 中文主 README
 ├── CHANGELOG.md                # 变更记录（应用内英文更新说明来源于此）
 ├── CONTRIBUTING.md             # 贡献约定（中英）
@@ -197,11 +197,13 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 |---|---|
 | `code/scripts/check_repository.py` | 仓库契约检查：`version_errors`（AIDL 契约/协议版本、数据库版本与迁移步骤随改动递增）、`localization_errors`（中英字符串键对齐）、`rule_field_errors`（规则文件字段完整性）、`native_provenance_errors`（libadb 溯源哈希）、`readme_errors`（11 语言 README 标题与表格行数同中文版）、`readme_download_errors`（README 手动下载链接与 `docs/download-pages.json` 一致）、`manifest_errors`（`docs/release.json` 的 tag/apk 名及 `download_pages` 与 `docs/download-pages.json` 一致）、`repository_errors`（未跟踪被忽略文件） |
 | `code/scripts/test_repository.py` | 上述契约脚本的自测（13 例） |
-| `code/scripts/release.py` | 发布工具：`identity --tag vX.Y.Z --output DIR`（校验 tag 与 Gradle versionName/versionCode 并生成两语说明）、`verify-apk`（校验签名 APK 的包名/版本/对齐/证书并写 `release.json`，并入 `docs/download-pages.json`）、`check-body`、`sync-pages`（把下载页回填到 `docs/release.json`） |
+| `code/scripts/release.py` | 发布工具：`identity --tag vX.Y.Z --output DIR`（校验 tag 与 Gradle versionName/versionCode 并生成两语说明）、`verify-apk`（校验签名 APK 的包名/版本/对齐/证书并写 `release.json`，并入 `docs/download-pages.json`）、`verify-published`（比对已发布 release 资产的 APK 与清单的大小/SHA-256）、`check-body`、`sync-pages`（把下载页回填到 `docs/release.json`） |
+| `code/scripts/test_release.py` | `release.py` 发布辅助函数的单测 |
 | `code/gradle/libs.versions.toml` | 依赖版本目录（Compose、Kotlin、AGP、Robolectric、Conscrypt/Shizuku 等） |
 | `code/app/build.gradle.kts` | 签名、`abiFilters arm64-v8a`、NDK `28.2.13676358`、CMake `3.22.1`、`BuildConfig.REPOSITORY` 等 |
 | `.github/workflows/ci.yml` | 每次 push/PR：Python 契约单测与 `check_repository.py` → Temurin 17 → `:core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease` |
-| `.github/workflows/release.yml` | 标签发布流水线（release.py 配合的正式发布构建） |
+| `.github/workflows/release.yml` | 标签发布流水线（release.py 配合的正式发布构建；构建签名 APK、生成 release.json 与说明并上传到 Release 资产） |
+| `.github/workflows/publish-release.yml` | 发布草稿公开后（或手动带 tag）：校验 Release 资产里的 APK 与清单，把 `mingji.apk` 与 `release.json` 放进 `release-assets` 分支同一个提交，提交 `docs/release.json` 并校验契约，清理 jsDelivr 缓存 |
 
 ## 8. 测试地图
 
@@ -224,8 +226,8 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 改探针 AIDL / 启动参数 | `core/probe/src/main/aidl/.../IProbeService.aidl`、`ProbeProtocol.kt`、`ProbeLaunch.kt`、`ProbeClient.kt`、`ProbeService.kt` | `ProbeProtocol.VERSION + 1`；契约脚本强制 |
 | 改导出内容 | `data/LogExport.kt` | 单测 `LogExportSummaryTest`、导出说明 `README.txt`、`docs/DATA_MODEL.md` |
 | 改界面某屏 | `ui/` 中对应文件；路由在 `MainActivity.kt` | 两语文案全部走 `strings.xml`；深色主题 |
-| 改更新来源/下载页 | `assets/update/mirrors.json`、`docs/download-pages.json`；`update/Mirrors.kt`、`update/Updates.kt` | `CONTRIBUTING.md`「更新镜像」；`docs/release.json` 用 `release.py sync-pages` 回填 |
-| 发新版本 | 更新版本号与 `CHANGELOG.md` → `release.py identity` → 构建签名 APK → `release.py verify-apk` → 提交 `docs/release.json` → 上传 release 资产与 APK → 刷新 jsDelivr 缓存 | 流程细节见 `code/scripts/release.py` 与 `CONTRIBUTING.md` |
+| 改更新来源/下载页 | `assets/update/mirrors.json`、`docs/download-pages.json`；`update/Mirrors.kt`、`update/Updates.kt` | `CONTRIBUTING.md`「更新镜像」；镜像分支与缓存由 `publish-release.yml` 刷新 |
+| 发新版本 | 更新版本号与 `CHANGELOG.md` → `release.py identity` → 构建签名 APK → `release.py verify-apk` → 提交 `docs/release.json` → 上传 release 资产与 APK → 发布草稿触发 `Publish release mirror` 刷新镜像分支/清单/缓存 | 流程细节见 `code/scripts/release.py`、`CONTRIBUTING.md` 与 `docs/SIGNING.md` |
 | 改后台/权限限制类别 | `data/Restrictions.kt`、`AppBackgroundScreen.kt`、`RestrictionScreen.kt`；探针 `AppAccess.kt` | 回读状态语义（`RestrictionState`）与两语文案 |
 
 ## 10. 文档地图
@@ -240,6 +242,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | [SECURITY](../SECURITY.md) | 威胁模型、信任边界、残余风险、漏洞报告方式 |
 | [ADR](ADR/) | 六个关键决策：只观察、回读或如实说不知道、独立 shell 探针、规则放 JSON、应用管理边界与危险操作分级（0005）、更新分发与镜像策略（0006） |
 | [CONTRIBUTING](../CONTRIBUTING.md) | 构建测试、检查脚本、代码结构、更新镜像、提交规范 |
+| [SIGNING](SIGNING.md) | 发布签名密钥的保管与离线备份、恢复演练、APK Signature Scheme v3 轮换评估 |
 | [LINT_BASELINE](LINT_BASELINE.md) | `lintRelease` 当前基线（0 error / 62 warning / 3 hint）、问题分类与增量判断规则 |
 | [CHANGELOG](../CHANGELOG.md) | 各版本用户可见变化（含 `[Unreleased]`） |
 
