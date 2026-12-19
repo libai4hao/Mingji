@@ -132,6 +132,43 @@ object ReleaseManifest {
     }
 }
 
+/** One open response to an update request: what the check and the download need to read it. */
+interface UpdateConnection {
+    val responseCode: Int
+    /** Whether the response that actually arrived (after redirects) is still HTTPS. */
+    val isHttps: Boolean
+    fun header(name: String): String?
+    fun inputStream(): java.io.InputStream
+    fun disconnect()
+}
+
+/** Opens update requests; tests substitute a fake to drive check and download without a network. */
+interface UpdateFetcher {
+    fun open(url: String, readMs: Int, rangeStart: Long, connectMs: Int): UpdateConnection
+}
+
+/** HTTPS only, following GitHub's redirect to its download host; identifies only as the app. */
+internal object HttpUpdateFetcher : UpdateFetcher {
+    override fun open(url: String, readMs: Int, rangeStart: Long, connectMs: Int): UpdateConnection {
+        require(url.startsWith("https://")) { "updates are fetched over HTTPS only" }
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = connectMs
+            readTimeout = readMs
+            instanceFollowRedirects = true
+            useCaches = false
+            setRequestProperty("User-Agent", "Mingji-AppUpdate/${BuildConfig.VERSION_NAME}")
+            if (rangeStart > 0L) setRequestProperty("Range", "bytes=$rangeStart-")
+        }
+        return object : UpdateConnection {
+            override val responseCode: Int get() = connection.responseCode
+            override val isHttps: Boolean get() = connection.url.protocol == "https"
+            override fun header(name: String): String? = connection.getHeaderField(name)
+            override fun inputStream(): java.io.InputStream = connection.inputStream
+            override fun disconnect() = connection.disconnect()
+        }
+    }
+}
+
 /**
  * Checks for, downloads and installs a newer release. A check reads one file, release.json, published
  * with each GitHub release (never GitHub's API): when the user asks, and on opening the app at most
@@ -141,8 +178,13 @@ object ReleaseManifest {
 class Updates(
     private val context: Context,
     private val repository: String = BuildConfig.REPOSITORY,
-    private val mirrors: List<Mirror>? = null
+    private val mirrors: List<Mirror>? = null,
+    private val fetcher: UpdateFetcher = HttpUpdateFetcher,
+    /** Tests substitute the whole-file gate so no signed APK is needed. */
+    private val verifyDownloaded: ((File, ReleaseInfo) -> Boolean)? = null
 ) {
+    private fun acceptsDownload(apk: File, release: ReleaseInfo): Boolean =
+        verifyDownloaded?.invoke(apk, release) ?: verifyDownload(apk, release, ::isUpgradeOfThisApp)
     /** Read on first use: the list is a small asset, and a build without one falls back to GitHub. */
     private val configured by lazy { mirrors ?: Mirrors.builtIn(context) }
     val enabled: Boolean get() = repository.isNotBlank() || configured.any { it.provider != "github" }
@@ -250,14 +292,18 @@ class Updates(
     private val githubManifest get() = "https://github.com/$repository/releases/latest/download/release.json"
 
     /** Reads one manifest, saying plainly whether the source has no release or could not be read. */
-    private fun readManifest(url: String, timeoutMs: Int): String =
-        get(url, timeoutMs, connectMs = timeoutMs).use { c ->
-        val code = c.responseCode
-        requireHttps(c)
-        when {
-            code == HttpURLConnection.HTTP_NOT_FOUND -> throw ManifestMissing(url)
-            code in 200..299 -> c.inputStream.use { readBounded(it, MAX_MANIFEST_BYTES) }
-            else -> throw IOException("HTTP $code")
+    private fun readManifest(url: String, timeoutMs: Int): String {
+        val c = fetcher.open(url, timeoutMs, 0L, timeoutMs)
+        try {
+            val code = c.responseCode
+            requireHttps(c)
+            return when {
+                code == HttpURLConnection.HTTP_NOT_FOUND -> throw ManifestMissing(url)
+                code in 200..299 -> c.inputStream().use { readBounded(it, MAX_MANIFEST_BYTES) }
+                else -> throw IOException("HTTP $code")
+            }
+        } finally {
+            c.disconnect()
         }
     }
 
@@ -288,15 +334,16 @@ class Updates(
         var existing = if (target.isFile) target.length() else 0L
         if (existing > release.sizeBytes) { target.delete(); existing = 0L }
         if (existing == release.sizeBytes) {
-            if (verifyDownload(target, release)) return true
+            if (acceptsDownload(target, release)) return true
             target.delete(); existing = 0L
         }
-        get(url, READ_FILE_MS, existing).use { c ->
-            val code = c.responseCode
-            requireHttps(c)
+        val connection = fetcher.open(url, READ_FILE_MS, existing, CONNECT_MS)
+        try {
+            val code = connection.responseCode
+            requireHttps(connection)
             val append = when (code) {
                 HttpURLConnection.HTTP_PARTIAL -> {
-                    val start = contentRangeStart(c.getHeaderField("Content-Range"))
+                    val start = contentRangeStart(connection.header("Content-Range"))
                     if (existing == 0L || start != existing) {
                         target.delete()
                         throw IOException("unexpected Content-Range")
@@ -309,7 +356,7 @@ class Updates(
             }
             var received = existing
             onProgress(received, release.sizeBytes)
-            c.inputStream.use { input ->
+            connection.inputStream().use { input ->
                 FileOutputStream(target, append).use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
@@ -330,15 +377,13 @@ class Updates(
             if (received < release.sizeBytes || target.length() != release.sizeBytes) {
                 throw IOException("download ended at $received of ${release.sizeBytes} bytes")
             }
+        } finally {
+            connection.disconnect()
         }
-        val ok = verifyDownload(target, release)
+        val ok = acceptsDownload(target, release)
         if (!ok) target.delete()
         return ok
     }
-
-    /** The whole file has to match the manifest before the installer ever sees it. */
-    private fun verifyDownload(apk: File, release: ReleaseInfo): Boolean =
-        verifyDownload(apk, release, ::isUpgradeOfThisApp)
 
     /** The APK URLs, in the order the configuration puts them, with the release's own last. */
     private fun apkSources(release: ReleaseInfo): List<String> = buildList {
@@ -385,31 +430,11 @@ class Updates(
     }.getOrDefault(false)
 
     /**
-     * HTTPS only, following GitHub's redirect to its download host; identifies only as the app.
-     *
-     * The waits are short on purpose. Where a host is reachable but its file host is not, the request
-     * sits until the read wait runs out, and a check that takes half a minute reads as the app hanging
-     * rather than a source that does not answer. The package download keeps the longer wait, since a
-     * big file over a slow connection is a different thing from a twelve-kilobyte one that never comes.
-     */
-    private fun get(url: String, readMs: Int = READ_FILE_MS, rangeStart: Long = 0L, connectMs: Int = CONNECT_MS): HttpURLConnection {
-        require(url.startsWith("https://")) { "updates are fetched over HTTPS only" }
-        return (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = connectMs
-            readTimeout = readMs
-            instanceFollowRedirects = true
-            useCaches = false
-            setRequestProperty("User-Agent", "Mingji-AppUpdate/${BuildConfig.VERSION_NAME}")
-            if (rangeStart > 0L) setRequestProperty("Range", "bytes=$rangeStart-")
-        }
-    }
-
-    /**
-     * Checks the scheme again once the response is in: HttpURLConnection follows a redirect to http://
+     * Checks the scheme again once the response is in: an HTTP client follows a redirect to http://
      * as readily as to https://, so checking the URL asked for is not enough to keep the fetch encrypted.
      */
-    private fun requireHttps(connection: HttpURLConnection) {
-        if (connection.url.protocol != "https") throw IOException("updates are fetched over HTTPS only: ${connection.url}")
+    private fun requireHttps(connection: UpdateConnection) {
+        if (!connection.isHttps) throw IOException("updates are fetched over HTTPS only")
     }
 
     private companion object {
@@ -425,8 +450,6 @@ class Updates(
         const val MAX_MANIFEST_BYTES = 256 * 1024
         const val READ_FILE_MS = 45_000
     }
-
-    private inline fun <T> HttpURLConnection.use(block: (HttpURLConnection) -> T): T = try { block(this) } finally { disconnect() }
 }
 
 /** A source that answered, and holds no release at all: not an error, just nothing there yet. */
