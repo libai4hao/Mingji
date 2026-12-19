@@ -54,6 +54,11 @@ jobs:
       # Kept at v5: v6 places the caching component under Gradle's proprietary
       # terms, which an Apache-2.0 project should not accept implicitly.
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+      - name: Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"
       - name: Validate tagged source and release identity
         env:
           GH_TOKEN: ${{ github.token }}
@@ -90,11 +95,11 @@ jobs:
           echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           chmod 600 "$RUNNER_TEMP/release.jks"
           # Use the same stable build-tools version for signing and verification.
-          tools="$ANDROID_HOME/build-tools/35.0.0"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
           test -x "$tools/apksigner"
           sdk="$RUNNER_TEMP/release-sdk"
           mkdir -p "$sdk/build-tools" "$sdk/cmdline-tools"
-          ln -s "$tools" "$sdk/build-tools/35.0.0"
+          ln -s "$tools" "$sdk/build-tools/37.0.0"
           ln -s "$ANDROID_HOME/cmdline-tools/latest" "$sdk/cmdline-tools/latest"
           apk="$RUNNER_TEMP/release/mingji-${RELEASE_TAG#v}.apk"
           "$tools/zipalign" -P 16 -f 4 code/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"

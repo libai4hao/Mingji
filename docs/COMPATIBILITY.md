@@ -8,9 +8,11 @@
 |---|---|
 | 最低系统 | Android 11（API 30） |
 | 目标系统 | Android 16（API 36） |
-| 编译 | `compileSdk = 36`、`targetSdk = 36`，JDK 17 |
+| 编译 | `compileSdk = 37`（minor 2，build-tools `37.0.0`）、`targetSdk = 36`，JDK 17；AGP `9.5.3`、Gradle `9.9.4`、Kotlin `2.5.0`（AGP 内置 Kotlin） |
 | 机型 | 64 位 ARM（`arm64-v8a`） |
 | 语言 | 中文、英文 |
+
+`compileSdk` 领先 `targetSdk` 一个版本是为使用最新 AndroidX（Compose 1.13.1 等要求至少 37.1）；运行时行为仍按 Android 16（API 36）选择加入，升级到 Android 17 行为前需单独评估与真机走查。
 
 更新包会校验目标系统的 `minSdk`：系统版本低于安装包要求时不提供更新。
 
