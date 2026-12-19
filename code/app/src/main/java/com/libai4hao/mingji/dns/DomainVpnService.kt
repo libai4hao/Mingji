@@ -211,7 +211,8 @@ class DomainVpnService : VpnService() {
         val buffer = ByteArray(MAX_PACKET)
         while (!Thread.currentThread().isInterrupted) {
             val n = runCatching { input.read(buffer) }.getOrElse { return }
-            if (n <= 0) continue
+            if (n < 0) return // end of the interface: looping on it would spin until the thread is interrupted
+            if (n == 0) continue
             val datagram = DnsPacket.readUdp4(buffer, n)
             if (datagram != null) {
                 if (datagram.dstPort == 53 && datagram.dst.contentEquals(DNS_IP_BYTES)) submit { answerUdp(datagram) }
