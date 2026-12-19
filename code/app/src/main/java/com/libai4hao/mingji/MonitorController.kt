@@ -536,12 +536,6 @@ class MonitorController(
             )
             return answer
         }
-        fun detailOf(r: JSONObject?): String? {
-            r ?: return null
-            val output = r.optString("output").takeIf { it.isNotEmpty() }
-            val vendor = r.optString("vendor").takeIf { it.isNotEmpty() && it != output }
-            return listOfNotNull(output, vendor).joinToString("\n").take(4_000).ifEmpty { null }
-        }
         val first = managedNow(pkg)
         auditUid = first?.facts?.uid ?: first?.backup?.uid ?: -1
         if (first?.let { action in it.actions } != true) return@withContext record(ManageResult(ManageStatus.FAILED))
@@ -594,7 +588,7 @@ class MonitorController(
                 // come back, even when the command timed out, so an identity is recorded whenever the
                 // change was attempted; attempts that never ran leave it empty.
                 val identity = response?.let { Management.recordedIdentity(it.optBoolean("root")) }
-                val detail = detailOf(response)
+                val detail = ManageAnswers.detailOf(response)
                 if (!ok) return@withTimeoutOrNull record(
                     ManageResult(
                         status,
@@ -633,90 +627,18 @@ class MonitorController(
         service: com.libai4hao.mingji.probe.IProbeService, pkg: String, action: ManageAction, backupIdentity: String = "",
         keepData: Boolean = true, resetUpdates: Boolean = false, before: PackageFacts? = null
     ): JSONObject? {
-        val result = changeAsRoot(service, pkg, action)
-            ?: runCatching {
-                JSONObject(service.managePackage(action.id, pkg, backupIdentity, keepData, resetUpdates))
-            }.getOrNull()
+        val rootSelected = access.method.value.let {
+            it == AccessMethod.ROOT || (it == AccessMethod.SHIZUKU && access.shizuku.refresh().root)
+        }
+        val result = ManageAnswers.changeAsRoot(
+            service, pkg, action, Process.myUid() / PER_USER_RANGE, rootSelected, access::asRoot
+        ) ?: runCatching {
+            JSONObject(service.managePackage(action.id, pkg, backupIdentity, keepData, resetUpdates))
+        }.getOrNull()
         if (result != null) return result
         // A disconnected probe may have already sent the change. Do not start another attempt: read the
         // package state back and report what it says, as after any other change (ADR 0002).
-        return lostAnswer(service, pkg, action, resetUpdates, before)
-    }
-
-    /**
-     * The answer to a change whose own answer was lost, decided by the state read back. A state that
-     * could not be read is unconfirmed, and so is the one the action asked for: the monitor's own account
-     * of what it did is missing, so nothing is recorded as done. A state that is exactly as it was was
-     * never changed; any other did not take effect as asked.
-     */
-    private fun lostAnswer(
-        service: com.libai4hao.mingji.probe.IProbeService, pkg: String, action: ManageAction,
-        resetUpdates: Boolean, before: PackageFacts?
-    ): JSONObject {
-        val state = runCatching { JSONObject(service.packageState(pkg, false)) }.getOrNull()
-            ?: return JSONObject().put("ok", false).put("failure", PackageChangeFailure.UNVERIFIED.name)
-        val installed = state.opt("installed") as? Boolean
-        val enabled = state.opt("enabled") as? Boolean
-        val suspended = state.opt("suspended") as? Boolean
-        val reached = when (action) {
-            ManageAction.DISABLE -> enabled == false
-            ManageAction.ENABLE -> enabled == true
-            ManageAction.UNSUSPEND -> suspended == false
-            ManageAction.UNINSTALL, ManageAction.REMOVE, ManageAction.REMOVE_SYSTEM -> installed != true
-            ManageAction.RESTORE, ManageAction.REINSTALL -> installed == true
-        }
-        val unchanged = before != null && installed == before.installed && enabled == !before.disabled &&
-            suspended == before.suspendedByShell
-        val failure = when {
-            reached -> PackageChangeFailure.UNVERIFIED
-            // The updates were taken off for every user, and the app is still there.
-            action == ManageAction.REMOVE_SYSTEM && resetUpdates && installed == true -> PackageChangeFailure.RESET_ONLY
-            unchanged -> null
-            else -> PackageChangeFailure.NOT_APPLIED
-        }
-        return JSONObject().put("ok", false).apply { failure?.let { put("failure", it.name) } }
-    }
-
-    /**
-     * pm disable as root sets the system's own DISABLED state, which the shell cannot set and some
-     * phones refuse the shell's DISABLED_USER for; some phones refuse the shell removing their
-     * preinstalled apps too. The same commands as the shell's run as root, for this user only, and the
-     * monitor then reads the result back. Freeze and enable keep verifying after an uncertain Root response.
-     */
-    private fun changeAsRoot(service: com.libai4hao.mingji.probe.IProbeService, pkg: String, action: ManageAction): org.json.JSONObject? {
-        if (!Management.isPackageName(pkg)) return null
-        val user = Process.myUid() / PER_USER_RANGE
-        val command = when (action) {
-            ManageAction.DISABLE -> "pm disable --user $user $pkg"
-            ManageAction.ENABLE -> "pm enable --user $user $pkg"
-            ManageAction.REMOVE -> "pm uninstall -k --user $user $pkg"
-            ManageAction.RESTORE -> "cmd package install-existing --user $user $pkg"
-            else -> return null
-        }
-        val checkRunning = action == ManageAction.DISABLE || action == ManageAction.REMOVE
-        val method = access.method.value
-        val rootSelected = method == AccessMethod.ROOT || (method == AccessMethod.SHIZUKU && access.shizuku.refresh().root)
-        if (!rootSelected) return null
-        val output = access.asRoot(command, ROOT_COMMAND_MS)
-        // null means the root request may have timed out or lost its response after execution.
-        // Keep this path authoritative: verify the resulting state below, but never fall back to
-        // a second shell command while the first root command's outcome is uncertain.
-        val result = JSONObject().put("output", output.orEmpty().take(MAX_COMMAND_OUTPUT)).put("root", true)
-        output?.let(PackageChangeFailure::fromCommandOutput)?.let { return result.put("ok", false).put("failure", it.name) }
-        val state = runCatching { org.json.JSONObject(service.packageState(pkg, checkRunning)) }.getOrNull()
-            ?.takeIf { it.has("enabled") }
-            ?: return result.put("ok", false).put("failure", PackageChangeFailure.UNVERIFIED.name)
-        val installed = state.optBoolean("installed")
-        val enabled = state.optInt("enabled", -1)
-        val applied = when (action) {
-            ManageAction.DISABLE -> installed && Management.isDisabled(enabled)
-            ManageAction.ENABLE -> installed && enabled == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            ManageAction.REMOVE -> !installed
-            else -> installed
-        }
-        if (!applied) return result.put("ok", false).put("failure",
-            if (output == null) PackageChangeFailure.UNVERIFIED.name else PackageChangeFailure.NOT_APPLIED.name)
-        return result.put("ok", true).apply { (state.opt("running") as? Boolean)?.let { put("running", it) } }
+        return ManageAnswers.lostAnswer(service, pkg, action, resetUpdates, before)
     }
 
     /**
@@ -1952,6 +1874,10 @@ class MonitorController(
         const val PROBE_SHELL_MS = 30_000L
         /** A background read runs three platform commands, each bounded on the monitor's side; this bounds the page. */
         const val BACKGROUND_READ_TIMEOUT_MS = 60_000L
+        /** One user has this many UIDs in the range Android assigns to apps. */
+        const val PER_USER_RANGE = 100_000
+        /** How long a change waits for another one to finish; past it the change is not attempted at all. */
+        const val MANAGE_LOCK_TIMEOUT_MS = 120_000L
         /** One package-manager pass over every installed app, on a phone with several hundred of them. */
         const val PERMISSION_OVERVIEW_TIMEOUT_MS = 30_000L
         /** Reading back each change reads one app's grants and state per entry, a command or two each. */
@@ -1966,11 +1892,6 @@ class MonitorController(
             val a = org.json.JSONArray(json ?: return emptySet())
             (0 until a.length()).map { a.getJSONObject(it).getString("pkg") }.toSet()
         }.getOrDefault(emptySet())
-                const val ROOT_COMMAND_MS = 60_000L
-        /** How long a change waits for another one to finish; past it the change is not attempted at all. */
-        const val MANAGE_LOCK_TIMEOUT_MS = 120_000L
-        const val MAX_COMMAND_OUTPUT = 4_000
-        const val PER_USER_RANGE = 100_000
         const val KEY_AUTO_REFREEZE = "auto_refreeze"
         const val KEY_NOTICE_PERSISTENT = "notice_persistent"
         const val KEY_NOTICE_SUMMARY = "notice_summary"

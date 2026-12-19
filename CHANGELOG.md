@@ -7,6 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 - Build tooling moved to AGP 9.5.3 (built-in Kotlin, the `kotlin-android` plugin is gone), Gradle 9.9.4, Kotlin 2.5.0, `compileSdk` 37.2 with build-tools 37.0.0, and the newest AndroidX libraries (Compose BOM 2026.12.00, core-ktx 1.20.0, lifecycle 2.11.1, coroutines 1.11.0). `targetSdk` stays at 36 (Android 16), so runtime behaviour is unchanged until an Android 17 walkthrough; edge-to-edge, predictive back, no orientation locks and 16 KB page aligned native libraries already cover the Android 16 behaviour changes, whose device walkthrough is still pending. CI and the release workflow install the matching SDK packages, and the release workflow signs with build-tools 37.0.0.
+- Tests now run on Robolectric 4.18.1 (the SDK 34 runtime jar is unchanged), and the lint baseline no longer reports a newer Robolectric version.
+- The package-management answer rules (keeping reply output, reading the state back after a lost answer, verifying the root path's own command) moved out of `MonitorController` into `ManageAnswers` with their own tests.
 - The package-list cache moved out of `MonitorController` into `ShellCatalogCache`.
 - Publishing a release now also checks that the new manifest keeps the same package name and signing certificate as the published `docs/release.json`, and prereleases are kept off the jsDelivr mirror.
 - The Chinese README now says updates download from the jsDelivr mirror first and fall back to GitHub Releases, matching the app and PRD.
