@@ -60,6 +60,10 @@ android {
         buildConfig = true
         aidl = true
     }
+    testOptions {
+        // Robolectric tests build the real controller, which loads the bundled rule files as assets.
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
