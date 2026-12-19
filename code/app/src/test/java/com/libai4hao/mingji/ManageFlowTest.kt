@@ -1,0 +1,194 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.libai4hao.mingji
+
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import com.libai4hao.mingji.access.Access
+import com.libai4hao.mingji.adb.AirModeNotificationController
+import com.libai4hao.mingji.adb.AirModePairingManager
+import com.libai4hao.mingji.adb.NetworkAdb
+import com.libai4hao.mingji.adb.PairingLog
+import com.libai4hao.mingji.data.AccessRules
+import com.libai4hao.mingji.data.ManageAction
+import com.libai4hao.mingji.data.MingjiStore
+import com.libai4hao.mingji.data.MonitoringPreferences
+import com.libai4hao.mingji.probe.IProbeService
+import com.libai4hao.mingji.probe.ProbeClient
+import java.io.File
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * The management flow through the controller with a fake monitor: what is sent, in what order, and
+ * what the audit row says when the change succeeds, fails before reaching the monitor, or loses its
+ * answer and has to be settled by reading the package state back (ADR 0002 / ADR 0005).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ManageFlowTest {
+    private val pkg = "com.example.chat"
+    private val context get() = RuntimeEnvironment.getApplication()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private lateinit var store: MingjiStore
+    private lateinit var controller: MonitorController
+
+    @Before fun installPackageAndBuildController() {
+        val pm = context.packageManager
+        val app = ApplicationInfo().apply {
+            packageName = pkg
+            uid = 10123
+            enabled = true
+            flags = ApplicationInfo.FLAG_INSTALLED or ApplicationInfo.FLAG_HAS_CODE
+        }
+        val info = PackageInfo().apply {
+            packageName = pkg
+            applicationInfo = app
+            firstInstallTime = System.currentTimeMillis()
+            longVersionCode = 1
+        }
+        shadowOf(pm).installPackage(info)
+
+        val log = PairingLog(File(context.filesDir, "logs/adb.log"))
+        val pairing = AirModePairingManager(context, scope, AirModeNotificationController(context, log), log)
+        val networkAdb = NetworkAdb(context, scope, log)
+        val probe = ProbeClient(context)
+        val rules = AccessRules.load(context)
+        val monitoring = MonitoringPreferences(context)
+        store = MingjiStore(context, monitoring.exclusions)
+        val access = Access(context)
+        controller = MonitorController(context, scope, pairing, networkAdb, probe, rules, store, access, monitoring,
+            probeService = { service })
+    }
+
+    private var service: IProbeService? = null
+
+    @After fun close() {
+        scope.cancel()
+        store.close()
+    }
+
+    private fun fakeService(onManage: (String, String) -> String?, onState: (String, Boolean) -> String? = { _, _ -> null }): IProbeService =
+        Proxy.newProxyInstance(IProbeService::class.java.classLoader, arrayOf(IProbeService::class.java),
+            object : InvocationHandler {
+                override fun invoke(proxy: Any?, method: Method, args: Array<out Any?>?): Any? = when (method.name) {
+                    "managePackage" -> onManage(args?.get(0) as String, args[1] as String)
+                    "packageState" -> onState(args?.get(0) as String, args?.get(1) as Boolean)
+                    "toString" -> "FakeProbeService"
+                    "hashCode" -> System.identityHashCode(proxy)
+                    "equals" -> proxy === args?.firstOrNull()
+                    else -> when (method.returnType) {
+                        Boolean::class.javaPrimitiveType -> false
+                        Int::class.javaPrimitiveType -> 0
+                        Long::class.javaPrimitiveType -> 0L
+                        else -> null
+                    }
+                }
+            }) as IProbeService
+
+    @Test fun aDisableCallsTheMonitorOnceAndRecordsTheAuditRow() = runBlocking {
+        val calls = mutableListOf<String>()
+        service = fakeService(onManage = { action, _ ->
+            calls += action
+            """{"ok":true,"output":"Package $pkg new state: disabled-user","running":false}"""
+        })
+        val result = controller.manage(pkg, ManageAction.DISABLE)
+        assertEquals(MonitorController.ManageStatus.DISABLED, result.status)
+        assertEquals(false, result.running)
+        assertEquals(listOf("disable"), calls)
+        val row = store.managementLog(0, Long.MAX_VALUE).single()
+        assertEquals("disable", row.action)
+        assertEquals("disable", row.requested)
+        assertTrue(row.ok)
+        assertEquals("DISABLED", row.result)
+        assertEquals("shell", row.identity)
+        assertEquals("user", row.scope)
+        assertEquals(true, row.keepData)
+        assertEquals(false, row.resetUpdates)
+        assertTrue(row.detail!!.contains("disabled-user"))
+    }
+
+    @Test fun anUninstallWhoseBackupCannotBeMadeNeverReachesTheMonitorAndIsAudited() = runBlocking {
+        val calls = mutableListOf<String>()
+        service = fakeService(onManage = { action, _ -> calls += action; """{"ok":true}""" })
+        val result = controller.manage(pkg, ManageAction.UNINSTALL)
+        assertEquals(MonitorController.ManageStatus.BACKUP_NOT_CREATED, result.status)
+        assertTrue(calls.isEmpty())
+        val row = store.managementLog(0, Long.MAX_VALUE).single()
+        assertEquals("uninstall", row.action)
+        assertEquals("uninstall", row.requested)
+        assertFalse(row.ok)
+        assertEquals("BACKUP_NOT_CREATED", row.result)
+        assertNull(row.identity)
+        val backups = File(context.getExternalFilesDir(null), "backups/$pkg")
+        assertFalse(backups.exists())
+    }
+
+    @Test fun aLostAnswerThatTookEffectIsUnverifiedNotDone() = runBlocking {
+        var stateReads = 0
+        service = fakeService(
+            onManage = { _, _ -> throw IllegalStateException("monitor died") },
+            onState = { _, checkRunning ->
+                stateReads++
+                assertFalse(checkRunning)
+                """{"installed":true,"enabled":false,"suspended":false}"""
+            }
+        )
+        val result = controller.manage(pkg, ManageAction.DISABLE)
+        assertEquals(MonitorController.ManageStatus.UNVERIFIED, result.status)
+        assertEquals(1, stateReads)
+        val row = store.managementLog(0, Long.MAX_VALUE).single()
+        assertEquals("disable", row.action)
+        assertFalse(row.ok)
+        assertEquals("UNVERIFIED", row.result)
+        assertEquals("shell", row.identity)
+    }
+
+    @Test fun aLostAnswerThatChangedNothingIsAuditedAsFailed() = runBlocking {
+        var stateReads = 0
+        service = fakeService(
+            onManage = { _, _ -> throw IllegalStateException("monitor died") },
+            onState = { _, _ ->
+                stateReads++
+                """{"installed":true,"enabled":true,"suspended":false}"""
+            }
+        )
+        val result = controller.manage(pkg, ManageAction.DISABLE)
+        assertEquals(MonitorController.ManageStatus.FAILED, result.status)
+        assertEquals(1, stateReads)
+        val row = store.managementLog(0, Long.MAX_VALUE).single()
+        assertFalse(row.ok)
+        assertEquals("FAILED", row.result)
+        assertEquals("disable", row.action)
+        assertEquals("shell", row.identity)
+    }
+
+    @Test fun anUnreadableStateAfterALostAnswerIsUnverified() = runBlocking {
+        service = fakeService(
+            onManage = { _, _ -> throw IllegalStateException("monitor died") },
+            onState = { _, _ -> throw IllegalStateException("no monitor") }
+        )
+        val result = controller.manage(pkg, ManageAction.DISABLE)
+        assertEquals(MonitorController.ManageStatus.UNVERIFIED, result.status)
+        assertEquals("UNVERIFIED", store.managementLog(0, Long.MAX_VALUE).single().result)
+    }
+}

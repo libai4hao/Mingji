@@ -95,7 +95,9 @@ class MonitorController(
     private val rules: AccessRules,
     private val store: MingjiStore,
     val access: com.libai4hao.mingji.access.Access,
-    private val monitoring: MonitoringPreferences
+    private val monitoring: MonitoringPreferences,
+    /** The live monitor handle; tests hand in a fake service without a probe process. */
+    private val probeService: () -> com.libai4hao.mingji.probe.IProbeService? = { probe.service.value }
 ) {
     enum class Busy { STARTING, STOPPING }
     /**
@@ -873,7 +875,7 @@ class MonitorController(
      * session, show the persistent notice and may turn Wireless debugging back on, none of which the
      * user asked for by changing one app.
      */
-    private fun ensureMonitor(): com.libai4hao.mingji.probe.IProbeService? = probe.service.value
+    private fun ensureMonitor(): com.libai4hao.mingji.probe.IProbeService? = probeService()
 
     /** Throws away the backup of a deleted app; it can no longer be installed again from here. */
     suspend fun discardBackup(pkg: String) = withContext(Dispatchers.IO) {
