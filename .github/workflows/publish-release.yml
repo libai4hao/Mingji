@@ -47,7 +47,8 @@ jobs:
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$assets" \
             --pattern "mingji-${version}.apk" --pattern "release.json"
           python3 code/scripts/release.py verify-published --tag "$RELEASE_TAG" \
-            --manifest "$assets/release.json" --apk "$assets/mingji-${version}.apk"
+            --manifest "$assets/release.json" --apk "$assets/mingji-${version}.apk" \
+            --trusted docs/release.json
       - name: Record the manifest in docs and check the repository contracts
         run: |
           set -euo pipefail

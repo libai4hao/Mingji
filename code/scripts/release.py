@@ -146,13 +146,22 @@ def download_notice(root=ROOT):
     return "\n".join(zh + en) + "\n"
 
 
-def verify_published(tag, manifest, apk):
+def verify_published(tag, manifest, apk, trusted=None):
     """The APK and manifest published with a release must still be the pair verify-apk wrote.
 
     The publish workflow copies these very bytes to the mirror branch and docs/; a hand-replaced
     asset or a manifest naming another tag, APK or size has to stop here, before anything is mirrored.
+    With [trusted] (the manifest already on main) the app identity in it -- package name and signing
+    certificate -- also has to match, so replacing both release assets together cannot change who
+    signs the update the mirror serves.
     """
     data = json.loads(manifest.read_text(encoding='utf-8'))
+    if trusted is not None:
+        anchor = json.loads(trusted.read_text(encoding='utf-8'))
+        for key in ('package', 'signing_certificate_sha256'):
+            expected = anchor.get(key)
+            if not expected or data.get(key) != expected:
+                raise ValueError(f'Manifest {key} {data.get(key)!r} does not match the published identity {expected!r}')
     version = tag[1:] if tag.startswith('v') else ''
     if not version or data.get('tag') != tag or data.get('version_name') != version:
         raise ValueError(f'Manifest is for {data.get("tag")!r}, not {tag!r}')
@@ -212,6 +221,7 @@ def main():
     published.add_argument('--tag', required=True)
     published.add_argument('--manifest', type=Path, required=True)
     published.add_argument('--apk', type=Path, required=True)
+    published.add_argument('--trusted', type=Path, help='published manifest whose package and signing identity must not change')
     sync = sub.add_parser('sync-pages')
     sync.add_argument('--manifest', type=Path, default=ROOT / DOCS_MANIFEST)
     args = parser.parse_args()
@@ -221,7 +231,7 @@ def main():
     elif args.command == 'notice':
         sys.stdout.write(download_notice())
     elif args.command == 'verify-published':
-        verify_published(args.tag, args.manifest, args.apk)
+        verify_published(args.tag, args.manifest, args.apk, args.trusted)
         print('Published APK and manifest describe the same release')
     elif args.command == 'sync-pages':
         manifest_path = args.manifest.resolve()

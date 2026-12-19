@@ -53,6 +53,29 @@ class PublishedReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "names APK"):
             release.verify_published("v1.2.3", path, apk)
 
+    def trusted_manifest(self, root, **changes):
+        data = {
+            "package": "com.libai4hao.mingji",
+            "signing_certificate_sha256": "a" * 64,
+        }
+        data.update(changes)
+        path = root / "trusted.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    def test_the_published_package_and_signer_are_anchored_to_the_existing_manifest(self):
+        path, apk = self.assets(package="com.libai4hao.mingji", signing_certificate_sha256="a" * 64)
+        trusted = self.trusted_manifest(path.parent)
+        self.assertEqual("v1.2.3", release.verify_published("v1.2.3", path, apk, trusted)["tag"])
+
+    def test_a_changed_package_or_signer_is_refused(self):
+        path, apk = self.assets(package="com.example.other", signing_certificate_sha256="a" * 64)
+        with self.assertRaisesRegex(ValueError, "package"):
+            release.verify_published("v1.2.3", path, apk, self.trusted_manifest(path.parent))
+        path, apk = self.assets(package="com.libai4hao.mingji", signing_certificate_sha256="b" * 64)
+        with self.assertRaisesRegex(ValueError, "signing_certificate_sha256"):
+            release.verify_published("v1.2.3", path, apk, self.trusted_manifest(path.parent))
+
 
 if __name__ == "__main__":
     unittest.main()
