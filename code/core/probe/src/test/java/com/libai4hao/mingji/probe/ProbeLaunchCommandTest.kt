@@ -92,6 +92,17 @@ class ProbeLaunchCommandTest {
     }
 
     @Test
+    fun theLooserComponentShapeStillRefusesWhatTheSystemNeverWrites() {
+        // Names read from system output may be one segment (the framework package is `android`).
+        for (name in listOf("android", "com.libai4hao.mingji", "com.x_1.y2")) {
+            assertTrue(name, ProbeProtocol.isComponentPackageName(name))
+        }
+        for (name in listOf("", "1android", "com..x", "com.x/../y", "com.x y", "com.x\n", "com.exa-mple.x")) {
+            assertFalse(name, ProbeProtocol.isComponentPackageName(name))
+        }
+    }
+
+    @Test
     fun aQuoteInAPathSurvivesTheShell() {
         assertEquals("'a'\\''b'", ProbeLaunch.quote("a'b"))
     }

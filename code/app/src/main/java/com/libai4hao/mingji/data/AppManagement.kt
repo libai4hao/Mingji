@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import com.libai4hao.mingji.probe.ProbeProtocol
 import org.json.JSONObject
 
 /** What the user may do to an app; [id] is what the monitor and the action log call it. */
@@ -229,13 +230,11 @@ object Management {
         else -> false
     }
 
-    private val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
-    private val CATALOG_PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*")
-
     /** A package name, and so safe as a directory name. */
-    fun isPackageName(name: String) = PACKAGE_NAME.matches(name)
+    fun isPackageName(name: String) = ProbeProtocol.isPackageName(name)
 
-    fun isCatalogPackage(name: String) = CATALOG_PACKAGE_NAME.matches(name)
+    /** A name read from the system's own package catalog, where the framework's single-segment `android` appears. */
+    fun isCatalogPackage(name: String) = ProbeProtocol.isComponentPackageName(name)
 }
 
 /** A package as the monitor (the shell) lists it. */

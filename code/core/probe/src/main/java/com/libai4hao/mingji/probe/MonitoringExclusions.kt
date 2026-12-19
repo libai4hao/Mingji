@@ -68,10 +68,9 @@ class MonitoringExclusions(val rules: List<Rule> = emptyList()) {
 
     companion object {
         private const val PER_USER_RANGE = 100_000
-        private val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*")
 
         fun hostingPackage(component: String): String? = component.substringBefore('/', missingDelimiterValue = "")
-            .trimStart('{').takeIf(PACKAGE_NAME::matches)
+            .trimStart('{').takeIf(ProbeProtocol::isComponentPackageName)
 
         fun parse(array: JSONArray?) = MonitoringExclusions(List(array?.length() ?: 0) { i ->
             val row = checkNotNull(array).getJSONObject(i)

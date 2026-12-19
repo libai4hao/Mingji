@@ -36,7 +36,15 @@ object ProbeProtocol {
      */
     internal val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
 
+    /**
+     * The looser shape for names read out of system output, where one segment is possible: the framework
+     * package is named `android`. Never use it for a name that becomes a path or a shell argument.
+     */
+    internal val COMPONENT_PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*")
+
     fun isPackageName(name: String): Boolean = PACKAGE_NAME.matches(name)
+
+    fun isComponentPackageName(name: String): Boolean = COMPONENT_PACKAGE_NAME.matches(name)
 }
 
 /** Machine-readable reasons returned by package management commands. */
