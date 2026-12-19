@@ -28,7 +28,7 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=35`、`minSdk=30`、`targetSdk=35`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，376 例 |
+| `code/app` | Android application，`compileSdk=36`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，411 例 |
 | `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，151 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，117 例 |
 
@@ -94,7 +94,8 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 |---|---|
 | `MingjiApp.kt` | Application：装配偏好、数据库、DNS、控制器；`onCreate` 在 IO 线程预热 `controller`，记录 `controllerBuiltMs`（写入诊断） |
 | `MainActivity.kt` | 唯一 Activity：Compose 页面栈与路由（见 3.6）、3 秒前台实时刷新、首次设置门禁、启动时更新检查与弹窗 |
-| `MonitorController.kt` | 核心协调器（约 2045 行）：监测生命周期、启动/停止/恢复、事件同步、报告重建、会话、配对与连接、应用管理调用、诊断、导出入口；对外暴露 `state: StateFlow<UiState>` 与动作 |
+| `MonitorController.kt` | 核心协调器（约 2040 行）：监测生命周期、启动/停止/恢复、事件同步、报告重建、会话、配对与连接、应用管理调用、诊断、导出入口；对外暴露 `state: StateFlow<UiState>` 与动作 |
+| `MonitorPackageCatalog.kt` | 从控制器拆出的包目录缓存：监控运行时的包/模块列表读取、`shell_packages.json` 原子写入、旧列表兜底、60 秒新鲜度与 UID 归属重建 |
 | `MonitorStartRules.kt` / `MonitorNoticeRules.kt` / `MonitorRefreshRules.kt` / `MonitorWindows.kt` / `ResumeRules.kt` | 从控制器拆出的纯判定：启动与恢复、常驻通知文案、刷新/清理节奏、时间窗口、恢复触发 |
 | `MonitorNotice.kt` / `MonitorNotificationService.kt` | 监测常驻通知（时长、摘要、停止按钮）、提醒通知、通知权限与点击路由 |
 | `ResumeReceiver.kt` | 接收 `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`，按 `ResumeRules` 恢复未结束会话 |
@@ -243,7 +244,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | [ADR](ADR/) | 六个关键决策：只观察、回读或如实说不知道、独立 shell 探针、规则放 JSON、应用管理边界与危险操作分级（0005）、更新分发与镜像策略（0006） |
 | [CONTRIBUTING](../CONTRIBUTING.md) | 构建测试、检查脚本、代码结构、更新镜像、提交规范 |
 | [SIGNING](SIGNING.md) | 发布签名密钥的保管与离线备份、恢复演练、APK Signature Scheme v3 轮换评估 |
-| [LINT_BASELINE](LINT_BASELINE.md) | `lintRelease` 当前基线（0 error / 62 warning / 3 hint）、问题分类与增量判断规则 |
+| [LINT_BASELINE](LINT_BASELINE.md) | `lintRelease` 当前基线（0 error / 64 warning / 3 hint）、问题分类与增量判断规则 |
 | [CHANGELOG](../CHANGELOG.md) | 各版本用户可见变化（含 `[Unreleased]`） |
 
 维护约定：新增模块、移动文件、改数据流或新增对外入口时，同步更新本文对应小节；架构级决策写 ADR；用户可见行为变化进 `CHANGELOG.md` 的 `[Unreleased]`。

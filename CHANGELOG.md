@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Builds now target Android 16 (API 36) with `compileSdk`/`targetSdk` 36 and refreshed AndroidX/Kotlin dependencies (Compose BOM 2026.06.01, Kotlin 2.2.21, coroutines 1.11.0, lifecycle 2.10.0, core-ktx 1.18.0). Edge-to-edge and predictive back were already handled; the app had no orientation locks, and the packaged native libraries are 16 KB page aligned. Android 16 device walkthrough is still pending.
+- The package-list cache moved out of `MonitorController` into `ShellCatalogCache`.
+- Publishing a release now also checks that the new manifest keeps the same package name and signing certificate as the published `docs/release.json`, and prereleases are kept off the jsDelivr mirror.
+- The Chinese README now says updates download from the jsDelivr mirror first and fall back to GitHub Releases, matching the app and PRD.
+
 - When an older build opens a database written by a newer one, the newer database file is now renamed aside (`mingji.db.kept-v<version>`) instead of being dropped, so monitoring records and the management audit stay in that file while the older build still starts with an empty history.
 
 - App management now reads the package state back when the shell command's own answer is unclear (it timed out, or exited 0 with failure-looking text), so restore, unsuspend and remove report what the state shows — unconfirmed when the change took effect without a clean answer, not applied when it did not — instead of a plain failure, and the management log records the same.

@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Process
 import android.os.SystemClock
-import android.util.AtomicFile
 import com.libai4hao.mingji.adb.AirModePairingManager
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingState
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingInput
@@ -438,54 +437,18 @@ class MonitorController(
         }
     }
 
-    /**
-     * The package list as the monitor sees it: read fresh while it runs and kept, so the Apps tab
-     * stays complete on phones that hide apps from one another after the monitor stops.
-     */
-    private val shellCatalogFile = AtomicFile(java.io.File(context.filesDir, SHELL_PACKAGES_FILE))
-    private val shellCatalogRefresh = Any()
-
-    private fun shellPackages(): List<ShellPackage> = shellCatalog().packages
-
-    private fun shellCatalog(): ShellCatalog = synchronized(shellCatalogRefresh) {
-        val cached = shellCatalogJson()
-        probe.service.value?.let { service ->
-            runCatching {
-                val json = ShellCatalog.retainCompleteSections(JSONObject(service.listPackages()), cached)
-                val parsed = ShellCatalog.parse(json)
-                if (parsed.packages.isNotEmpty() || parsed.modules.orEmpty().isNotEmpty()) {
-                    synchronized(shellCatalogFile) {
-                        val out = shellCatalogFile.startWrite()
-                        try {
-                            out.write(json.toString().encodeToByteArray())
-                            shellCatalogFile.finishWrite(out)
-                        } catch (error: Exception) {
-                            shellCatalogFile.failWrite(out)
-                            throw error
-                        }
-                    }
-                    if (json.optBoolean("packagesComplete")) indexPackages(parsed)
-                    shellReadAt = android.os.SystemClock.elapsedRealtime()
-                    return@synchronized parsed
-                }
-            }
-        }
-        cached?.let { runCatching { ShellCatalog.parse(it) }.getOrNull() } ?: ShellCatalog()
-    }
+    private val catalog = ShellCatalogCache(context.filesDir, { probe.service.value }, ::indexPackages)
+    private fun shellPackages(): List<ShellPackage> = catalog.packages()
+    private fun shellCatalog(): ShellCatalog = catalog.read()
+    private fun keptShellCatalog(): ShellCatalog = catalog.kept()
+    private fun keptShellPackages(): List<ShellPackage> = catalog.keptPackages()
 
     private fun indexPackages(catalog: ShellCatalog) {
         inventoryByUid = catalog.packages.filter { it.installed && it.uid >= 0 }.groupBy({ it.uid }, { it.pkg })
     }
 
-    /** When the monitor last listed the packages; cleared by each change, so the next list asks again. */
-    @Volatile private var shellReadAt = 0L
-
-    /**
-     * Whether the Apps tab should ask the running monitor again. Its list costs a few shell commands,
-     * so it is read once a minute at most, and after every change made here.
-     */
-    fun shellListStale(): Boolean = probe.service.value != null &&
-        (shellReadAt == 0L || android.os.SystemClock.elapsedRealtime() - shellReadAt > SHELL_LIST_MAX_AGE_MS)
+    /** Whether the Apps tab should ask the running monitor again (see [ShellCatalogCache.stale]). */
+    fun shellListStale(): Boolean = catalog.stale()
 
     /**
      * How often an action here changed the listed apps, so a screen that keeps its own copy can read
@@ -501,15 +464,6 @@ class MonitorController(
         listedCache = null
         _appListRevision.update { it + 1 }
     }
-
-    private fun shellCatalogJson(): JSONObject? = synchronized(shellCatalogFile) {
-        runCatching { JSONObject(shellCatalogFile.readFully().decodeToString()) }.getOrNull()
-    }
-
-    private fun keptShellCatalog(): ShellCatalog =
-        runCatching { shellCatalogJson()?.let(ShellCatalog::parse) }.getOrNull() ?: ShellCatalog()
-
-    private fun keptShellPackages(): List<ShellPackage> = keptShellCatalog().packages
 
     fun backupIcon(pkg: String): android.graphics.Bitmap? = backups.icon(pkg)
 
@@ -552,7 +506,7 @@ class MonitorController(
         packages = { shellPackages() },
         autoRefreeze = { local.value.autoRefreeze },
         canFreeze = { pkg -> managedNow(pkg)?.actions?.contains(ManageAction.DISABLE) == true },
-        shellListStale = { shellReadAt = 0L },
+        shellListStale = { catalog.invalidateAge() },
         record = { t, uid, pkg, event -> store.insertPackageEvent(t, uid, pkg, event) }
     )
 
@@ -627,7 +581,7 @@ class MonitorController(
                     JSONObject(service.packageState(pkg, false)).opt("installed") as? Boolean
                 }.getOrNull() else null
                 if (ok && action == ManageAction.REINSTALL) backups.delete(pkg)
-                shellReadAt = 0L
+                catalog.invalidateAge()
                 val named = manageStatusFor(response?.optString("failure"))
                 val status = named.takeUnless { it == ManageStatus.FAILED }
                     ?: if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) ManageStatus.UNVERIFIED else ManageStatus.FAILED
@@ -1061,12 +1015,7 @@ class MonitorController(
             }
         }
         scope.launch(Dispatchers.IO) {
-            synchronized(shellCatalogRefresh) {
-                val cached = shellCatalogJson()
-                if (cached?.optBoolean("packagesComplete", true) == true) {
-                    runCatching { ShellCatalog.parse(cached) }.getOrNull()?.let(::indexPackages)
-                }
-            }
+            catalog.restoreIndex()
             refresh()
         }
         // A session left open by a restart, an update or a monitor that was ended is picked up again
@@ -2009,7 +1958,6 @@ class MonitorController(
         const val OWNED_CHANGES_TIMEOUT_MS = 60_000L
         /** Three app-ops queries per access over the whole phone, plus one package list. */
         const val SPECIAL_ACCESS_TIMEOUT_MS = 30_000L
-        const val SHELL_PACKAGES_FILE = "shell_packages.json"
         const val LOCATION_PROVIDERS_FILE = "location_providers.json"
         const val PROVIDERS_MAX_AGE_MS = 10 * 60_000L
 
@@ -2018,8 +1966,7 @@ class MonitorController(
             val a = org.json.JSONArray(json ?: return emptySet())
             (0 until a.length()).map { a.getJSONObject(it).getString("pkg") }.toSet()
         }.getOrDefault(emptySet())
-        const val SHELL_LIST_MAX_AGE_MS = 60_000L
-        const val ROOT_COMMAND_MS = 60_000L
+                const val ROOT_COMMAND_MS = 60_000L
         /** How long a change waits for another one to finish; past it the change is not attempted at all. */
         const val MANAGE_LOCK_TIMEOUT_MS = 120_000L
         const val MAX_COMMAND_OUTPUT = 4_000
