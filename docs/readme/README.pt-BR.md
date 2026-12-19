@@ -17,7 +17,7 @@ Veja o que os apps fazem em primeiro e segundo plano e decida se quer mantê-los
 
 </div>
 
-> **Este repositório é uma compilação pessoal.** É um fork pessoal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi), renomeado para Mingji, com nome de pacote próprio `com.libai4hao.mingji` e certificado de assinatura gerado localmente. Não compartilha o nome de pacote nem a chave de assinatura com o Jiumi original nem com compilações anteriores, então um não pode ser instalado por cima do outro nem atualizado a partir dele. O link “Baixar o APK” acima leva às [versões deste repositório](https://github.com/libai4hao/Mingji/releases/latest). Antes de trocar de uma compilação anterior, exporte seus registros no app: desinstalar apaga os dados locais de monitoramento, e os arquivos exportados ficam onde você os salvou.
+> **Este repositório é uma compilação pessoal.** É um fork pessoal de [ybblab/Jiumi](https://github.com/ybblab/Jiumi), renomeado para Mingji, com nome de pacote próprio `com.libai4hao.mingji` e certificado de assinatura gerado localmente. Não compartilha o nome de pacote nem a chave de assinatura com o Jiumi original nem com compilações anteriores, então um não pode ser instalado por cima do outro nem atualizado a partir dele. O link “Baixar o APK” acima leva às [versões deste repositório](https://github.com/libai4hao/Mingji/releases/latest). Antes de trocar de uma compilação anterior, exporte seus registros no app: desinstalar apaga os dados locais de monitoramento e os backups dos arquivos de instalação dos apps excluídos no Mingji (restaure antes em Apps › Uninstalled os que quiser manter), e os arquivos exportados ficam onde você os salvou.
 
 > Esta página é uma tradução do inglês.
 

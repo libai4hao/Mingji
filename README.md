@@ -17,7 +17,7 @@
 
 </div>
 
-> **本仓是个人构建。** 这是 [ybblab/Jiumi](https://github.com/ybblab/Jiumi) 的个人分支，已改名为明迹 Mingji，使用独立包名 `com.libai4hao.mingji` 与自签证书，与上游揪咪及其他构建的包名、签名均不同，不能互相覆盖安装或升级。上方「下载 APK」指向[本仓 Releases](https://github.com/libai4hao/Mingji/releases/latest)。从旧构建切换到明迹前，请先在应用内导出记录：卸载会丢失本机监测数据，导出文件请自行保管。
+> **本仓是个人构建。** 这是 [ybblab/Jiumi](https://github.com/ybblab/Jiumi) 的个人分支，已改名为明迹 Mingji，使用独立包名 `com.libai4hao.mingji` 与自签证书，与上游揪咪及其他构建的包名、签名均不同，不能互相覆盖安装或升级。上方「下载 APK」指向[本仓 Releases](https://github.com/libai4hao/Mingji/releases/latest)。从旧构建切换到明迹前，请先在应用内导出记录：卸载会丢失本机监测数据与在明迹里删除过的应用的安装包备份（想保留的请先在「应用 › 已卸载」恢复），导出文件请自行保管。
 
 **三步开始：** ① 按引导开启无线调试并输入 6 位配对码 → ② 在「监测」页点「开始监测」→ ③ 看「需要关注」和按应用排行，再决定是否限制、停用或卸载。
 

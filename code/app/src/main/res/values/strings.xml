@@ -626,7 +626,7 @@
     <string name="settings_about">About</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_build_title">About this build</string>
-    <string name="about_build_body">This is a personal fork of ybblab/Jiumi, renamed Mingji, with package name %1$s and a self-signed certificate. It cannot be installed over, or upgrade, Jiumi or any other build. Uninstalling clears the monitoring data on this phone; before switching builds or uninstalling, export your records under Settings › Logs › Export logs.</string>
+    <string name="about_build_body">This is a personal fork of ybblab/Jiumi, renamed Mingji, with package name %1$s and a self-signed certificate. It cannot be installed over, or upgrade, Jiumi or any other build. Uninstalling clears the monitoring data on this phone, and also the install-file backups of apps deleted from here (restore any you still want under Apps › Uninstalled first); before switching builds or uninstalling, export your records under Settings › Logs › Export logs.</string>
     <string name="about_source">Source on GitHub</string>
     <string name="about_license">License</string>
     <string name="about_licenses">Third-party licenses</string>

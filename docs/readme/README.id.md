@@ -17,7 +17,7 @@ Lihat apa yang dilakukan aplikasi di latar depan dan latar belakang, lalu putusk
 
 </div>
 
-> **Repositori ini adalah build pribadi.** Ini adalah fork pribadi dari [ybblab/Jiumi](https://github.com/ybblab/Jiumi), yang berganti nama menjadi Mingji, dengan nama paket sendiri `com.libai4hao.mingji` dan sertifikat tanda tangan yang dibuat sendiri. Nama paket maupun kunci tanda tangannya berbeda dari Jiumi asli maupun build sebelumnya, sehingga tidak ada yang dapat dipasang menimpa atau diperbarui satu sama lain. Tautan “Unduh APK” di atas mengarah ke [rilis repositori ini](https://github.com/libai4hao/Mingji/releases/latest). Sebelum beralih dari build sebelumnya, ekspor catatan Anda di aplikasi: mencopot pemasangan menghapus data pemantauan lokal, sedangkan berkas yang diekspor tetap di tempat Anda menyimpannya.
+> **Repositori ini adalah build pribadi.** Ini adalah fork pribadi dari [ybblab/Jiumi](https://github.com/ybblab/Jiumi), yang berganti nama menjadi Mingji, dengan nama paket sendiri `com.libai4hao.mingji` dan sertifikat tanda tangan yang dibuat sendiri. Nama paket maupun kunci tanda tangannya berbeda dari Jiumi asli maupun build sebelumnya, sehingga tidak ada yang dapat dipasang menimpa atau diperbarui satu sama lain. Tautan “Unduh APK” di atas mengarah ke [rilis repositori ini](https://github.com/libai4hao/Mingji/releases/latest). Sebelum beralih dari build sebelumnya, ekspor catatan Anda di aplikasi: mencopot pemasangan menghapus data pemantauan lokal dan cadangan berkas pemasangan aplikasi yang dihapus dari Mingji (pulihkan dulu yang masih ingin disimpan di Apps › Uninstalled), sedangkan berkas yang diekspor tetap di tempat Anda menyimpannya.
 
 > Halaman ini terjemahan dari versi Inggris.
 

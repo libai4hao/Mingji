@@ -8,6 +8,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - App management now reads the package state back when the shell command's own answer is unclear (it timed out, or exited 0 with failure-looking text), so restore, unsuspend and remove report what the state shows — unconfirmed when the change took effect without a clean answer, not applied when it did not — instead of a plain failure, and the management log records the same.
 
+- The About page, the READMEs and the release-page note now say that uninstalling also removes the install-file backups of apps deleted from Mingji, and that any backup worth keeping should be restored under Apps › Uninstalled first.
+
 - Update checks now refuse a manifest body over 256 KB, and a manifest older than the one already cached no longer replaces it, so a release already found is not dropped by a stale copy.
 
 - Exporting logs now builds the ZIP in a scratch file first, so an export that fails while recording is not written to the chosen file at all.

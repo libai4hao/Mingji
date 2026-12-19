@@ -617,7 +617,7 @@
     <string name="settings_about">关于</string>
     <string name="about_version">版本 %1$s</string>
     <string name="about_build_title">关于这个构建</string>
-    <string name="about_build_body">这是 ybblab/Jiumi 的个人分支「明迹 Mingji」，包名 %1$s，使用自签证书，与上游揪咪及其他构建不能互相覆盖安装或升级。卸载会清除本机监测数据；切换构建或卸载前，请先在「设置 › 日志 › 导出日志」导出记录。</string>
+    <string name="about_build_body">这是 ybblab/Jiumi 的个人分支「明迹 Mingji」，包名 %1$s，使用自签证书，与上游揪咪及其他构建不能互相覆盖安装或升级。卸载会清除本机监测数据，以及在明迹里删除过的应用的安装包备份（想保留的请先在「应用 › 已卸载」恢复）；切换构建或卸载前，请先在「设置 › 日志 › 导出日志」导出记录。</string>
     <string name="about_source">开源地址</string>
     <string name="about_license">许可协议</string>
     <string name="about_licenses">第三方许可</string>

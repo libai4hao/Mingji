@@ -140,8 +140,8 @@ def download_notice(root=ROOT):
                   " · ".join(f"[{page['name']}]({page['url']})" for page in pages))
         en.append("- If GitHub is slow or unreachable, fetch the current package from the manual download page: " +
                   " · ".join(f"[{page['name']}]({page['url']})" for page in pages))
-    zh.append("- 本包是明迹（Mingji）的个人构建，使用独立包名与独立自签证书，与上游官方包及旧版包名不同、签名不同，均不能互相覆盖安装或升级；切换前请先在应用内导出记录，卸载重装会丢失本机监测数据，导出文件请自行保管。")
-    en.append("- This is a personal build of Mingji, signed with an independent certificate under its own package name. It shares neither package name nor signing key with the upstream official build or earlier builds, so none can install over or upgrade to another. Before switching, export your records from the app: uninstalling loses the local monitoring data, while exported files stay where you saved them.")
+    zh.append("- 本包是明迹（Mingji）的个人构建，使用独立包名与独立自签证书，与上游官方包及旧版包名不同、签名不同，均不能互相覆盖安装或升级；切换前请先在应用内导出记录，卸载重装会丢失本机监测数据和已卸载应用的安装包备份（想保留的请先在「应用 › 已卸载」恢复），导出文件请自行保管。")
+    en.append("- This is a personal build of Mingji, signed with an independent certificate under its own package name. It shares neither package name nor signing key with the upstream official build or earlier builds, so none can install over or upgrade to another. Before switching, export your records from the app: uninstalling loses the local monitoring data and the install-file backups of apps deleted from Mingji (restore any you still want under Apps › Uninstalled first), while exported files stay where you saved them.")
     return "\n".join(zh + en) + "\n"
 
 

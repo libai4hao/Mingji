@@ -17,7 +17,7 @@
 
 </div>
 
-> **이 저장소는 개인 빌드입니다.** [ybblab/Jiumi](https://github.com/ybblab/Jiumi)의 개인 포크를 Mingji로 이름을 바꾼 것으로, 자체 패키지 이름 `com.libai4hao.mingji`과 직접 생성한 서명 인증서를 사용합니다. 패키지 이름과 서명 키 모두 업스트림 Jiumi나 이전 빌드와 달라 서로 덮어 설치하거나 업데이트할 수 없습니다. 위의 “APK 다운로드” 링크는 [이 저장소의 릴리스](https://github.com/libai4hao/Mingji/releases/latest)로 연결됩니다. 이전 빌드에서 전환하기 전에 앱에서 기록을 내보내세요. 앱을 삭제하면 기기의 모니터링 데이터가 사라지지만 내보낸 파일은 저장한 곳에 남습니다.
+> **이 저장소는 개인 빌드입니다.** [ybblab/Jiumi](https://github.com/ybblab/Jiumi)의 개인 포크를 Mingji로 이름을 바꾼 것으로, 자체 패키지 이름 `com.libai4hao.mingji`과 직접 생성한 서명 인증서를 사용합니다. 패키지 이름과 서명 키 모두 업스트림 Jiumi나 이전 빌드와 달라 서로 덮어 설치하거나 업데이트할 수 없습니다. 위의 “APK 다운로드” 링크는 [이 저장소의 릴리스](https://github.com/libai4hao/Mingji/releases/latest)로 연결됩니다. 이전 빌드에서 전환하기 전에 앱에서 기록을 내보내세요. 앱을 삭제하면 기기의 모니터링 데이터와 Mingji에서 삭제한 앱의 설치 파일 백업이 사라지지만(남기고 싶은 것은 먼저 Apps › Uninstalled에서 복원하세요) 내보낸 파일은 저장한 곳에 남습니다.
 
 > 이 페이지는 영어판을 번역한 것입니다.
 
