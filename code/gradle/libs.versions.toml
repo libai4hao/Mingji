@@ -13,8 +13,8 @@ activityCompose = "1.13.1"
 coroutines = "1.11.0"
 junit = "4.13.2"
 orgJson = "20261213"
-robolectric = "4.15.1"
-# Runtime jar Robolectric 4.15.1 loads for its SDK 34 tests; update with [versions].robolectric.
+robolectric = "4.18.1"
+# Runtime jar Robolectric 4.18.1 loads for its SDK 34 tests; update with [versions].robolectric.
 robolectricAndroidAll = "14-robolectric-10818077-i7"
 shizuku = "13.1.5"
 

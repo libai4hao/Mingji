@@ -6,11 +6,11 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 / 提交 | `0.16.2`（2026-12-20 AGP 9 / compileSdk 37 升级后复验） |
+| 版本 / 提交 | `0.16.2`（2026-12-20 AGP 9 / Robolectric 4.18.1 升级后复验） |
 | 工具链 | Gradle `9.9.4`、AGP `9.5.3`（内置 Kotlin）、Kotlin `2.5.0`（Compose 编译器插件）、JDK 17、`compileSdk = 37`（minor 2）、`targetSdk = 36`、build-tools `37.0.0` |
-| 依赖 | Compose BOM `2026.12.00`、coroutines `1.11.0`、lifecycle `2.11.1`、core-ktx `1.20.0`、activity-compose `1.13.1`、appcompat `1.8.0`、org.json `20261213`（仅测试）、Robolectric `4.15.1`（测试固定 SDK 34 与对应 runtime jar） |
+| 依赖 | Compose BOM `2026.12.00`、coroutines `1.11.0`、lifecycle `2.11.1`、core-ktx `1.20.0`、activity-compose `1.13.1`、appcompat `1.8.0`、org.json `20261213`（仅测试）、Robolectric `4.18.1`（测试固定 SDK 34 与对应 runtime jar） |
 | 命令 | `cd code && ./gradlew :app:lintRelease`（Windows：`.\gradlew.bat :app:lintRelease`，需 `JAVA_HOME` 指向 JDK 17） |
-| 结果 | **0 error / 60 warning / 3 hint**，构建成功（报告路径：`code/app/build/reports/lint-results-release.{txt,html,xml}`，构建产物不入库） |
+| 结果 | **0 error / 59 warning / 3 hint**，构建成功（报告路径：`code/app/build/reports/lint-results-release.{txt,html,xml}`，构建产物不入库） |
 
 按问题类型统计：
 
@@ -23,12 +23,11 @@
 | `UseOfNonLambdaOffsetOverload` | Warning | 3 | Compose `offset` 重载风格提示 |
 | `ChromeOsAbiSupport` | Warning | 1 | 仅打包 `arm64-v8a`，不支持 ChromeOS x86 模拟环境 |
 | `ModifierParameter` | Warning | 1 | `ui/FastScroller.kt` 的 `Modifier` 参数风格提示 |
-| `NewerVersionAvailable` | Warning | 1 | `org.robolectric:robolectric` 4.15.1 有 4.18.1（测试 runtime jar 固定，暂不升） |
 | `OldTargetApi` | Warning | 1 | `targetSdk = 36` 低于 `compileSdk = 37` 是刻意选择：先验证 Android 16，再评估 Android 17 行为 |
 | `NotShrinkingResources` | Warning | 1 | `isMinifyEnabled = true` 未同时开 `isShrinkResources`：规则文案由 `getIdentifier` 动态读取，贸然开资源压缩会误删 |
 | `AutoboxingStateCreation` | Hint | 3 | 建议用 `mutableIntStateOf` 等替代装箱状态 |
 
-以上 0 error；60 条 warning 中 54 条为代码/资源风格或 Compose 写法（`UseKtx`、`UnusedResources`、`PluralsCandidate`、`UseOfNonLambdaOffsetOverload`、`ModifierParameter`），4 条为工具链/配置提示（`NewerVersionAvailable` 1、`OldTargetApi` 1、`ChromeOsAbiSupport` 1、`NotShrinkingResources` 1），2 条来自第三方依赖 jar；另有 3 条 hint。合计 60 warning + 3 hint = 63 条。
+以上 0 error；59 条 warning 中 54 条为代码/资源风格或 Compose 写法（`UseKtx`、`UnusedResources`、`PluralsCandidate`、`UseOfNonLambdaOffsetOverload`、`ModifierParameter`），3 条为工具链/配置提示（`OldTargetApi` 1、`ChromeOsAbiSupport` 1、`NotShrinkingResources` 1），2 条来自第三方依赖 jar；另有 3 条 hint。合计 59 warning + 3 hint = 62 条。
 
 ## 使用与更新规则
 
