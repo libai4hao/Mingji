@@ -560,15 +560,20 @@ internal class ProbeService(
         PackageCommand(PackageCommandOutcome.UNKNOWN, error.toString())
     }
 
+    /**
+     * What a package command did. [ambiguous] means its own answer cannot be trusted either way (it timed
+     * out or died, or exited 0 with text that looks like a failure), so the state is read back before
+     * anything is reported (ADR 0002).
+     */
+    private class PmRun(val ok: Boolean, val output: String, val ambiguous: Boolean)
+
     /** Runs a package command; pm prints "Success" or the new state, and a failure exits non-zero or names it. */
-    private fun runPm(command: List<String>): Pair<Boolean, String> {
+    private fun runPm(command: List<String>): PmRun {
         val result = runCatching { Shell.run(command, timeoutMs = 60_000) }
-        val output = result.getOrNull()?.output?.trim() ?: result.exceptionOrNull()?.message.orEmpty()
-        val ok = result.getOrNull()?.let {
-            it.exitCode == 0 && !it.output.contains("Failure") && !it.output.contains("Error") && !it.output.contains("Exception") &&
-                PackageChangeFailure.fromCommandOutput(output) == null
-        } == true
-        return ok to output
+        val run = result.getOrNull()
+        val output = run?.output?.trim() ?: result.exceptionOrNull()?.message.orEmpty()
+        val verdict = classifyPm(run?.exitCode, run?.output ?: output)
+        return PmRun(ok = verdict == PmVerdict.CLEAN, output = output, ambiguous = verdict == PmVerdict.AMBIGUOUS)
     }
 
     /** Verify the active package entry for the same user before reporting the requested state. */
@@ -576,11 +581,14 @@ internal class ProbeService(
         command: List<String>, user: Int, pkg: String, checkRunning: Boolean = false,
         matches: (PackageDump.UserState) -> Boolean
     ): String {
-        val (ok, output) = runPm(command)
-        if (!ok) return manageResult(false, output)
+        val run = runPm(command)
+        val output = run.output
+        if (!run.ok && !run.ambiguous) return manageResult(false, output)
         val state = runCatching { readPackageDump(pkg, user)?.userStates?.get(pkg) }.getOrNull()
             ?: return manageResult(false, output, failure = PackageChangeFailure.UNVERIFIED)
         if (!matches(state)) return manageResult(false, output, failure = PackageChangeFailure.NOT_APPLIED)
+        // The state is as asked, but the command did not answer cleanly: nothing says this change made it so.
+        if (!run.ok) return manageResult(false, output, failure = PackageChangeFailure.UNVERIFIED)
         val running = if (checkRunning) packageProcessRunning(pkg, user) else null
         return manageResult(true, output, running = running)
     }
@@ -594,13 +602,18 @@ internal class ProbeService(
         command: List<String>, user: Int, pkg: String, checkRunning: Boolean = false
     ): String {
         val started = System.currentTimeMillis()
-        val (ok, output) = runPm(command)
-        if (!ok) return manageResult(false, output, vendor = PackageProtection.query(pkg, disable = false, started))
+        val run = runPm(command)
+        val output = run.output
+        if (!run.ok && !run.ambiguous) {
+            return manageResult(false, output, vendor = PackageProtection.query(pkg, disable = false, started))
+        }
         val listed = packageList("--user", "$user")
         absenceFailure(listed, pkg)?.let {
             return manageResult(false, output, failure = it,
                 vendor = PackageProtection.query(pkg, disable = false, started))
         }
+        // The app is gone, but the command did not answer cleanly: reported as unconfirmed, not as a failure.
+        if (!run.ok) return manageResult(false, output, failure = PackageChangeFailure.UNVERIFIED)
         val running = if (checkRunning) packageProcessRunning(pkg, user) else null
         return manageResult(true, output, running = running)
     }
@@ -832,6 +845,21 @@ internal class ProbeService(
         const val SCOPE_USER = "user"
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }
+}
+
+internal enum class PmVerdict { CLEAN, DENIED, FAILED, AMBIGUOUS }
+
+/**
+ * Reads a package command's exit code ([exitCode] is null when it never answered: timeout, no process)
+ * and output. A clear refusal or a non-zero exit is a failure; a command that never answered, or exited 0
+ * with failure-looking text, is [PmVerdict.AMBIGUOUS] and has to be settled by reading the state back.
+ */
+internal fun classifyPm(exitCode: Int?, output: String): PmVerdict = when {
+    PackageChangeFailure.fromCommandOutput(output.trim()) != null -> PmVerdict.DENIED
+    exitCode == null -> PmVerdict.AMBIGUOUS
+    exitCode != 0 -> PmVerdict.FAILED
+    listOf("Failure", "Error", "Exception").any { output.contains(it) } -> PmVerdict.AMBIGUOUS
+    else -> PmVerdict.CLEAN
 }
 
 /**
