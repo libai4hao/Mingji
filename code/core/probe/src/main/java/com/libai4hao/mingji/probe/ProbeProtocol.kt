@@ -34,7 +34,7 @@ object ProbeProtocol {
      * Everything the monitor writes goes under a path built from this name, so a name that is not one —
      * with a slash, a pair of dots, a space — must not get as far as building that path.
      */
-    private val PACKAGE_NAME = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")
+    internal val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
 
     fun isPackageName(name: String): Boolean = PACKAGE_NAME.matches(name)
 }

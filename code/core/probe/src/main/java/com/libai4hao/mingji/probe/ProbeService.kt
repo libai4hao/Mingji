@@ -843,7 +843,7 @@ internal class ProbeService(
         const val REMOVE_SYSTEM = "removeSystem"
         /** The change reached one user where the whole phone was asked for; the app records it as such. */
         const val SCOPE_USER = "user"
-        val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
+        val PACKAGE_NAME = ProbeProtocol.PACKAGE_NAME
     }
 }
 

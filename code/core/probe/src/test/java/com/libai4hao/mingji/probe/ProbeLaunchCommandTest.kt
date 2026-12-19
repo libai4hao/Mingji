@@ -83,7 +83,7 @@ class ProbeLaunchCommandTest {
     fun theMonitorRefusesANameThatWouldSayWhereItWrites() {
         // The monitor builds its directory from this name before it looks the package up, so the shape
         // of the name is the check, not the lookup that follows it.
-        for (name in listOf("", "mingji", "com..x", "com.x/../y", "../data/local/tmp", "com.x y", "com.x\ny")) {
+        for (name in listOf("", "mingji", "com..x", "com.x/../y", "../data/local/tmp", "com.x y", "com.x\ny", "1com.x", "9.x")) {
             assertFalse(name, ProbeProtocol.isPackageName(name))
         }
         for (name in listOf("com.libai4hao.mingji", "a.b", "com.x_1.y2")) {

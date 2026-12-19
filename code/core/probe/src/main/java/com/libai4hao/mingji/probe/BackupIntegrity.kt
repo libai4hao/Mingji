@@ -19,7 +19,7 @@ object BackupIntegrity {
     private const val MAX_APK_FILES = 32
     private const val MAX_APK_BYTES = 1024L * 1024 * 1024
     private const val MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
-    private val packageNamePattern = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
+    private val packageNamePattern = ProbeProtocol.PACKAGE_NAME
     private val apkNamePattern = Regex("[A-Za-z0-9._-]+\\.apk")
 
     data class ApkIdentity(val packageName: String, val versionCode: Long, val signerSha256: List<String>)
