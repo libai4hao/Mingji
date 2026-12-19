@@ -6,10 +6,10 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 / 提交 | `0.16.2` / `3c1e7f6`（2026-12-17 复验，`NewerVersionAvailable` 仍为 2） |
-| 工具链 | Gradle `8.14.5`、AGP `8.13.2`、Kotlin `2.1.0`、JDK 17、`compileSdk = 35`、`targetSdk = 35` |
+| 版本 / 提交 | `0.16.2`（2026-12-20 依赖与 SDK 36 升级后复验） |
+| 工具链 | Gradle `8.14.5`、AGP `8.13.2`、Kotlin `2.2.21`、JDK 17、`compileSdk = 36`、`targetSdk = 36`（Compose BOM `2026.06.01`、coroutines `1.11.0`、lifecycle `2.10.0`、core-ktx `1.18.0`） |
 | 命令 | `cd code && ./gradlew :app:lintRelease`（Windows：`.\gradlew.bat :app:lintRelease`，需 `JAVA_HOME` 指向 JDK 17） |
-| 结果 | **0 error / 62 warning / 3 hint**，构建成功（报告路径：`code/app/build/reports/lint-results-release.{txt,html,xml}`，构建产物不入库） |
+| 结果 | **0 error / 64 warning / 3 hint**，构建成功（报告路径：`code/app/build/reports/lint-results-release.{txt,html,xml}`，构建产物不入库） |
 
 按问题类型统计：
 
@@ -23,12 +23,11 @@
 | `UseOfNonLambdaOffsetOverload` | Warning | 3 | Compose `offset` 重载风格提示 |
 | `AndroidGradlePluginVersion` | Warning | 1 | 工具链有更新版本（Gradle） |
 | `ChromeOsAbiSupport` | Warning | 1 | 仅打包 `arm64-v8a`，不支持 ChromeOS x86 模拟环境 |
-| `GradleDependency` | Warning | 1 | 依赖版本更新提示 |
+| `GradleDependency` | Warning | 4 | Compose BOM、core-ktx、lifecycle 有更新版本（最新版要求 compileSdk 37 / AGP 9.1，暂不升级） |
 | `ModifierParameter` | Warning | 1 | `ui/FastScroller.kt` 的 `Modifier` 参数风格提示 |
-| `OldTargetApi` | Warning | 1 | 有比 `targetSdk = 35` 更新的平台版本可用 |
 | `AutoboxingStateCreation` | Hint | 3 | 建议用 `mutableIntStateOf` 等替代装箱状态 |
 
-以上 0 error；62 条 warning 中 54 条为代码/资源风格或 Compose 写法（`UseKtx`、`UnusedResources`、`PluralsCandidate`、`UseOfNonLambdaOffsetOverload`、`ModifierParameter`），6 条为工具链/依赖版本提示（`NewerVersionAvailable` 2、`AndroidGradlePluginVersion` 1、`GradleDependency` 1、`OldTargetApi` 1、`ChromeOsAbiSupport` 1），2 条来自第三方依赖 jar；另有 3 条 hint。合计 62 warning + 3 hint = 65 条。
+以上 0 error；64 条 warning 中 54 条为代码/资源风格或 Compose 写法（`UseKtx`、`UnusedResources`、`PluralsCandidate`、`UseOfNonLambdaOffsetOverload`、`ModifierParameter`），8 条为工具链/依赖版本提示（`NewerVersionAvailable` 2、`AndroidGradlePluginVersion` 1、`GradleDependency` 4、`ChromeOsAbiSupport` 1），2 条来自第三方依赖 jar；另有 3 条 hint。合计 64 warning + 3 hint = 67 条。`OldTargetApi` 随 targetSdk 36 消失；新版 Compose lint 报出的 `LocalContextGetResourceValueCall` / `LocalContextResourcesRead` 已全部改用 `LocalResources.current` 清零。
 
 ## 使用与更新规则
 

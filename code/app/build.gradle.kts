@@ -16,13 +16,13 @@ require(repository.isEmpty() || repository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-
 
 android {
     namespace = "com.libai4hao.mingji"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.libai4hao.mingji"
         minSdk = 30
-        targetSdk = 35
+        targetSdk = 36
         ndk { abiFilters += "arm64-v8a" }
         versionCode = 41
         versionName = "0.16.2"

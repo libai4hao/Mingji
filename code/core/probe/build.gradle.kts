@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.libai4hao.mingji.probe"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         minSdk = 30
         consumerProguardFiles("consumer-rules.pro")

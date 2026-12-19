@@ -7,8 +7,8 @@
 | 项 | 值 |
 |---|---|
 | 最低系统 | Android 11（API 30） |
-| 目标系统 | Android 15（API 35） |
-| 编译 | `compileSdk = 35`，JDK 17 |
+| 目标系统 | Android 16（API 36） |
+| 编译 | `compileSdk = 36`、`targetSdk = 36`，JDK 17 |
 | 机型 | 64 位 ARM（`arm64-v8a`） |
 | 语言 | 中文、英文 |
 
@@ -26,6 +26,10 @@
 | mDNS 发现 | 所有版本的常规搜索都监听原始 mDNS 应答；只有解析服务的方式不同：14 起用系统的 NSD 回调（`registerServiceInfoCallback`），更早版本或系统拒绝该回调时用 `resolveService` | 11–13 / 14+ |
 | 前台服务类型 | 14 起需声明 `specialUse` | 14+ |
 | 按连接统计流量 | 需要系统支持（packets 来源）；不支持时字节数为空 | 14+ |
+| 强制全面屏（edge-to-edge） | 16 起对 `targetSdk 36` 强制生效；`MainActivity` 已显式 `enableEdgeToEdge()`，各页用 `WindowInsets.safeDrawing` / Scaffold 内边距避让系统栏 | 16+ |
+| 预测性返回 | 16 起对 `targetSdk 36` 默认启用；页面栈通过 Compose `BackHandler` 处理返回，无自建 `onBackPressed` 拦截 | 16+ |
+| 大屏方向与尺寸限制 | 16 起忽略 `screenOrientation`/可调整大小限制（最小宽度 < 600dp 除外）；本应用清单未锁定方向，需在平板/折叠屏真机确认排版 | 16+ |
+| 16 KB 页大小 | 16 起部分设备使用 16 KB 内存页；发布 APK 内 `libadb.so`、`libmingji_shell.so` 等 `.so` 的 LOAD 段均为 `0x4000`（16 KB）对齐（NDK r28.2 默认） | 16+ |
 | 调试开关读取 | Android 17（API 37）起系统可能把调试开关抹成 0，此时按“未知”处理，不当作关闭 | 37+ |
 
 ## 3. 四种连接方式
@@ -52,6 +56,7 @@
 | 状态 | 待验证项 | 已知情况 |
 |---|---|---|
 | [ ] | 无线调试配对 Android 11（Conscrypt 路径）握手 | 12+（平台 keying material 路径）已在 Android 17 真机上走通成功、取消与未找到服务三条路径 |
+| [ ] | Android 16（API 36）真机走查：edge-to-edge 避让、预测性返回、大屏/分屏排版、前台服务与通知 | 代码与单测已覆盖，尚无 Android 16 真机结果 |
 | [ ] | 卸载／移除（`pm uninstall` 与 `pm uninstall -k`）后，各厂商系统上 `pm list packages --user N` 的输出差异 | 三种连接方式各做一次卸载与恢复 |
 | [ ] | 网络调试端口在厂商系统上的查找与复用 | — |
 | [ ] | 14+ 的按连接流量统计在不同厂商内核上的可用性 | 不支持时字节数为空 |

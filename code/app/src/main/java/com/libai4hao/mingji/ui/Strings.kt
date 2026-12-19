@@ -6,6 +6,7 @@ package com.libai4hao.mingji.ui
 import android.annotation.SuppressLint
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.libai4hao.mingji.R
 
@@ -16,8 +17,8 @@ import com.libai4hao.mingji.R
 @SuppressLint("DiscouragedApi")
 @Composable
 private fun named(prefix: String, id: String): String {
-    val context = LocalContext.current
-    val res = context.resources.getIdentifier("$prefix$id", "string", context.packageName)
+    val resources = LocalResources.current
+    val res = resources.getIdentifier("$prefix$id", "string", LocalContext.current.packageName)
     return if (res == 0) id else stringResource(res)
 }
 
@@ -32,8 +33,8 @@ fun resourceText(context: android.content.Context, prefix: String, id: String): 
 @SuppressLint("DiscouragedApi")
 @Composable
 private fun namedOrNull(prefix: String, id: String): String? {
-    val context = LocalContext.current
-    val res = context.resources.getIdentifier("$prefix$id", "string", context.packageName)
+    val resources = LocalResources.current
+    val res = resources.getIdentifier("$prefix$id", "string", LocalContext.current.packageName)
     return if (res == 0) null else stringResource(res)
 }
 

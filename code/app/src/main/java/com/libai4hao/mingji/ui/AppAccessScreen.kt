@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -147,9 +148,12 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
         }
     } else null
     val groups = remember(context) { PermissionGroups.byPermission(PermissionGroups.read(context)) }
+    // Read strings through the composition-aware Resources so a locale or configuration change
+    // recomposes the rows instead of keeping labels from the old configuration.
+    val resources = LocalResources.current
     // Each row's label is one package manager call: read off the main thread, so that composing the
     // page does no IPC however many permissions the app declares.
-    val rows by produceState(emptyList<PermissionRow>(), state, groups) {
+    val rows by produceState(emptyList<PermissionRow>(), state, groups, resources) {
         value = withContext(Dispatchers.IO) {
             val pm = context.packageManager
             val array = state?.optJSONArray("rows") ?: JSONArray()
@@ -160,12 +164,12 @@ fun AppAccessScreen(controller: MonitorController, labels: AppLabels, key: AppKe
                 val label = info?.loadLabel(pm)?.toString() ?: name
                 val editable = item.optBoolean("editable")
                 val category = groups[name]
-                val fallback = context.getString(if (editable) R.string.access_group_other else R.string.access_group_locked)
+                val fallback = resources.getString(if (editable) R.string.access_group_other else R.string.access_group_locked)
                 val labelId = category?.let {
                     @Suppress("DiscouragedApi")
-                    context.resources.getIdentifier("access_group_$it", "string", context.packageName)
+                    resources.getIdentifier("access_group_$it", "string", context.packageName)
                 } ?: 0
-                val group = if (editable && labelId != 0) context.getString(labelId) else fallback
+                val group = if (editable && labelId != 0) resources.getString(labelId) else fallback
                 val icon = permissionGroupIcon(category)
                 PermissionRow(name, label, group, icon, item.takeUnless { it.isNull("allowed") }?.optBoolean("allowed"), editable,
                     item.optBoolean("role"), item.optBoolean("implied"))
@@ -369,8 +373,9 @@ private fun OpsGroup(ops: JSONObject?, rules: List<OpRule>, pending: Boolean, on
                 else -> null
             }
             val editable = targetEditable && restriction == null
+            val resources = LocalResources.current
             @Suppress("DiscouragedApi")
-            val labelId = context.resources.getIdentifier("appop_${rule.label}", "string", context.packageName)
+            val labelId = resources.getIdentifier("appop_${rule.label}", "string", context.packageName)
             if (i > 0) InsetDivider()
             val failedRow = op in failed && !pending
             ListRow(
