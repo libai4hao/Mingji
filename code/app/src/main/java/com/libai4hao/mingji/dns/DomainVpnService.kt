@@ -114,18 +114,7 @@ class DomainVpnService : VpnService() {
     private fun choose() = synchronized(lifecycleLock) { chooseLocked() }
 
     private fun chooseLocked() {
-        val candidates = networks.entries.map { (network, info) ->
-            val link = info.second
-            DomainUpstream.Candidate(
-                network = network,
-                validated = info.first?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
-                wifi = info.first?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
-                dnsServers = link?.dnsServers.orEmpty(),
-                privateDnsActive = link?.isPrivateDnsActive == true,
-                privateDnsServerName = link?.privateDnsServerName
-            )
-        }
-        val best = DomainUpstream.pick(candidates)
+        val best = pickBestLocked()
         val privacyRequiresEncryption = best?.requiresEncryptedDns == true
         val hasUpstream = best != null && !privacyRequiresEncryption
         val next = NetworkSnapshot(
@@ -153,6 +142,50 @@ class DomainVpnService : VpnService() {
             _failed.value = false
         }
         updateNotification()
+    }
+
+    /** Applies the same network selection and Private DNS policy as [chooseLocked] to the tracked networks. */
+    private fun pickBestLocked(): DomainUpstream.Candidate<Network>? {
+        val candidates = networks.entries.map { (network, info) ->
+            val link = info.second
+            DomainUpstream.Candidate(
+                network = network,
+                validated = info.first?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+                wifi = info.first?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
+                dnsServers = link?.dnsServers.orEmpty(),
+                privateDnsActive = link?.isPrivateDnsActive == true,
+                privateDnsServerName = link?.privateDnsServerName
+            )
+        }
+        return DomainUpstream.pick(candidates)
+    }
+
+    /**
+     * Reads the current non-VPN networks before the foreground notification is posted, so a cold
+     * start while Private DNS already requires encryption opens with the paused title rather than
+     * a running title that a later same-tick update can be coalesced behind on some systems.
+     */
+    private fun initialNoticeStateLocked(): DomainNoticeState {
+        runCatching { refreshCurrentNetworksLocked() }
+            .onFailure { Log.w(TAG, "initial network state read failed", it) }
+        return domainNoticeStateFor(pickBestLocked())
+    }
+
+    // getAllNetworks() is deprecated on API 37, but it is still the only public list of the non-VPN
+    // networks tracked by this service on the supported Android versions.
+    @Suppress("DEPRECATION")
+    private fun refreshCurrentNetworksLocked() {
+        val current = connectivity.allNetworks.toSet()
+        for (network in networks.keys.toList()) {
+            if (network !in current) networks.remove(network)
+        }
+        for (network in current) {
+            val caps = connectivity.getNetworkCapabilities(network) ?: continue
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) continue
+            val link = connectivity.getLinkProperties(network) ?: continue
+            networks[network] = caps to link
+        }
     }
 
     @SuppressLint("MissingPermission") // gated by the same check MonitorNotice uses before posting
@@ -208,8 +241,10 @@ class DomainVpnService : VpnService() {
             return START_NOT_STICKY
         }
         // In the foreground from the first moment: an ordinary background service is stopped once the
-        // app leaves the screen, and the setting would stay on with nothing recorded.
-        if (!showForeground()) {
+        // app leaves the screen, and the setting would stay on with nothing recorded. Start with the
+        // policy state already applied so a cold start under Private DNS opens paused.
+        val initialNotice = synchronized(lifecycleLock) { initialNoticeStateLocked() }
+        if (!showForeground(initialNotice)) {
             _failed.value = true
             stopSelf()
             return START_NOT_STICKY
@@ -236,11 +271,14 @@ class DomainVpnService : VpnService() {
     }
 
     /** Shows the notification that keeps this service in the foreground; false when the system refused. */
-    private fun showForeground(): Boolean {
+    private fun showForeground(state: DomainNoticeState): Boolean {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        return runCatching { ServiceCompat.startForeground(this, DomainNotice.RUNNING_ID, DomainNotice.running(this), type) }
-            .onSuccess { noticeMessage = R.string.notification_domains_text }
+        val message = DomainNotice.messageRes(state)
+        return runCatching {
+            ServiceCompat.startForeground(this, DomainNotice.RUNNING_ID, DomainNotice.forState(this, state), type)
+        }
+            .onSuccess { noticeMessage = message }
             .onFailure { Log.w(TAG, "foreground notification refused", it) }
             .isSuccess
     }

@@ -37,4 +37,35 @@ class DomainNoticeStateTest {
         assertEquals(DomainNoticeState.PRIVATE_DNS_PAUSED,
             domainNoticeState(privateDnsPaused = true, waitingForNetwork = true))
     }
+
+    @Test fun coldStartWithStrictPrivateDnsUsesPausedTitle() {
+        val strict = DomainUpstream.Candidate("wifi", validated = true, wifi = true, dnsServers = emptyList(),
+            privateDnsActive = false, privateDnsServerName = "dns.alidns.com")
+        val state = domainNoticeStateFor(strict)
+        assertEquals(DomainNoticeState.PRIVATE_DNS_PAUSED, state)
+        assertEquals(R.string.notification_domains_paused, DomainNotice.titleRes(state))
+        assertEquals(R.string.notification_domains_private_dns_paused, DomainNotice.messageRes(state))
+    }
+
+    @Test fun coldStartWithActiveOpportunisticPrivateDnsUsesPausedTitle() {
+        val active = DomainUpstream.Candidate("wifi", validated = true, wifi = true, dnsServers = emptyList(),
+            privateDnsActive = true, privateDnsServerName = null)
+        val state = domainNoticeStateFor(active)
+        assertEquals(DomainNoticeState.PRIVATE_DNS_PAUSED, state)
+        assertEquals(R.string.notification_domains_paused, DomainNotice.titleRes(state))
+    }
+
+    @Test fun coldStartWithoutNetworkUsesPausedTitleWhileWaiting() {
+        val state = domainNoticeStateFor(null)
+        assertEquals(DomainNoticeState.WAITING_NETWORK, state)
+        assertEquals(R.string.notification_domains_paused, DomainNotice.titleRes(state))
+    }
+
+    @Test fun coldStartOnPlainNetworkUsesRunningTitle() {
+        val plain = DomainUpstream.Candidate("wifi", validated = true, wifi = true, dnsServers = emptyList(),
+            privateDnsActive = false, privateDnsServerName = null)
+        val state = domainNoticeStateFor(plain)
+        assertEquals(DomainNoticeState.RUNNING, state)
+        assertEquals(R.string.notification_domains, DomainNotice.titleRes(state))
+    }
 }

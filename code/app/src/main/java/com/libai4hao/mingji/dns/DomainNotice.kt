@@ -23,6 +23,17 @@ internal fun domainNoticeState(privateDnsPaused: Boolean, waitingForNetwork: Boo
     else -> DomainNoticeState.RUNNING
 }
 
+/**
+ * The notification state for the selected network when the foreground service starts. Used to
+ * start with the paused title immediately when Private DNS already requires encryption or no
+ * network with DNS servers is available yet, instead of posting a running title first.
+ */
+internal fun domainNoticeStateFor(best: DomainUpstream.Candidate<*>?): DomainNoticeState =
+    domainNoticeState(
+        privateDnsPaused = best?.requiresEncryptedDns == true,
+        waitingForNetwork = best == null
+    )
+
 /** The foreground notification for the user's domain-recording choice and its current operating state. */
 object DomainNotice {
     const val RUNNING_ID = 2004
