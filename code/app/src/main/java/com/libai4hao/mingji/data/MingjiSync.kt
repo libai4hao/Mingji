@@ -10,7 +10,7 @@ import org.json.JSONObject
 /** Copies the monitor's spool and the system access history into the local store. */
 /** [onFailure] hears of a read that failed, for a problem report. */
 class MingjiSync(
-    private val store: MingjiStore,
+    private val store: MingjiStorage,
     private val rules: AccessRules,
     private val onFailure: (what: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
@@ -29,14 +29,14 @@ class MingjiSync(
         if (elapsed >= discreteRetryAfter && now - store.meta(KEY_DISCRETE_READ_AT) >= DISCRETE_EVERY_MS) {
             discreteRetryAfter = elapsed + HISTORY_RETRY_MS
             val discrete = runCatching { pullDiscrete(service) }
-                .onSuccess { store.setMeta(store.writableDatabase, KEY_DISCRETE_READ_AT, now) }
+                .onSuccess { store.setMeta(store.database(), KEY_DISCRETE_READ_AT, now) }
                 .onFailure { android.util.Log.w(TAG, "system access record not read", it); onFailure("system access record not read", it) }
             changed = changed || discrete.getOrDefault(false)
         }
         if (elapsed >= countsRetryAfter && now - store.meta(KEY_COUNTS_READ_AT) >= COUNTS_EVERY_MS) {
             countsRetryAfter = elapsed + HISTORY_RETRY_MS
             val counts = runCatching { pullCounts(service, now) }
-                .onSuccess { store.setMeta(store.writableDatabase, KEY_COUNTS_READ_AT, now) }
+                .onSuccess { store.setMeta(store.database(), KEY_COUNTS_READ_AT, now) }
                 .onFailure { android.util.Log.w(TAG, "system access counts not read", it); onFailure("system access counts not read", it) }
             changed = changed || counts.getOrDefault(false)
         }
@@ -56,7 +56,7 @@ class MingjiSync(
             val more = page.getBoolean("more")
             check(next == offset + events.length() && (!more || next > offset)) { "Invalid discrete history page" }
             if (events.length() == 0) break
-            val db = store.writableDatabase
+            val db = store.database()
             db.beginTransaction()
             try {
                 for (i in 0 until events.length()) {
@@ -157,7 +157,7 @@ class MingjiSync(
             if (!cursorValid) after = 0L
             if (events.length() == 0 && after == last && cursorValid) break
             check(!more || events.length() > 0) { "Empty event page with more rows" }
-            val db = store.writableDatabase
+            val db = store.database()
             db.beginTransaction()
             try {
                 var lost = 0L

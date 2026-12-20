@@ -1,0 +1,59 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.libai4hao.mingji.data
+
+import android.database.sqlite.SQLiteDatabase
+import com.libai4hao.mingji.probe.MonitoringExclusions
+
+/**
+ * What the monitor controller, the sync and the reports ask of the local record. [MingjiStore] is
+ * the SQLite implementation on the phone; tests hand in an in-memory fake to drive the
+ * orchestration without a database.
+ */
+interface MingjiStorage {
+    val exclusions: MonitoringExclusions
+
+    /** A database for a transaction around the `insert*(db, ...)` calls below. */
+    fun database(): SQLiteDatabase
+
+    fun prune(before: Long)
+    fun replaceOpCounts(counts: List<MingjiStore.OpCount>, since: Long, slots: List<LongRange>): Boolean
+    fun opCounts(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.OpCount>
+
+    fun lookups(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.Lookup>
+    fun forEachLookup(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.Lookup) -> Unit)
+
+    fun insertUserAction(a: MingjiStore.UserAction)
+    fun insertPackageEvent(t: Long, uid: Int, pkg: String, event: MingjiStore.PackageEvent)
+    fun userActions(from: Long, to: Long = Long.MAX_VALUE, pkg: String? = null): List<MingjiStore.UserAction>
+    fun managementLog(from: Long, to: Long = Long.MAX_VALUE, pkg: String? = null, uid: Int? = null): List<MingjiStore.UserAction>
+    fun managementLogPage(limit: Int, offset: Int): List<MingjiStore.UserAction>
+
+    fun startSession(t: Long): Long
+    fun endSession(id: Long, t: Long)
+    fun sessions(): List<MingjiStore.Session>
+    fun hasOpenSession(): Boolean
+
+    fun insertMonitorEvent(db: SQLiteDatabase, e: MingjiStore.MonitorEvent)
+    fun monitorEvents(from: Long, to: Long): List<MingjiStore.MonitorEvent>
+    fun forEachMonitorEvent(from: Long, to: Long, each: (MingjiStore.MonitorEvent) -> Unit)
+    fun insertConnection(db: SQLiteDatabase, c: MingjiStore.Connection)
+    fun connections(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.Connection>
+    fun forEachConnection(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.Connection) -> Unit)
+
+    fun meta(key: String): Long
+    fun recordedPackages(query: String, user: Int): List<AppKey>
+    fun setMeta(db: SQLiteDatabase, key: String, value: Long)
+    fun insertAccess(db: SQLiteDatabase, a: MingjiStore.Access): Boolean
+    fun closeSession(db: SQLiteDatabase, op: String, uid: Int, pkg: String?, attr: String?, end: Long)
+    fun insertCall(db: SQLiteDatabase, c: MingjiStore.Call)
+    fun calls(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.Call>
+    fun forEachCall(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.Call) -> Unit)
+    fun insertProcess(db: SQLiteDatabase, p: MingjiStore.ProcessStart)
+    fun accesses(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.Access>
+    fun uids(from: Long, to: Long): List<Int>
+    fun forEachAccess(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.Access) -> Unit)
+    fun processStarts(from: Long, to: Long, uid: Int? = null): List<MingjiStore.ProcessStart>
+    fun forEachProcessStart(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.ProcessStart) -> Unit)
+}

@@ -28,7 +28,7 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，416 例 |
+| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，422 例 |
 | `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，151 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，117 例 |
 
@@ -116,7 +116,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 分组 | 文件与职责 |
 |---|---|
-| 存储 | `MingjiStore.kt`（SQLite 表结构 v13、迁移、查询、写入、清理）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
+| 存储 | `MingjiStore.kt`（SQLite 表结构 v13、迁移、查询、写入、清理，实现 `MingjiStorage`）；`MingjiStorage.kt`（控制器、同步、报告与导出使用的存储接口，测试用内存假实现驱动流程）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
 | 同步 | `MingjiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；系统逐条历史与分时段计数写入） |
 | 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace 缺口判定）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
 | 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |

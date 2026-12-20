@@ -24,8 +24,10 @@ import java.nio.file.StandardCopyOption
  * running. ("history" marks rows of an earlier import, which reports leave out.)
  */
 class MingjiStore(context: Context, private val exclusionState: StateFlow<MonitoringExclusions>) :
-    SQLiteOpenHelper(context, "mingji.db", null, VERSION) {
-    val exclusions: MonitoringExclusions get() = exclusionState.value
+    SQLiteOpenHelper(context, "mingji.db", null, VERSION), MingjiStorage {
+    override val exclusions: MonitoringExclusions get() = exclusionState.value
+
+    override fun database(): SQLiteDatabase = writableDatabase
 
     data class Access(
         val t: Long, val end: Long, val op: String, val uid: Int, val pkg: String?, val attr: String?,
@@ -205,7 +207,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      * store keeps a rolling window, so its size, and the time a report takes, stop growing. What the
      * user did to apps from here is kept: it is small and tells an app's management history.
      */
-    fun prune(before: Long) {
+    override fun prune(before: Long) {
         val db = writableDatabase
         val args = arrayOf(before.toString())
         db.beginTransaction()
@@ -247,7 +249,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      * Reports whether the table changed: an empty read is a whole refresh too, and it drops the
      * slots the system no longer counts.
      */
-    fun replaceOpCounts(counts: List<OpCount>, since: Long, slots: List<LongRange>): Boolean {
+    override fun replaceOpCounts(counts: List<OpCount>, since: Long, slots: List<LongRange>): Boolean {
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -286,7 +288,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     }
 
     /** Counts of slots whose middle falls within [from, to), optionally of one uid. */
-    fun opCounts(from: Long, to: Long, uid: Int? = null): List<OpCount> {
+    override fun opCounts(from: Long, to: Long, uid: Int?): List<OpCount> {
         // Every slot that reaches into the window; what of it counts there is the reader's to cut.
         val range = "span_to > ? AND span_from < ?"
         val where = if (uid == null) range else "$range AND uid = ?"
@@ -347,11 +349,11 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         }
     }
 
-    fun lookups(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<Lookup> =
+    override fun lookups(from: Long, to: Long, uid: Int?): List<Lookup> =
         buildList { forEachLookup(from, to, uid) { add(it) } }
 
     /** The lookups [lookups] returns, one row at a time. */
-    fun forEachLookup(from: Long, to: Long, uid: Int? = null, each: (Lookup) -> Unit) {
+    override fun forEachLookup(from: Long, to: Long, uid: Int?, each: (Lookup) -> Unit) {
         readableDatabase.rawQuery(
             "SELECT t, end_t, uid, domain, qtype, answers, rcode, count FROM dns WHERE t >= ? AND t <= ?" +
                 (if (uid == null) "" else " AND uid = ?") + " ORDER BY t",
@@ -431,7 +433,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         REFROZEN("refrozen")
     }
 
-    fun insertUserAction(a: UserAction) {
+    override fun insertUserAction(a: UserAction) {
         writableDatabase.insert("user_action", null, ContentValues().apply {
             put("t", a.t); put("uid", a.uid); put("pkg", a.pkg); put("action", a.action)
             put("ok", if (a.ok) 1 else 0); put("result", a.result); put("identity", a.identity)
@@ -443,14 +445,14 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         recordedIdentities.clear()
     }
 
-    fun insertPackageEvent(t: Long, uid: Int, pkg: String, event: PackageEvent) {
+    override fun insertPackageEvent(t: Long, uid: Int, pkg: String, event: PackageEvent) {
         writableDatabase.insert("package_event", null, ContentValues().apply {
             put("t", t); put("uid", uid); put("pkg", pkg); put("event", event.id)
         })
     }
 
     /** The user's actions that took effect and the [PackageEvent]s in [from]..[to], oldest first; the event's id stands as the action. */
-    fun userActions(from: Long, to: Long, pkg: String? = null): List<UserAction> {
+    override fun userActions(from: Long, to: Long, pkg: String?): List<UserAction> {
         val where = "t >= ? AND t <= ?" + (if (pkg != null) " AND pkg = ?" else "")
         val args = listOfNotNull(from.toString(), to.toString(), pkg)
         return readableDatabase.rawQuery(
@@ -465,7 +467,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      * who ran it, how far it reached and the phone's own output. Unlike monitoring rows, these are
      * never pruned.
      */
-    fun managementLog(from: Long, to: Long = Long.MAX_VALUE, pkg: String? = null, uid: Int? = null): List<UserAction> {
+    override fun managementLog(from: Long, to: Long, pkg: String?, uid: Int?): List<UserAction> {
         val where = buildString {
             append("t >= ? AND t <= ?")
             if (pkg != null) append(" AND pkg = ?")
@@ -483,7 +485,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      * One page of [managementLog], newest first, for the page that shows the log without reading
      * every row into memory. [offset] is the number of newer rows already read.
      */
-    fun managementLogPage(limit: Int, offset: Int): List<UserAction> {
+    override fun managementLogPage(limit: Int, offset: Int): List<UserAction> {
         if (limit <= 0 || offset < 0) return emptyList()
         return readableDatabase.rawQuery(
             "SELECT t, uid, pkg, action, ok, result, identity, scope, detail, requested, keep_data, reset_updates " +
@@ -514,30 +516,30 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     /** start, alive or stop from the monitor; lost marks spooled events dropped before the app read them. */
     data class MonitorEvent(val t: Long, val state: String, val reason: String?)
 
-    fun startSession(t: Long): Long = writableDatabase.insert("session", null, ContentValues().apply { put("start_t", t) })
+    override fun startSession(t: Long): Long = writableDatabase.insert("session", null, ContentValues().apply { put("start_t", t) })
 
-    fun endSession(id: Long, t: Long) {
+    override fun endSession(id: Long, t: Long) {
         writableDatabase.update("session", ContentValues().apply { put("end_t", t) }, "id = ?", arrayOf(id.toString()))
     }
 
-    fun sessions(): List<Session> = readableDatabase.rawQuery("SELECT id, start_t, end_t FROM session ORDER BY start_t DESC", null).use { c ->
+    override fun sessions(): List<Session> = readableDatabase.rawQuery("SELECT id, start_t, end_t FROM session ORDER BY start_t DESC", null).use { c ->
         buildList { while (c.moveToNext()) add(Session(c.getLong(0), c.getLong(1), if (c.isNull(2)) null else c.getLong(2))) }
     }
 
-    fun hasOpenSession(): Boolean =
+    override fun hasOpenSession(): Boolean =
         readableDatabase.rawQuery("SELECT 1 FROM session WHERE end_t IS NULL LIMIT 1", null).use { it.moveToFirst() }
 
-    fun insertMonitorEvent(db: SQLiteDatabase, e: MonitorEvent) {
+    override fun insertMonitorEvent(db: SQLiteDatabase, e: MonitorEvent) {
         db.insertWithOnConflict("monitor_event", null, ContentValues().apply {
             put("t", e.t); put("state", e.state); put("reason", e.reason)
         }, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
-    fun monitorEvents(from: Long, to: Long): List<MonitorEvent> =
+    override fun monitorEvents(from: Long, to: Long): List<MonitorEvent> =
         buildList { forEachMonitorEvent(from, to) { add(it) } }
 
     /** The notes [monitorEvents] returns, one row at a time. */
-    fun forEachMonitorEvent(from: Long, to: Long, each: (MonitorEvent) -> Unit) {
+    override fun forEachMonitorEvent(from: Long, to: Long, each: (MonitorEvent) -> Unit) {
         readableDatabase.rawQuery(
             "SELECT t, state, reason FROM monitor_event WHERE t >= ? AND t <= ? ORDER BY t", arrayOf(from.toString(), to.toString())
         ).use { c ->
@@ -580,7 +582,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         if (!present) db.execSQL("ALTER TABLE `$table` ADD COLUMN $column $type")
     }
 
-    fun insertConnection(db: SQLiteDatabase, c: Connection) {
+    override fun insertConnection(db: SQLiteDatabase, c: Connection) {
         db.insertWithOnConflict("connection", null, ContentValues().apply {
             put("t", c.t); put("end_t", c.end); put("uid", c.uid); put("proto", c.proto); put("addr", c.addr)
             put("port", c.port); put("count", c.count); put("state", c.state); put("screen", c.screen?.let { if (it) 1 else 0 })
@@ -589,11 +591,11 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    fun connections(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<Connection> =
+    override fun connections(from: Long, to: Long, uid: Int?): List<Connection> =
         buildList { forEachConnection(from, to, uid) { add(it) } }
 
     /** The connections [connections] returns, one row at a time. */
-    fun forEachConnection(from: Long, to: Long, uid: Int? = null, each: (Connection) -> Unit) {
+    override fun forEachConnection(from: Long, to: Long, uid: Int?, each: (Connection) -> Unit) {
         val where = if (uid == null) "t >= ? AND t <= ?" else "t >= ? AND t <= ? AND uid = ?"
         val args = listOfNotNull(from.toString(), to.toString(), uid?.toString()).toTypedArray()
         readableDatabase.rawQuery(
@@ -611,7 +613,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         }
     }
 
-    fun meta(key: String): Long = readableDatabase.rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key)).use {
+    override fun meta(key: String): Long = readableDatabase.rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key)).use {
         if (it.moveToFirst()) it.getLong(0) else 0L
     }
 
@@ -620,7 +622,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      * tables are read once per user and kept until one of them is written, so typing costs a walk
      * over the identities instead of a scan of every row.
      */
-    fun recordedPackages(query: String, user: Int): List<AppKey> {
+    override fun recordedPackages(query: String, user: Int): List<AppKey> {
         val needle = query.asciiLower()
         return buildList {
             val seen = HashSet<String>()
@@ -644,12 +646,12 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         arrayOf((user * 100_000).toString(), ((user + 1) * 100_000).toString())
     ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getInt(1)) } }
 
-    fun setMeta(db: SQLiteDatabase, key: String, value: Long) {
+    override fun setMeta(db: SQLiteDatabase, key: String, value: Long) {
         db.insertWithOnConflict("meta", null, ContentValues().apply { put("key", key); put("value", value) },
             SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    fun insertAccess(db: SQLiteDatabase, a: Access): Boolean {
+    override fun insertAccess(db: SQLiteDatabase, a: Access): Boolean {
         recordedIdentities.clear()
         return db.insertWithOnConflict("access", null, ContentValues().apply {
             put("t", a.t); put("end_t", a.end); put("op", a.op); put("uid", a.uid); put("pkg", a.pkg); put("attr", a.attr)
@@ -659,7 +661,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     }
 
     /** Closes the newest open session of the same operation and caller. */
-    fun closeSession(db: SQLiteDatabase, op: String, uid: Int, pkg: String?, attr: String?, end: Long) {
+    override fun closeSession(db: SQLiteDatabase, op: String, uid: Int, pkg: String?, attr: String?, end: Long) {
         db.execSQL(
             """UPDATE access SET end_t = ? WHERE rowid = (
                 SELECT rowid FROM access WHERE source = 'active' AND op = ? AND uid = ? AND pkg IS ? AND attr IS ?
@@ -668,7 +670,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         )
     }
 
-    fun insertCall(db: SQLiteDatabase, c: Call) {
+    override fun insertCall(db: SQLiteDatabase, c: Call) {
         db.insertWithOnConflict("call", null, ContentValues().apply {
             put("t", c.t); put("end_t", c.end); put("uid", c.uid); put("pid", c.pid); put("process", c.process)
             put("iface", c.iface); put("method", c.method); put("count", c.count); put("state", c.state); put("thread", c.thread)
@@ -676,11 +678,11 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         }, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
-    fun calls(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<Call> =
+    override fun calls(from: Long, to: Long, uid: Int?): List<Call> =
         buildList { forEachCall(from, to, uid) { add(it) } }
 
     /** The calls [calls] returns, one row at a time. */
-    fun forEachCall(from: Long, to: Long, uid: Int? = null, each: (Call) -> Unit) {
+    override fun forEachCall(from: Long, to: Long, uid: Int?, each: (Call) -> Unit) {
         val where = if (uid == null) "t >= ? AND t <= ?" else "t >= ? AND t <= ? AND uid = ?"
         val args = listOfNotNull(from.toString(), to.toString(), uid?.toString()).toTypedArray()
         readableDatabase.rawQuery(
@@ -696,7 +698,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         }
     }
 
-    fun insertProcess(db: SQLiteDatabase, p: ProcessStart) {
+    override fun insertProcess(db: SQLiteDatabase, p: ProcessStart) {
         recordedIdentities.clear()
         db.insertWithOnConflict("process_start", null, ContentValues().apply {
             put("t", p.t); put("pid", p.pid); put("uid", p.uid); put("process", p.process)
@@ -709,7 +711,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      * saw while it ran; [SystemRecord] keeps one row per access. The monitor's rows that may cover
      * a record row near either end are read as well, then left out of the result.
      */
-    fun accesses(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<Access> =
+    override fun accesses(from: Long, to: Long, uid: Int?): List<Access> =
         buildList { forEachAccess(from, to, uid) { add(it) } }
 
     /**
@@ -717,7 +719,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      * long window then never holds every row at once. The window is the one [forEachAccess] and
      * [forEachCall] read, so no uid whose rows would be counted is left out.
      */
-    fun uids(from: Long, to: Long): List<Int> {
+    override fun uids(from: Long, to: Long): List<Int> {
         val (lo, hi) = SystemRecord.monitorWindow(from, to)
         val uids = linkedSetOf<Int>()
         readableDatabase.rawQuery(
@@ -733,7 +735,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      * Rows are read by time, and a row of the system's record is held back until no monitor row that
      * could stand for it can still follow.
      */
-    fun forEachAccess(from: Long, to: Long, uid: Int? = null, each: (Access) -> Unit) {
+    override fun forEachAccess(from: Long, to: Long, uid: Int?, each: (Access) -> Unit) {
         val (lo, hi) = SystemRecord.monitorWindow(from, to)
         val where = "t >= ? AND t <= ?" + if (uid == null) "" else " AND uid = ?"
         val args = listOfNotNull((lo - LONGEST_MONITOR_ROW_MS).toString(), hi.toString(), uid?.toString()).toTypedArray()
@@ -765,11 +767,11 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     }
 
     /** Process starts in [from, to], of [uid] or of every uid. */
-    fun processStarts(from: Long, to: Long, uid: Int? = null): List<ProcessStart> =
+    override fun processStarts(from: Long, to: Long, uid: Int?): List<ProcessStart> =
         buildList { forEachProcessStart(from, to, uid) { add(it) } }
 
     /** The process starts [processStarts] returns, one row at a time. */
-    fun forEachProcessStart(from: Long, to: Long, uid: Int? = null, each: (ProcessStart) -> Unit) {
+    override fun forEachProcessStart(from: Long, to: Long, uid: Int?, each: (ProcessStart) -> Unit) {
         readableDatabase.rawQuery(
             "SELECT t, pid, uid, process, reason, component FROM process_start WHERE t >= ? AND t <= ?" +
                 (if (uid == null) "" else " AND uid = ?") + " ORDER BY t",

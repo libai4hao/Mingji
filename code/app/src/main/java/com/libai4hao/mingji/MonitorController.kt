@@ -39,6 +39,7 @@ import com.libai4hao.mingji.data.ShellCatalog
 import com.libai4hao.mingji.data.AccessRules
 import com.libai4hao.mingji.data.AppKey
 import com.libai4hao.mingji.data.MingjiStore
+import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiSync
 import com.libai4hao.mingji.data.PackageOwners
 import com.libai4hao.mingji.data.Report
@@ -92,11 +93,12 @@ class MonitorController(
     private val networkAdb: NetworkAdb,
     private val probe: ProbeClient,
     private val rules: AccessRules,
-    private val store: MingjiStore,
+    private val store: MingjiStorage,
     val access: com.libai4hao.mingji.access.Access,
     private val monitoring: MonitoringPreferences,
-    /** The live monitor handle; tests hand in a fake service without a probe process. */
-    private val probeService: () -> com.libai4hao.mingji.probe.IProbeService? = { probe.service.value }
+    /** The live monitor handle; tests hand in a fake state and service without a probe process. */
+    private val probeState: StateFlow<com.libai4hao.mingji.probe.IProbeService?> = probe.service,
+    private val probeService: () -> com.libai4hao.mingji.probe.IProbeService? = { probeState.value }
 ) {
     enum class Busy { STARTING, STOPPING }
     /**
@@ -213,7 +215,7 @@ class MonitorController(
     private val owners = PackageOwners(context.packageManager, catalogPackages = { inventoryByUid[it].orEmpty() })
     private val sync = MingjiSync(store, rules) { what, error -> note(what, error) }
     val monitoringExclusions = monitoring.exclusions
-    internal val networkManagement = NetworkManagement(context) { probe.service.value }
+    internal val networkManagement = NetworkManagement(context) { probeService() }
     private val usage = NetworkUsage(context)
     private val appKinds = AppKinds(context.packageManager)
 
@@ -410,7 +412,7 @@ class MonitorController(
         builder.clearGroupCache()
         local.update { it.copy(ledger = null) }
         MonitorNotice.cancelAlerts(context)
-        probe.service.value?.let(::configure)
+        probeService()?.let(::configure)
         DomainVpnService.refresh(context)
         rebuild()
         shownSince?.let { since ->
@@ -437,7 +439,7 @@ class MonitorController(
         }
     }
 
-    private val catalog = ShellCatalogCache(context.filesDir, { probe.service.value }, ::indexPackages)
+    private val catalog = ShellCatalogCache(context.filesDir, { probeService() }, ::indexPackages)
     private fun shellPackages(): List<ShellPackage> = catalog.packages()
     private fun shellCatalog(): ShellCatalog = catalog.read()
     private fun keptShellCatalog(): ShellCatalog = catalog.kept()
@@ -648,7 +650,7 @@ class MonitorController(
      * for each lapse belong to [freezeWatch].
      */
     private suspend fun checkFreezes() {
-        val service = probe.service.value ?: return
+        val service = probeService() ?: return
         val lapsed = freezeWatch.check { pkg -> changePackage(service, pkg, ManageAction.DISABLE)?.optBoolean("ok") == true }
         if (lapsed.isEmpty()) return
         android.util.Log.i(TAG, "freezes lapsed: ${lapsed.size}")
@@ -662,7 +664,7 @@ class MonitorController(
         if (action == "networkDeny" || action == "networkAllow") {
             return@withContext networkManagement.change(key, blocked = action == "networkDeny", expert = local.value.expertMode)
         }
-        val service = probe.service.value
+        val service = probeService()
         if (service == null) {
             val offline = JSONObject().put("lock", "monitor")
             if (action != "permissions") return@withContext offline
@@ -686,7 +688,7 @@ class MonitorController(
      */
     suspend fun permissionOverview(wanted: List<String>, start: Boolean = false): org.json.JSONObject =
         withContext(Dispatchers.IO) {
-        val service = (if (start) ensureMonitor() else probe.service.value)
+        val service = (if (start) ensureMonitor() else probeService())
             ?: return@withContext JSONObject().put("lock", "monitor")
         val packages = shellPackages().filter { it.installed }
             // Apps a person installed come first, so a group opens on them rather than on the phone's
@@ -706,7 +708,7 @@ class MonitorController(
      * when it did not answer in time. A read never starts one.
      */
     suspend fun ownedChanges(): org.json.JSONObject = withContext(Dispatchers.IO) {
-        val service = probe.service.value ?: return@withContext JSONObject().put("lock", "monitor")
+        val service = probeService() ?: return@withContext JSONObject().put("lock", "monitor")
         withTimeoutOrNull(OWNED_CHANGES_TIMEOUT_MS) {
             runCatching { JSONObject().put("changes", org.json.JSONArray(service.ownedChanges())) }
                 .getOrElse { JSONObject().put("lock", "unknown") }
@@ -719,7 +721,7 @@ class MonitorController(
      * starts one: these are changed in the system's own settings, so there is nothing to change here.
      */
     suspend fun specialAccess(): org.json.JSONObject = withContext(Dispatchers.IO) {
-        val service = probe.service.value ?: return@withContext JSONObject().put("lock", "monitor")
+        val service = probeService() ?: return@withContext JSONObject().put("lock", "monitor")
         withTimeoutOrNull(SPECIAL_ACCESS_TIMEOUT_MS) {
             runCatching { org.json.JSONObject(service.specialAccess()) }
                 .getOrElse { JSONObject().put("lock", "unknown") }
@@ -735,7 +737,7 @@ class MonitorController(
     suspend fun background(key: com.libai4hao.mingji.data.AppKey, action: String = "background"):
         org.json.JSONObject? = withContext(Dispatchers.IO) {
         val pkg = key.pkg ?: return@withContext null
-        val service = if (action == "background") probe.service.value ?: return@withContext JSONObject().put("lock", "monitor")
+        val service = if (action == "background") probeService() ?: return@withContext JSONObject().put("lock", "monitor")
             else ensureMonitor() ?: return@withContext JSONObject().put("lock", "monitor")
         if (action == "background") {
             // A read that keeps a page waiting is reported as such rather than left pending.
@@ -843,7 +845,7 @@ class MonitorController(
         networkRetry = scope.launch(Dispatchers.IO) {
             for (pause in listOf(5_000L, 15_000L, 30_000L)) {
                 delay(pause)
-                if (probe.service.value != null || access.method.value != AccessMethod.NETWORK ||
+                if (probeService() != null || access.method.value != AccessMethod.NETWORK ||
                     local.value.problem != Problem.NETWORK_UNAVAILABLE) break
                 resumeInterrupted("network ADB retry").join()
             }
@@ -851,7 +853,7 @@ class MonitorController(
     }
 
     val state: StateFlow<UiState> = combine(
-        pairing.state, pairing.failure, probe.service, local, connectionEnv
+        pairing.state, pairing.failure, probeState, local, connectionEnv
     ) { pairingState, failure, service, l, (e, networkPort, check) ->
         val ready = when (e.method) {
             com.libai4hao.mingji.access.AccessMethod.WIRELESS -> e.trust == PairingTrustState.PAIRED
@@ -885,7 +887,7 @@ class MonitorController(
         scope.launch {
             pairing.state.collect { s ->
                 if (s != PairingState.CONNECTED || local.value.busy != null) return@collect
-                if (probe.service.value == null && access.method.value == AccessMethod.WIRELESS) {
+                if (probeService() == null && access.method.value == AccessMethod.WIRELESS) {
                     startMonitor()
                 } else {
                     pairing.disconnect(keepPairingInProgress = true)
@@ -896,7 +898,7 @@ class MonitorController(
             // Startup recovery already covers the current transport state.
             pairing.wirelessTransportReady.drop(1).collectLatest { ready ->
                 if (!ready || access.method.value != AccessMethod.WIRELESS || !isPaired ||
-                    probe.service.value != null) return@collectLatest
+                    probeService() != null) return@collectLatest
                 // A previous attempt may still be settling after the network was lost.
                 local.first { it.busy == null }
                 withContext(Dispatchers.IO) {
@@ -905,10 +907,10 @@ class MonitorController(
             }
         }
         // Restarting adbd ends every process it started, the monitor among them; ADB persistence waits.
-        pairing.adbdRestartAllowed = { probe.service.value == null }
+        pairing.adbdRestartAllowed = { probeService() == null }
         scope.launch {
             var hadMonitor = false
-            probe.service.collect { service ->
+            probeState.collect { service ->
                 if (service == null) {
                     local.update { l -> l.copy(footprint = null) }
                     if (access.method.value == AccessMethod.NETWORK) networkInterruptionNotified = false
@@ -977,7 +979,7 @@ class MonitorController(
         val status = local.value
         appendLine("method=${access.method.value} root=${access.root.state.value} shizuku=${access.shizuku.state.value}")
         appendLine("busy=${status.busy} problem=${status.problem} session open=${store.hasOpenSession()}")
-        val service = probe.service.value
+        val service = probeService()
         if (service == null) appendLine("monitor: not connected")
         else runCatching { org.json.JSONObject(service.diagnostics()) }.fold(
             onSuccess = { d ->
@@ -1039,15 +1041,15 @@ class MonitorController(
             }
         }
         try {
-            if (probe.service.value != null || !store.hasOpenSession()) return
+            if (probeService() != null || !store.hasOpenSession()) return
             waiting = local.value.busy == null
             if (waiting) local.update { it.copy(awaiting = it.awaiting + 1) }
             // A monitor restarted by its supervisor, or still offering itself, gets there first. Not while
             // a broadcast is held ([launched]): until it is let go no offer reaches this process, so the
             // start goes out at once and lets it go.
-            if (launched == null) withTimeoutOrNull(RESUME_DELAY_MS) { probe.service.first { it != null } }
+            if (launched == null) withTimeoutOrNull(RESUME_DELAY_MS) { probeState.first { it != null } }
             val skip = ResumeRules.skipReason(
-                running = probe.service.value != null,
+                running = probeService() != null,
                 busy = local.value.busy?.name,
                 openSession = store.hasOpenSession(),
                 requireWirelessTransport = requireWirelessTransport,
@@ -1104,7 +1106,7 @@ class MonitorController(
                         wirelessTransportReady = pairing.wirelessTransportReady.value,
                         requireWirelessTransport = requireWirelessTransport
                     )) return@launch
-                if (probe.service.value != null) {
+                if (probeService() != null) {
                     openSessionIfNone()
                     return@launch
                 }
@@ -1114,12 +1116,12 @@ class MonitorController(
                     com.libai4hao.mingji.access.AccessMethod.ROOT -> startOverRoot(launched)
                     com.libai4hao.mingji.access.AccessMethod.SHIZUKU -> startOverShizuku(launched)
                 }
-                if (problem == null || probe.service.value != null) openSessionIfNone()
+                if (problem == null || probeService() != null) openSessionIfNone()
             } finally {
                 launched()
                 // A monitor that answered after the wait ran out still counts as started.
                 val settled = MonitorStartRules.settledProblem(
-                    problem, probe.service.value != null, access.method.value != method
+                    problem, probeService() != null, access.method.value != method
                 )
                 local.update { it.copy(busy = null, problem = settled) }
                 when (MonitorStartRules.afterStart(access.method.value, settled)) {
@@ -1238,7 +1240,7 @@ class MonitorController(
     }
 
     private suspend fun waitForProbe(): Problem? =
-        if (withTimeoutOrNull(START_TIMEOUT_MS) { probe.service.first { it != null } } == null) Problem.START_NO_REPLY else null
+        if (withTimeoutOrNull(START_TIMEOUT_MS) { probeState.first { it != null } } == null) Problem.START_NO_REPLY else null
 
     /** Whether the chosen way can start the monitor without asking the user anything. */
     private fun canStartUnattended(method: AccessMethod = access.method.value): Boolean =
@@ -1343,14 +1345,14 @@ class MonitorController(
                 withTimeoutOrNull(STOP_TIMEOUT_MS) {
                     manageLock.lock()
                     try {
-                        val service = probe.service.value ?: return@withTimeoutOrNull false
+                        val service = probeService() ?: return@withTimeoutOrNull false
                         val partial = syncLock.withLock {
                             val traceIncomplete = service.finishRecording()
                             sync.pullEvents(service)
                             traceIncomplete
                         }
                         service.shutdown()
-                        check(withTimeoutOrNull(5_000) { probe.service.first { it == null }; true } == true)
+                        check(withTimeoutOrNull(5_000) { probeState.first { it == null }; true } == true)
                         partial
                     } finally {
                         manageLock.unlock()
@@ -1374,7 +1376,7 @@ class MonitorController(
             local.update { it.copy(busy = null, problem = problem) }
             refresh()
             // Closing a legacy listener can restart adbd, so wait until the session is finished.
-            if (probe.service.value == null) runCatching { pairing.closePendingLocalListener() }
+            if (probeService() == null) runCatching { pairing.closePendingLocalListener() }
         }
     }
 
@@ -1387,7 +1389,7 @@ class MonitorController(
         if (local.getAndUpdate { if (it.busy == null) it.copy(busy = Busy.STOPPING, problem = null) else it }.busy != null) return
         scope.launch(Dispatchers.IO) {
             // Not awaited: the monitor this is for may not answer at all.
-            probe.service.value?.let { service ->
+            probeService()?.let { service ->
                 scope.launch(Dispatchers.IO) { runCatching { service.shutdown() }.onFailure { note("shutdown not accepted", it) } }
             }
             note("session ended without confirming the last records")
@@ -1408,7 +1410,7 @@ class MonitorController(
     @Synchronized
     private fun showIndicator() {
         val open = sessionBook.openSession()
-        val running = probe.service.value != null
+        val running = probeService() != null
         val status = local.value
         val on = status.notices.persistent
         val network = access.method.value == AccessMethod.NETWORK
@@ -1544,7 +1546,7 @@ class MonitorController(
     private suspend fun updateNotices() {
         val since = shownSince ?: return
         if (power?.isInteractive == false) return
-        val service = probe.service.value ?: return
+        val service = probeService() ?: return
         val started = System.currentTimeMillis()
         syncLock.withLock {
             if (!appVisible) {
@@ -1608,7 +1610,7 @@ class MonitorController(
     fun refresh() {
         scope.launch(Dispatchers.IO) {
             syncLock.withLock {
-                probe.service.value?.let { service ->
+                probeService()?.let { service ->
                     configure(service)
                     runCatching { sync.sync(service) }.onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
                     refreshLocationProviders(service)
@@ -1625,7 +1627,7 @@ class MonitorController(
      * Skipped while another refresh is under way.
      */
     suspend fun refreshLive() = withContext(Dispatchers.IO) {
-        val service = probe.service.value ?: return@withContext
+        val service = probeService() ?: return@withContext
         if (!syncLock.tryLock()) return@withContext
         try {
             configure(service)
@@ -1760,7 +1762,7 @@ class MonitorController(
     fun setSpoolLimit(mb: Int) {
         settings.edit().putInt(KEY_SPOOL_MB, mb).apply()
         local.update { it.copy(spoolLimitMb = mb) }
-        val service = probe.service.value ?: return
+        val service = probeService() ?: return
         scope.launch(Dispatchers.IO) { configure(service) }
     }
 
@@ -1836,7 +1838,7 @@ class MonitorController(
     }
 
     private fun refreshFootprint() {
-        val service = probe.service.value ?: return
+        val service = probeService() ?: return
         scope.launch(Dispatchers.IO) {
             val footprint = runCatching { ProbeJson.footprint(service.footprint()) }.getOrNull()
             local.update { it.copy(footprint = footprint) }

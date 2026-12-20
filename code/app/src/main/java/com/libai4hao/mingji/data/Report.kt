@@ -237,7 +237,7 @@ private fun summarizeNetwork(nets: List<TimelineItem.NetItem>): TimelineItem.Net
  * is this app, which is not part of its own record.
  */
 class ReportBuilder(
-    private val store: MingjiStore,
+    private val store: MingjiStorage,
     private val rules: AccessRules,
     private val excludedUid: Int,
     private val ownerOf: (uid: Int, process: String?) -> String?,

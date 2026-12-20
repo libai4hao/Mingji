@@ -43,7 +43,7 @@ internal fun writeAtomically(out: OutputStream, scratch: File, writeScratch: (Ou
  * so spreadsheets read them as UTF-8.
  */
 class LogExport(
-    private val store: MingjiStore,
+    private val store: MingjiStorage,
     private val label: (AppKey) -> String,
     /** The resource text for [prefix] + [id] ("cat_", "group_", "act_"), or null. */
     private val name: (prefix: String, id: String) -> String?

@@ -1,0 +1,232 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.libai4hao.mingji
+
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import com.libai4hao.mingji.access.Access
+import com.libai4hao.mingji.adb.AirModeNotificationController
+import com.libai4hao.mingji.adb.AirModePairingManager
+import com.libai4hao.mingji.adb.NetworkAdb
+import com.libai4hao.mingji.adb.PairingLog
+import com.libai4hao.mingji.data.AccessRules
+import com.libai4hao.mingji.data.ManageAction
+import com.libai4hao.mingji.data.MonitoringPreferences
+import com.libai4hao.mingji.probe.IProbeService
+import com.libai4hao.mingji.probe.ProbeClient
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * Controller flows against a fake monitor and an in-memory fake storage: what gets pulled and saved,
+ * in what order a session opens and ends, how live refresh gates its rebuilds, and how a management
+ * action is sent once and audited without a database or a probe process.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MonitorFlowTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+    private val pkg = "com.example.chat"
+    private val uid = 10123
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val storage = FakeMingjiStorage()
+    private val fakeProbe = FakeProbe()
+    private val probeState = MutableStateFlow<IProbeService?>(null)
+    private lateinit var controller: MonitorController
+
+    @Before fun setUp() {
+        val log = PairingLog(File(context.filesDir, "logs/adb.log"))
+        val pairing = AirModePairingManager(context, scope, AirModeNotificationController(context, log), log)
+        val networkAdb = NetworkAdb(context, scope, log)
+        val probe = ProbeClient(context)
+        val rules = AccessRules.load(context)
+        val monitoring = MonitoringPreferences(context)
+        val access = Access(context)
+        controller = MonitorController(context, scope, pairing, networkAdb, probe, rules, storage, access, monitoring,
+            probeState = probeState)
+    }
+
+    @After fun tearDown() {
+        scope.cancel()
+    }
+
+    private suspend fun await(what: String, condition: suspend () -> Boolean) {
+        try {
+            withTimeout(8_000) { while (!condition()) delay(10) }
+        } catch (error: Throwable) {
+            throw AssertionError("timed out waiting for $what", error)
+        }
+    }
+
+    private fun eventPage(events: List<JSONObject>, last: Long, epoch: Long = 1L, more: Boolean = false) =
+        JSONObject().put("epoch", epoch).put("last", last).put("more", more).put("events", JSONArray(events)).toString()
+
+    private fun accessEvent(seq: Long, t: Long = System.currentTimeMillis()) = JSONObject()
+        .put("seq", seq).put("t", t).put("kind", "access").put("op", "android:fine_location")
+        .put("uid", uid).put("pkg", pkg).put("count", 1).put("state", "top").put("screen", true)
+        .put("result", 0).put("flags", 0)
+
+    private fun installPackage() {
+        val pm = context.packageManager
+        val app = ApplicationInfo().apply {
+            packageName = pkg
+            uid = this@MonitorFlowTest.uid
+            enabled = true
+            flags = ApplicationInfo.FLAG_INSTALLED or ApplicationInfo.FLAG_HAS_CODE
+        }
+        val info = PackageInfo().apply {
+            packageName = pkg
+            applicationInfo = app
+            firstInstallTime = System.currentTimeMillis()
+            longVersionCode = 1
+        }
+        shadowOf(pm).installPackage(info)
+    }
+
+    @Test fun refreshStoresMonitorEventsAndBuildsTheReportFromStorage() = runBlocking {
+        val now = System.currentTimeMillis()
+        storage.startSession(now - 60_000)
+        fakeProbe.readEvents = { _, _, _ -> eventPage(listOf(accessEvent(1, now)), last = 1) }
+        probeState.value = fakeProbe.service
+
+        controller.refresh()
+
+        await("event stored and report built") {
+            storage.accessRows.size == 1 && controller.state.value.ledger?.apps?.any { it.key.pkg == pkg } == true
+        }
+        assertEquals(1L, storage.metaValues["event_seq"])
+        assertEquals("live", storage.accessRows.single().source)
+        assertEquals("android:fine_location", storage.accessRows.single().op)
+        val access = controller.state.value.ledger!!.apps.first { it.key.pkg == pkg }
+        assertEquals(1, access.accesses)
+        assertTrue(controller.state.value.running)
+        assertTrue(fakeProbe.calls.indexOf("configure") in 0 until fakeProbe.calls.indexOf("readEvents(0,0)"))
+    }
+
+    @Test fun aGapInTheSpoolIsRecordedBeforeTheCursorMoves() = runBlocking {
+        storage.metaValues["event_epoch"] = 1L
+        storage.metaValues["event_seq"] = 2L
+        val now = System.currentTimeMillis()
+        fakeProbe.readEvents = { _, _, _ -> eventPage(listOf(accessEvent(4, now)), last = 4) }
+        probeState.value = fakeProbe.service
+
+        controller.refresh()
+
+        await("cursor advanced past the gap") { storage.metaValues["event_seq"] == 4L }
+        val lost = storage.monitorEvents.single()
+        assertEquals("lost", lost.state)
+        assertEquals("1", lost.reason)
+        val journal = storage.journal
+        assertTrue(journal.indexOf("insertAccess(live)") < journal.indexOf("insertMonitorEvent(lost)"))
+        assertTrue(journal.indexOf("insertMonitorEvent(lost)") < journal.indexOf("setMeta(event_seq)"))
+    }
+
+    @Test fun startingWithARunningMonitorOpensExactlyOneSession() = runBlocking {
+        probeState.value = fakeProbe.service
+
+        controller.startMonitor()
+        await("first session opened") {
+            storage.sessionRows.size == 1 && controller.state.value.busy == null
+        }
+        assertNull(storage.sessionRows.single().end)
+        assertTrue(controller.state.value.session?.running == true)
+
+        controller.startMonitor()
+        delay(200)
+        assertEquals(1, storage.sessionRows.size)
+        assertEquals(listOf("startSession(1)"), storage.journal.filter { it.startsWith("startSession") })
+        assertTrue(fakeProbe.calls.none { it.contains("managePackage") })
+    }
+
+    @Test fun stoppingFlushesTheTailEndsTheSessionAndClearsRunning() = runBlocking {
+        probeState.value = fakeProbe.service
+        controller.startMonitor()
+        await("session opened") { storage.sessionRows.size == 1 && controller.state.value.busy == null }
+        fakeProbe.finishRecording = { false }
+        fakeProbe.shutdown = { probeState.value = null }
+
+        controller.stopMonitor()
+
+        await("session ended and monitor cleared") {
+            storage.sessionRows.single().end != null && controller.state.value.busy == null
+        }
+        assertEquals(null, controller.state.value.problem)
+        await("not running") { !controller.state.value.running }
+        val tail = fakeProbe.calls.indexOf("finishRecording")
+        val shutdown = fakeProbe.calls.indexOf("shutdown")
+        assertTrue(tail >= 0 && shutdown > tail)
+        assertTrue(storage.journal.any { it.startsWith("endSession(1)") })
+    }
+
+    @Test fun liveRefreshDefersItsRebuildWhileScrollingAndCatchesUpAfter() = runBlocking {
+        val now = System.currentTimeMillis()
+        storage.startSession(now - 60_000)
+        fakeProbe.readEvents = { _, _, _ -> eventPage(listOf(accessEvent(1, now)), last = 1) }
+        probeState.value = fakeProbe.service
+        controller.refresh()
+        await("first access in the report") {
+            controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 1
+        }
+
+        fakeProbe.readEvents = { _, after, _ ->
+            if (after == 1L) eventPage(listOf(accessEvent(2, now - 1_000)), last = 2)
+            else eventPage(emptyList(), last = after)
+        }
+        val owner = Any()
+        controller.timelineScrolling(owner, true)
+        controller.refreshLive()
+        await("second event pulled into storage") { storage.accessRows.size == 2 }
+        assertEquals(1, controller.state.value.ledger!!.apps.first { it.key.pkg == pkg }.accesses)
+
+        controller.timelineScrolling(owner, false)
+        await("report rebuilt with both accesses") {
+            // Each live refresh rebuilds only once the previous report is far enough behind.
+            controller.refreshLive()
+            controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 2
+        }
+    }
+
+    @Test fun aDisableWithFakeStorageSendsOneCommandAndAuditsIt() = runBlocking {
+        installPackage()
+        fakeProbe.managePackage = { action, _, _, _, _ ->
+            """{"ok":true,"output":"Package $pkg new state: disabled-user","running":false}"""
+        }
+        probeState.value = fakeProbe.service
+
+        val result = controller.manage(pkg, ManageAction.DISABLE)
+
+        assertEquals(MonitorController.ManageStatus.DISABLED, result.status)
+        assertEquals(listOf("managePackage(disable,$pkg)"), fakeProbe.calls.filter { it.startsWith("managePackage") })
+        val row = storage.userActionRows.single()
+        assertEquals("disable", row.action)
+        assertEquals("disable", row.requested)
+        assertTrue(row.ok)
+        assertEquals("DISABLED", row.result)
+        assertEquals("shell", row.identity)
+        assertTrue(row.detail!!.contains("disabled-user"))
+        assertEquals(listOf("insertUserAction(disable)"), storage.journal.filter { it.startsWith("insertUserAction") })
+        assertNotNull(controller.state.value)
+    }
+}
