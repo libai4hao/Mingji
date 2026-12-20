@@ -180,12 +180,26 @@ class MonitorFlowTest {
         assertTrue(storage.journal.any { it.startsWith("endSession(1)") })
     }
 
-    @Test fun liveRefreshDefersItsRebuildWhileScrollingAndCatchesUpAfter() = runBlocking {
+    @Test fun liveRefreshPullsAndRebuildsWhenNothingIsScrolling() = runBlocking {
         val now = System.currentTimeMillis()
         storage.startSession(now - 60_000)
         fakeProbe.readEvents = { _, _, _ -> eventPage(listOf(accessEvent(1, now)), last = 1) }
         probeState.value = fakeProbe.service
-        controller.refresh()
+
+        controller.refreshLive()
+
+        assertEquals(1, storage.accessRows.size)
+        await("live report built") {
+            controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 1
+        }
+    }
+
+    @Test fun liveRefreshDefersItsRebuildWhileScrollingAndRefreshCatchesUpAfter() = runBlocking {
+        val now = System.currentTimeMillis()
+        storage.startSession(now - 60_000)
+        fakeProbe.readEvents = { _, _, _ -> eventPage(listOf(accessEvent(1, now)), last = 1) }
+        probeState.value = fakeProbe.service
+        controller.refreshLive()
         await("first access in the report") {
             controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 1
         }
@@ -197,16 +211,15 @@ class MonitorFlowTest {
         val owner = Any()
         controller.timelineScrolling(owner, true)
         await("second event pulled into storage") {
-            // The refresh that filled the report may still be releasing the sync lock.
+            // The previous live refresh may still be releasing the sync lock.
             controller.refreshLive()
             storage.accessRows.size == 2
         }
         assertEquals(1, controller.state.value.ledger!!.apps.first { it.key.pkg == pkg }.accesses)
 
         controller.timelineScrolling(owner, false)
+        controller.refresh()
         await("report rebuilt with both accesses") {
-            // Each live refresh rebuilds only once the previous report is far enough behind.
-            controller.refreshLive()
             controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 2
         }
     }
