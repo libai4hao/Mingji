@@ -14,19 +14,19 @@ import org.junit.Test
 class DomainResumeTest {
 
     @Test fun aChoiceLeftOnIsSetUpAgain() {
-        assertTrue(DomainResume.should(enabled = true, running = false, consentPending = false))
+        assertTrue(DomainResume.should(enabled = true, serviceActive = false, consentPending = false))
     }
 
     @Test fun aChoiceTurnedOffStaysOff() {
-        assertFalse(DomainResume.should(enabled = false, running = false, consentPending = false))
+        assertFalse(DomainResume.should(enabled = false, serviceActive = false, consentPending = false))
     }
 
-    @Test fun aRunningVpnIsNotStartedTwice() {
-        assertFalse(DomainResume.should(enabled = true, running = true, consentPending = false))
+    @Test fun anActiveServiceIsNotStartedTwice() {
+        assertFalse(DomainResume.should(enabled = true, serviceActive = true, consentPending = false))
     }
 
     @Test fun revokedConsentIsNotAskedForInTheBackground() {
         // The system's consent screen can only be shown in the app, so a boot or update waits.
-        assertFalse(DomainResume.should(enabled = true, running = false, consentPending = true))
+        assertFalse(DomainResume.should(enabled = true, serviceActive = false, consentPending = true))
     }
 }

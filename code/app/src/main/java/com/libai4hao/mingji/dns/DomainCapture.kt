@@ -16,18 +16,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The user's choice to record domains, kept across restarts. On, the DNS-only VPN runs whenever the
- * phone is on: it is set up again after a restart or an update, so a reboot does not end the record
- * without the user knowing. The system asks the user once before the first VPN is set up.
+ * The user's choice to record domains, kept across restarts. The DNS-only VPN runs when Android's
+ * current network permits the recorder's plain-DNS upstream; while Private DNS requires encryption,
+ * the foreground service stays active but removes the tunnel and lets Android resolve names. The
+ * system asks the user once before the first VPN is set up.
  */
 class DomainCapture(private val context: Context) {
     private val prefs = context.getSharedPreferences("mingji_settings", Context.MODE_PRIVATE)
     private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
     val running: StateFlow<Boolean> get() = DomainVpnService.running
+    /** The foreground service is alive, including while its DNS-only VPN is safely paused. */
+    val serviceActive: StateFlow<Boolean> get() = DomainVpnService.serviceActive
     /** The VPN was refused or could not be set up: on, nothing is being recorded. */
     val failed: StateFlow<Boolean> get() = DomainVpnService.failed
-    val strictPrivateDns: StateFlow<Boolean> get() = DomainVpnService.strictPrivateDns
+    /** Recording is paused because Android requires encrypted DNS on the selected network. */
+    val privateDnsPaused: StateFlow<Boolean> get() = DomainVpnService.privateDnsPaused
+    /** There is no usable network DNS upstream; the system resolver is left in control. */
+    val waitingForNetwork: StateFlow<Boolean> get() = DomainVpnService.waitingForNetwork
 
     private val vpns = java.util.concurrent.ConcurrentHashMap.newKeySet<Network>()
     private val _vpnPresent = MutableStateFlow(false)
@@ -64,7 +70,14 @@ class DomainCapture(private val context: Context) {
      * system lets start a foreground service from, since the user already chose to record.
      */
     fun resume() {
-        if (DomainResume.should(_enabled.value, running.value, consentIntent() != null)) {
+        if (!_enabled.value) return
+        if (serviceActive.value) {
+            if (privateDnsPaused.value || waitingForNetwork.value) {
+                // Re-read current LinkProperties when the app returns, as a safety net for OEMs
+                // that delay or omit a policy callback while the foreground service is paused.
+                DomainVpnService.refresh(context)
+            }
+        } else if (DomainResume.should(_enabled.value, serviceActive.value, consentIntent() != null)) {
             DomainVpnService.start(context)
         }
     }

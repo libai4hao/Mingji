@@ -4,12 +4,12 @@
 package com.libai4hao.mingji.dns
 
 /**
- * Whether domain recording is set up again without asking the user: the choice was left on, nothing
- * is running now, and the system's consent still stands. The last part matters, because asking for
- * consent means showing a screen, which only happens when the user is in the app.
+ * Whether the foreground service should be started again without asking the user: the choice was
+ * left on, no service is active (including a service whose VPN tunnel is safely paused), and the
+ * system's consent still stands. Asking for consent requires a screen shown while the app is open.
  */
 internal object DomainResume {
 
-    fun should(enabled: Boolean, running: Boolean, consentPending: Boolean): Boolean =
-        enabled && !running && !consentPending
+    fun should(enabled: Boolean, serviceActive: Boolean, consentPending: Boolean): Boolean =
+        enabled && !serviceActive && !consentPending
 }

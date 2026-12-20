@@ -273,6 +273,8 @@
     <string name="notification_domains">正在记录域名</string>
     <string name="notification_channel_domains">域名记录</string>
     <string name="notification_domains_text">开启期间持续记录 DNS 查询。不需要时在这里停止。</string>
+    <string name="notification_domains_private_dns_paused">已按 Android「私人 DNS」的加密要求暂停记录，当前由 Android 直接解析；加密要求解除后会自动恢复。</string>
+    <string name="notification_domains_waiting_network">正在等待具有可用 DNS 服务器的网络；当前由 Android 直接解析，网络可用后会自动恢复记录。</string>
     <string name="notification_domains_stop">停止记录</string>
     <string name="notification_interrupted_text">打开明迹恢复监测，或结束这次监测。</string>
     <string name="notification_apps_more">%1$s 等 %2$s 个应用</string>
@@ -793,10 +795,11 @@
     </plurals>
     <string name="domain_not_found">未解析到地址</string>
     <string name="settings_domains">记录访问的域名</string>
-    <string name="settings_domains_desc">开启后，明迹在本机建立一个只接收 DNS 查询的 VPN，记下每个应用查询了哪些域名，连接记录也会显示域名而不只是 IP。查询原样转给当前网络的 DNS 服务器，其他流量不经过明迹，数据不离开手机。开启期间通知栏会一直显示「正在记录域名」，可在通知上停止记录，也不能同时使用其他 VPN。指定服务商的「私人 DNS」或应用自带的加密 DNS 可能绕过记录。</string>
+    <string name="settings_domains_desc">开启后，明迹在本机建立一个只接收 DNS 查询的 VPN，记下每个应用查询了哪些域名，连接记录也会显示域名而不只是 IP。仅当 Android 允许未加密的 DNS 时，查询才会原样转给当前网络的 DNS 服务器；其他流量不经过明迹，记录数据留在手机本机。如果 Android「私人 DNS」正在使用加密解析（含自动模式下已启用），或指定了服务商（严格模式），明迹会撤下 DNS VPN、交由 Android 直接解析，不会降级为明文 DNS；当前网络不再要求加密后会自动恢复记录。应用自带的 DoH 等加密 DNS 不在记录范围内。开启期间通知栏会显示当前状态和停止按钮，也不能同时使用其他 VPN。</string>
     <string name="settings_domains_refused">没有获得 VPN 授权，域名记录未开启。</string>
     <string name="settings_domains_failed">域名记录没有启动：可能被其他 VPN 或系统限制拦住。打开明迹时会自动重试；也可以关掉再打开，立即重试。</string>
-    <string name="settings_domains_private_dns">「私人 DNS」设为了指定服务商，查询不经过本机，记录不到域名。可在系统设置里改为「自动」或「关闭」。</string>
+    <string name="settings_domains_private_dns_paused">Android 报告「私人 DNS」正在使用加密解析（含自动模式下已启用），或已指定服务商（严格模式），因此已暂停域名记录并撤下明迹的 DNS VPN，交由 Android 系统直接解析。明迹不会把查询降级为明文 DNS；当前网络不再要求加密解析后会自动恢复记录。如需立即恢复，可在系统设置里把「私人 DNS」改为「关闭」，或改用不要求加密的网络。</string>
+    <string name="settings_domains_waiting_network">当前没有提供可用 DNS 服务器的网络，已暂停域名记录并交由 Android 系统解析；检测到可用网络后会自动恢复。</string>
     <string name="settings_domains_other_vpn">其他应用的 VPN 正在运行。手机同一时间只能运行一个 VPN，所以这期间无法记录域名；如果它是代理类 VPN，应用的连接也只会显示它分配的地址（常见为 198.18.x.x），而不是真实去向。关掉它才能得到完整记录。</string>
     <string name="settings_domains_stopped">VPN 未在运行，可能被其他 VPN 替换了。关掉再打开即可恢复。</string>
     <string name="connected_to_many">连接 %1$s 等 %2$s 个目的地</string>
@@ -1146,5 +1149,5 @@
     <string name="attention_manage_hint">点按应用查看记录：在应用页可以限制后台、关闭权限、停用或卸载，支持的设备上还能关闭联网。每项改动先确认，改后从系统读回状态。</string>
     <string name="log_section_related">同一时段的相关记录</string>
     <string name="log_section_related_note">同一应用前后 30 秒内的其他记录，最多 8 条；点按可进入对应记录。</string>
-    <string name="network_limits_note">连接表按间隔读取（默认每 5 秒），两次读取之间结束的短连接可能看不到；按连接的流量需要 Android 14 及以上并受系统支持。开启域名记录后，指定服务商的「私人 DNS」或应用自带的加密 DNS 可能绕过记录。</string>
+    <string name="network_limits_note">连接表按间隔读取（默认每 5 秒），两次读取之间结束的短连接可能看不到；按连接的流量需要 Android 14 及以上并受系统支持。开启域名记录后，Android「私人 DNS」正在加密解析或指定了服务商时，明迹会暂停 DNS VPN 并交由系统解析；应用自带的 DoH 等加密 DNS 仍不在记录范围。</string>
 </resources>

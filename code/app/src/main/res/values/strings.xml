@@ -279,6 +279,8 @@
     <string name="notification_domains">Recording domains</string>
     <string name="notification_channel_domains">Domain recording</string>
     <string name="notification_domains_text">DNS lookups are being recorded while this is on. Stop here when you no longer need them.</string>
+    <string name="notification_domains_private_dns_paused">Paused to respect Android Private DNS encryption. Android is resolving DNS directly; recording resumes when this policy no longer requires encryption.</string>
+    <string name="notification_domains_waiting_network">Waiting for a network with usable DNS servers. Android is resolving DNS directly; recording resumes when one is available.</string>
     <string name="notification_domains_stop">Stop recording</string>
     <string name="notification_interrupted_text">Open Mingji to resume monitoring or end the session.</string>
     <string name="notification_apps_more">%2$s apps, including %1$s</string>
@@ -803,10 +805,11 @@
     </plurals>
     <string name="domain_not_found">no address found</string>
     <string name="settings_domains">Record domains</string>
-    <string name="settings_domains_desc">Mingji sets up a VPN on this phone that receives DNS queries only, and records which domains each app looks up; connections then show the domain, not just the IP. Queries go unchanged to the DNS servers of the network you are on, other traffic never passes through Mingji, and nothing leaves the phone. While it is on, a “Recording domains” notification stays in the shade with a stop button there, and another VPN can\'t run at the same time. Private DNS set to a named provider or encrypted DNS inside an app may bypass recording.</string>
+    <string name="settings_domains_desc">Mingji sets up a VPN on this phone that receives DNS queries only, and records which domains each app looks up; connections then show the domain, not just the IP. When Android permits cleartext DNS, queries go unchanged to the DNS servers of the selected network; other traffic never passes through Mingji, and recorded data stays on the phone. If Android Private DNS is encrypting queries (including when Automatic mode has activated) or a provider is set (Strict mode), Mingji removes its DNS VPN and lets Android resolve names directly instead of downgrading to cleartext DNS; recording resumes automatically once the network no longer requires encryption. Encrypted DNS inside an app (such as DoH) is not visible to this recorder. While enabled, the notification shows the current state with a stop button, and another VPN can\'t run at the same time.</string>
     <string name="settings_domains_refused">VPN permission wasn\'t given, so domains are not being recorded.</string>
     <string name="settings_domains_failed">Domain recording didn\'t start: another VPN or a system restriction may have blocked it. Mingji retries when it is opened; turn this off and on again to retry now.</string>
-    <string name="settings_domains_private_dns">Private DNS is set to a named provider, so lookups go straight to it and no domains can be recorded. Set it to Automatic or Off in the system settings.</string>
+    <string name="settings_domains_private_dns_paused">Android reports that Private DNS is encrypting queries (including when Automatic mode has activated) or that a provider is set (Strict mode), so domain recording is paused and Mingji\'s DNS VPN is removed; Android now resolves queries directly. Mingji never downgrades them to cleartext DNS, and recording resumes automatically when the current network no longer requires encryption. To resume now, set Private DNS to Off in the system settings or switch to a network that does not require encryption.</string>
+    <string name="settings_domains_waiting_network">No available network offers usable DNS servers, so domain recording is paused and Android resolves queries directly. Recording resumes automatically once a suitable network is available.</string>
     <string name="settings_domains_other_vpn">Another app\'s VPN is on. Android runs one VPN at a time, so no domains can be recorded while it is. If it is a proxy, apps\' connections also show the addresses it hands out (often 198.18.x.x) instead of where they really go. Turn it off for a full record.</string>
     <string name="settings_domains_stopped">The VPN isn\'t running; another VPN may have replaced it. Turn this off and on again to restore it.</string>
     <string name="connected_to_many">Connected to %1$s and others, %2$s in all</string>
@@ -1157,5 +1160,5 @@
     <string name="attention_manage_hint">Tap an app to see its records: on its page you can restrict background activity, turn off permissions, disable or uninstall it, and turn off network access on supported devices. Each change is confirmed first and read back from the system afterwards.</string>
     <string name="log_section_related">Related records around this time</string>
     <string name="log_section_related_note">Other records of this app within 30 seconds, up to 8; tap one to open it.</string>
-    <string name="network_limits_note">The connection table is read at an interval (5 seconds by default), so short connections that end between reads may be missed; per-connection traffic needs Android 14 or later with system support. With domain recording on, provider Private DNS or an app\'s own encrypted DNS may bypass it.</string>
+    <string name="network_limits_note">The connection table is read at an interval (5 seconds by default), so short connections that end between reads may be missed; per-connection traffic needs Android 14 or later with system support. With domain recording on, Android Private DNS encrypting queries or a provider being set pauses the DNS VPN and leaves DNS to the system; an app\'s own encrypted DNS (such as DoH) is still outside the record.</string>
 </resources>

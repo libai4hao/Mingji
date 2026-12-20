@@ -130,7 +130,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ### 3.4 `dns/`（可选域名记录）
 
-`DomainCapture.kt`（用户开关与授权状态持久化）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（多网络时上游 DNS 选择）、`DomainNotice.kt`（“正在记录域名”独立通知）、`DomainResume.kt`（重启/更新后是否自动恢复）。
+`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；Android 要求加密 DNS 时撤下隧道并保持前台服务与网络监听）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（多网络时上游 DNS 选择与 Private DNS 策略判定）、`DomainNotice.kt`（“正在记录域名”独立通知，含暂停与等待网络状态）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
 
 ### 3.5 `update/`（更新与分发）
 
@@ -243,7 +243,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | [DATA_MODEL](DATA_MODEL.md) | 数据库表、事件格式、系统记录格式、保留清理、证据分级、时间口径 |
 | [COMPATIBILITY](COMPATIBILITY.md) | 支持范围、Android 版本差异、四种连接方式、厂商定制、未在真机验证项 |
 | [SECURITY](../SECURITY.md) | 威胁模型、信任边界、残余风险、漏洞报告方式 |
-| [ADR](ADR/) | 六个关键决策：只观察、回读或如实说不知道、独立 shell 探针、规则放 JSON、应用管理边界与危险操作分级（0005）、更新分发与镜像策略（0006） |
+| [ADR](ADR/) | 七个关键决策：只观察、回读或如实说不知道、独立 shell 探针、规则放 JSON、应用管理边界与危险操作分级（0005）、更新分发与镜像策略（0006）、域名记录遵守 Android Private DNS 并 fail closed（0007） |
 | [CONTRIBUTING](../CONTRIBUTING.md) | 构建测试、检查脚本、代码结构、更新镜像、提交规范 |
 | [SIGNING](SIGNING.md) | 发布签名密钥的保管与离线备份、恢复演练、APK Signature Scheme v3 轮换评估 |
 | [LINT_BASELINE](LINT_BASELINE.md) | `lintRelease` 当前基线（0 error / 59 warning / 3 hint）、问题分类与增量判断规则 |

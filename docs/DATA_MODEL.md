@@ -122,7 +122,7 @@
 | --- | --- | --- |
 | `reported` | 系统自己说的 | AppOps 访问记录、事件日志的进程启动、用户在本应用里做的操作 |
 | `inferred` | 由多个信号凑出来的 | 连接归属（socket 表按 uid 读取） |
-| `partial` | 知道一部分、缺一部分 | Binder 追踪到的调用（只有请求、没有结果）、按时段合并的系统计数、本地转发的 DNS（私人或加密 DNS 会绕过） |
+| `partial` | 知道一部分、缺一部分 | Binder 追踪到的调用（只有请求、没有结果）、按时段合并的系统计数、本地转发的 DNS（Private DNS 要求加密时暂停记录，应用内加密 DNS 不可见） |
 | `unobserved` | 系统没有信号，记录无法显示 | 文件读取、加密 DNS 的域名 |
 
 写入位置：导出在 `## How these numbers were seen` 表里逐项规定；界面在时间线每条记录下方（`TimelineItem.evidence()`）、应用详情的"系统计数"与"网络活动"分节标题、排行榜数值旁用 `EvidenceBadge` 标出。

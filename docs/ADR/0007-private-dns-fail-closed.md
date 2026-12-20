@@ -1,0 +1,34 @@
+# ADR 0007：域名记录遵守 Android Private DNS，无法加密时 fail closed
+
+- 状态：Accepted（2026-12-20）
+- 平台依据：[Android LinkProperties API](https://developer.android.com/reference/android/net/LinkProperties)
+- 范围：可选域名记录的 DNS-only VPN 与上游转发
+
+## 背景
+
+域名记录通过 `VpnService` 接收 DNS 查询，并自行向选定网络的 DNS 服务器发送 UDP/TCP 53。Android `LinkProperties` 明确区分：
+
+- `isPrivateDnsActive() == true`：Private DNS 正在使用；如果 `privateDnsServerName == null`，属于 opportunistic 模式，应用仍必须加密发送到 `getDnsServers()` 返回的服务器。
+- `privateDnsServerName != null`：strict 模式，所有 DNS 查询必须加密发送到指定主机名，并验证证书。
+
+因此，仅检测 `privateDnsServerName` 会漏掉 active 的 opportunistic 模式；继续向 53 端口转发会违背系统 DNS 隐私策略。
+
+## 决策
+
+1. 网络选择仍按现有 validated / Wi-Fi 优先级完成；先选网络，再检查该网络的 DNS 隐私状态。不得因首选网络要求加密而退回另一个网络的明文 DNS。
+2. `isPrivateDnsActive()` 为真，或 `privateDnsServerName != null` 时，暂停域名记录并关闭 DNS-only VPN TUN，由 Android 系统 resolver 接管查询。
+3. 不在本次改动中自建 DoT 客户端。只有当上述条件均不成立时，才允许现有 UDP/TCP 53 转发。
+4. 前台服务与网络 callback 在暂停时保持运行；策略允许后重新建立 TUN。通知栏和设置页明确显示暂停原因，且用户仍可停止记录。
+5. 网络策略发布与 UDP 初次发送/重发、TCP DNS payload 写入通过同一把锁串行化，避免策略状态更新后仍从旧 snapshot 继续发送明文查询。
+
+## 后果
+
+- 优点：不削弱 Strict 或 active Opportunistic Private DNS；不引入证书校验和 DoT 实现的额外攻击面；网络策略恢复后可自动继续记录。
+- 代价：Private DNS active/strict 期间没有域名记录；前台服务仍需显示暂停状态。
+- 限制：应用内 DoH 等加密 DNS 仍不可见；网络回调到达之前已发出的查询无法追溯撤回。
+
+## 验收
+
+- 单元测试覆盖 strict、active opportunistic、inactive opportunistic、网络切换和不回退到低优先级网络。
+- 真机抓包验证：Private DNS active/strict 时没有 Mingji 发出的 UDP/TCP 53 DNS payload；Android 系统 DNS 能正常工作；策略解除后 TUN 自动恢复。
+- 真机验证停止通知在暂停期间仍可用，且关闭开关后 service 与 TUN 均退出。

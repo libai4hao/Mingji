@@ -4,8 +4,11 @@
 package com.libai4hao.mingji.dns
 
 import com.libai4hao.mingji.ignoringFailure
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -18,6 +21,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.OsConstants
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.libai4hao.mingji.MingjiApp
@@ -45,9 +49,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Records which app looks up which domain. The VPN it sets up carries nothing but DNS: its only
  * route is a private DNS address that the phone is told to use, so every other packet goes out as
- * before, without passing through this app. Each query is passed unchanged to the DNS servers of
- * the network the phone is on, the answer handed back unchanged, and the name, the addresses it
- * resolved to and the app that asked are kept on the phone.
+ * before, without passing through this app. Queries are forwarded unchanged only when Android's
+ * selected network permits cleartext DNS. If Private DNS is active or strictly configured, the
+ * tunnel is removed and Android's system resolver handles queries; no cleartext downgrade is made.
+ * Recorded names, answers and asking apps remain on the phone.
  */
 class DomainVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
@@ -71,9 +76,22 @@ class DomainVpnService : VpnService() {
      * The network queries are sent on and the servers of that same network, replaced in one write so
      * a query thread never pairs a new network with the servers of the one before it.
      */
-    @Volatile private var snapshot = NetworkSnapshot(network = null, servers = emptyList())
+    @Volatile private var snapshot = NetworkSnapshot(network = null, servers = emptyList(), allowPlainDns = false)
+    /** Serializes policy publication with DNS payload sends: after a Private DNS update is published,
+     * no new cleartext query or retry can leave this process on the previous snapshot. */
+    private val upstreamLock = Any()
+    /** Serializes network callbacks with start/stop and tunnel lifecycle transitions. */
+    private val lifecycleLock = Any()
+    private var startRequested = false
+    private var requestedExclusions: Map<String, Int> = emptyMap()
+    /** The message the foreground notification currently shows, so repeated callbacks do not repost it. */
+    @Volatile private var noticeMessage: Int = -1
 
-    private data class NetworkSnapshot(val network: Network?, val servers: List<InetAddress>)
+    private data class NetworkSnapshot(
+        val network: Network?,
+        val servers: List<InetAddress>,
+        val allowPlainDns: Boolean
+    )
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
@@ -86,23 +104,77 @@ class DomainVpnService : VpnService() {
     }
 
     /**
-     * Queries go to the DNS servers of the network the phone would use: a validated Wi-Fi first,
-     * then any validated network, then any. [DomainUpstream] decides, so a switch between networks
-     * is covered by its test rather than by a device.
+     * Selects the network Android would prefer, then applies that network's DNS privacy policy.
+     * If Android says Private DNS is active (including opportunistic mode), or a strict provider is
+     * configured, the DNS-only VPN is removed so the system resolver handles queries. We do not
+     * implement our own DoT client and never downgrade those queries to UDP/TCP 53.
      */
-    private fun choose() {
+    private fun choose() = synchronized(lifecycleLock) { chooseLocked() }
+
+    private fun chooseLocked() {
         val candidates = networks.entries.map { (network, info) ->
+            val link = info.second
             DomainUpstream.Candidate(
                 network = network,
                 validated = info.first?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
                 wifi = info.first?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
-                dnsServers = info.second?.dnsServers.orEmpty(),
-                privateDns = info.second?.privateDnsServerName != null
+                dnsServers = link?.dnsServers.orEmpty(),
+                privateDnsActive = link?.isPrivateDnsActive == true,
+                privateDnsServerName = link?.privateDnsServerName
             )
         }
         val best = DomainUpstream.pick(candidates)
-        snapshot = NetworkSnapshot(best?.network, best?.dnsServers.orEmpty())
-        _strictPrivateDns.value = best?.privateDns == true
+        val privacyRequiresEncryption = best?.requiresEncryptedDns == true
+        val hasUpstream = best != null && !privacyRequiresEncryption
+        val next = NetworkSnapshot(
+            network = best?.network,
+            servers = if (hasUpstream) best.dnsServers else emptyList(),
+            allowPlainDns = hasUpstream
+        )
+        // Publish a new snapshot only when the decision actually changed. Capability callbacks fire
+        // while the network stays the same; keeping the object lets in-flight sends and retries finish.
+        synchronized(upstreamLock) { if (snapshot != next) snapshot = next }
+
+        _privateDnsPaused.value = privacyRequiresEncryption
+        _waitingForNetwork.value = best == null
+
+        if (!hasUpstream) {
+            closeTunnel()
+        } else if (startRequested) {
+            if (tun != null && excludedPackages != requestedExclusions) closeTunnel()
+            if (tun == null && !establish(requestedExclusions)) {
+                _failed.value = true
+                removeForeground()
+                stopSelf()
+                return
+            }
+            _failed.value = false
+        }
+        updateNotification()
+    }
+
+    @SuppressLint("MissingPermission") // gated by the same check MonitorNotice uses before posting
+    private fun updateNotification() {
+        if (!_serviceActive.value) return
+        val message = when {
+            _privateDnsPaused.value -> R.string.notification_domains_private_dns_paused
+            _waitingForNetwork.value -> R.string.notification_domains_waiting_network
+            else -> R.string.notification_domains_text
+        }
+        if (message == noticeMessage) return
+        val manager = NotificationManagerCompat.from(this)
+        val allowed = (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+            manager.areNotificationsEnabled()
+        if (!allowed) return
+        noticeMessage = message
+        val notification = when (message) {
+            R.string.notification_domains_private_dns_paused -> DomainNotice.privateDnsPaused(this)
+            R.string.notification_domains_waiting_network -> DomainNotice.waitingForNetwork(this)
+            else -> DomainNotice.running(this)
+        }
+        runCatching { manager.notify(DomainNotice.RUNNING_ID, notification) }
+            .onFailure { Log.w(TAG, "domain notification update failed", it) }
     }
 
     override fun onCreate() {
@@ -112,6 +184,13 @@ class DomainVpnService : VpnService() {
         connectivity.registerNetworkCallback(NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), networkCallback)
+        // Keep the recorder flusher alive while capture is paused for Private DNS or a network
+        // transition: already-observed lookups must still be committed.
+        flusher = Executors.newSingleThreadScheduledExecutor().apply {
+            scheduleWithFixedDelay({ ignoringFailure { recorder.flush() } }, DomainRecorder.FLUSH_MS,
+                DomainRecorder.FLUSH_MS, TimeUnit.MILLISECONDS)
+            scheduleWithFixedDelay({ tcpEndpoint?.tick() }, 250, 250, TimeUnit.MILLISECONDS)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -126,7 +205,9 @@ class DomainVpnService : VpnService() {
         }
         // Brought back by the system after it was killed, without a request of its own: a choice the
         // user has turned off since is not a request to record, so there is nothing to start.
-        if (intent == null && !(application as MingjiApp).domains.enabled.value) {
+        if (!(application as MingjiApp).domains.enabled.value) {
+            // Also reject a delayed refresh start that arrives after the user stopped from the
+            // notification; only an explicit enabled choice may create the service again.
             stopSelf()
             return START_NOT_STICKY
         }
@@ -137,24 +218,23 @@ class DomainVpnService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        // A new attempt: a refusal from an earlier one no longer describes it.
-        _failed.value = false
-        val exclusions = (application as MingjiApp).monitoring.exclusions.value.active.mapValues { it.value.uid }
-        if (tun != null && excludedPackages != exclusions) shutdown()
-        if (tun == null && !establish(exclusions)) {
-            _failed.value = true
-            removeForeground()
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        // Stopped while the interface was not up yet: the stop was kept for this moment, or the
-        // attempt under way would keep recording after the user turned it off.
+        _serviceActive.value = true
+        // Stopped while the foreground service was starting: honor it before creating a tunnel.
         if (stopRequested.getAndSet(false)) {
             (application as MingjiApp).domains.onStopped()
             shutdown()
             removeForeground()
             stopSelf()
             return START_NOT_STICKY
+        }
+        // A new attempt: a refusal from an earlier one no longer describes it. Network callbacks
+        // and lifecycle commands share one lock so they cannot race establish()/closeTunnel().
+        _failed.value = false
+        synchronized(lifecycleLock) {
+            requestedExclusions = (application as MingjiApp).monitoring.exclusions.value.active.mapValues { it.value.uid }
+            startRequested = true
+            // Establish only after selecting a network and confirming plain DNS is permitted.
+            chooseLocked()
         }
         return START_STICKY
     }
@@ -164,11 +244,15 @@ class DomainVpnService : VpnService() {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         return runCatching { ServiceCompat.startForeground(this, DomainNotice.RUNNING_ID, DomainNotice.running(this), type) }
+            .onSuccess { noticeMessage = R.string.notification_domains_text }
             .onFailure { Log.w(TAG, "foreground notification refused", it) }
             .isSuccess
     }
 
-    private fun removeForeground() = ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    private fun removeForeground() {
+        noticeMessage = -1
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    }
 
     private fun establish(exclusions: Map<String, Int>): Boolean {
         val fd = runCatching {
@@ -199,11 +283,6 @@ class DomainVpnService : VpnService() {
         val tcp = DnsTcp(SystemClock::elapsedRealtime, ::writePacket, ::answerTcp)
         tcpEndpoint = tcp
         reader = Thread({ readLoop(input, tcp) }, "dns-vpn").apply { start() }
-        flusher = Executors.newSingleThreadScheduledExecutor().apply {
-            scheduleWithFixedDelay({ ignoringFailure { recorder.flush() } }, DomainRecorder.FLUSH_MS, DomainRecorder.FLUSH_MS,
-                TimeUnit.MILLISECONDS)
-            scheduleWithFixedDelay(tcp::tick, 250, 250, TimeUnit.MILLISECONDS)
-        }
         _running.value = true
         return true
     }
@@ -260,7 +339,8 @@ class DomainVpnService : VpnService() {
         val uid = ownerOf(OsConstants.IPPROTO_TCP, DnsPacket.address(peer.src), peer.srcPort,
             DnsPacket.address(peer.dst), peer.dstPort)
         val current = snapshot
-        val reply = current.servers.take(2).firstNotNullOfOrNull { server -> runCatching { tcp(server, current.network, message) }.getOrNull() }
+        val reply = if (!current.allowPlainDns) null else
+            current.servers.take(2).firstNotNullOfOrNull { server -> runCatching { tcp(server, current, message) }.getOrNull() }
         complete(reply)
         record(t, uid, message, reply)
     }
@@ -291,22 +371,33 @@ class DomainVpnService : VpnService() {
         try {
             val current = snapshot
             val targets = current.servers.take(2)
-            if (targets.isEmpty() || query.size < 12) return null
-            val (server, reply) = runCatching { udp(targets, current.network, query, once) }.getOrNull() ?: return null
+            if (!current.allowPlainDns || targets.isEmpty() || query.size < 12) return null
+            val (server, reply) = runCatching { udp(current, targets, query, once) }.getOrNull() ?: return null
             val truncated = DnsPacket.readMessage(reply)?.truncated == true
-            return if (truncated) runCatching { tcp(server, current.network, query) }.getOrNull() ?: reply else reply
+            return if (truncated) runCatching { tcp(server, current, query) }.getOrNull() ?: reply else reply
         } finally {
             once()
         }
     }
 
-    private fun udp(targets: List<InetAddress>, network: Network?, query: ByteArray, sent: () -> Unit): Pair<InetAddress, ByteArray>? {
+    private fun udp(
+        current: NetworkSnapshot,
+        targets: List<InetAddress>,
+        query: ByteArray,
+        sent: () -> Unit
+    ): Pair<InetAddress, ByteArray>? {
         val socket = DatagramSocket()
         try {
-            network?.bindSocket(socket)
+            current.network?.bindSocket(socket)
             protect(socket)
-            fun send() = targets.forEach { ignoringFailure { socket.send(DatagramPacket(query, query.size, it, 53)) } }
-            send()
+            // Every initial send and retry is serialized with snapshot publication. Once a selected
+            // network reports active/configured Private DNS, this check prevents further cleartext.
+            fun send(): Boolean = synchronized(upstreamLock) {
+                if (snapshot !== current || !current.allowPlainDns) return@synchronized false
+                targets.forEach { ignoringFailure { socket.send(DatagramPacket(query, query.size, it, 53)) } }
+                true
+            }
+            if (!send()) return null
             sent()
             val buffer = ByteArray(MAX_DNS)
             val start = System.currentTimeMillis()
@@ -314,11 +405,13 @@ class DomainVpnService : VpnService() {
             while (true) {
                 val elapsed = System.currentTimeMillis() - start
                 if (elapsed >= UDP_TIMEOUT_MS) return null
-                if (!resent && elapsed >= RESEND_MS) { send(); resent = true }
+                if (!resent && elapsed >= RESEND_MS) {
+                    if (!send()) return null
+                    resent = true
+                }
                 socket.soTimeout = ((if (resent) UDP_TIMEOUT_MS else RESEND_MS) - elapsed).toInt().coerceAtLeast(1)
                 val packet = DatagramPacket(buffer, buffer.size)
                 try { socket.receive(packet) } catch (_: java.net.SocketTimeoutException) { continue }
-                // Only the answer to this query, from a server it was sent to.
                 if (packet.port != 53 || !DnsPacket.isAnswerTo(query, buffer, packet.length)) continue
                 val from = packet.address
                 if (targets.none { it == from }) continue
@@ -329,13 +422,17 @@ class DomainVpnService : VpnService() {
         }
     }
 
-    private fun tcp(server: InetAddress, network: Network?, query: ByteArray): ByteArray =
+    private fun tcp(server: InetAddress, current: NetworkSnapshot, query: ByteArray): ByteArray =
         Socket().use { socket ->
-            network?.bindSocket(socket)
+            current.network?.bindSocket(socket)
             protect(socket)
             socket.soTimeout = TCP_TIMEOUT_MS
             socket.connect(InetSocketAddress(server, 53), TCP_TIMEOUT_MS)
-            DataOutputStream(socket.getOutputStream()).apply { writeShort(query.size); write(query); flush() }
+            // Connect alone carries no DNS payload. Check policy immediately before writing it.
+            synchronized(upstreamLock) {
+                check(snapshot === current && current.allowPlainDns) { "DNS forwarding paused by Private DNS policy" }
+                DataOutputStream(socket.getOutputStream()).apply { writeShort(query.size); write(query); flush() }
+            }
             val input = DataInputStream(socket.getInputStream())
             ByteArray(input.readUnsignedShort()).also {
                 input.readFully(it)
@@ -359,14 +456,29 @@ class DomainVpnService : VpnService() {
         super.onDestroy()
     }
 
-    private fun shutdown() {
+    /** Removes only the DNS VPN. The foreground service and network callbacks remain alive so a
+     * Private DNS or network-state change can safely resume recording without another user action. */
+    private fun closeTunnel() {
         reader?.interrupt(); reader = null
-        flusher?.shutdownNow(); flusher = null
         ignoringFailure { tun?.close() }; tun = null; output = null
         tcpEndpoint?.clear(); tcpEndpoint = null
-        // The last chance to write what the store refused earlier; it waits for no retry interval.
-        ignoringFailure { recorder.flush(force = true) }
         _running.value = false
+    }
+
+    private fun shutdown() {
+        synchronized(lifecycleLock) {
+            startRequested = false
+            closeTunnel()
+            flusher?.shutdownNow(); flusher = null
+            _serviceActive.value = false
+            _privateDnsPaused.value = false
+            _waitingForNetwork.value = false
+            synchronized(upstreamLock) {
+                snapshot = NetworkSnapshot(network = null, servers = emptyList(), allowPlainDns = false)
+            }
+            // The last chance to write what the store refused earlier; it waits for no retry interval.
+            ignoringFailure { recorder.flush(force = true) }
+        }
     }
 
     companion object {
@@ -387,15 +499,24 @@ class DomainVpnService : VpnService() {
         private const val MAX_IN_FLIGHT = 64
 
         private val _running = MutableStateFlow(false)
+        /** The DNS-only VPN tunnel is currently established and forwarding permitted DNS. */
         val running: StateFlow<Boolean> = _running.asStateFlow()
 
+        private val _serviceActive = MutableStateFlow(false)
+        /** The foreground service remains active even while the tunnel is safely paused. */
+        val serviceActive: StateFlow<Boolean> = _serviceActive.asStateFlow()
+
         private val _failed = MutableStateFlow(false)
-        /** The service was refused, or the VPN could not be set up: on, the setting records nothing. */
+        /** The service was refused, or the VPN could not be set up: on, nothing is being recorded. */
         val failed: StateFlow<Boolean> = _failed.asStateFlow()
 
-        private val _strictPrivateDns = MutableStateFlow(false)
-        /** Private DNS is set to a named provider: lookups then go to it directly, past this VPN. */
-        val strictPrivateDns: StateFlow<Boolean> = _strictPrivateDns.asStateFlow()
+        private val _privateDnsPaused = MutableStateFlow(false)
+        /** Recording is paused because Android requires encrypted DNS on the selected network. */
+        val privateDnsPaused: StateFlow<Boolean> = _privateDnsPaused.asStateFlow()
+
+        private val _waitingForNetwork = MutableStateFlow(false)
+        /** There is no selected network with usable DNS servers, so the system resolver is left alone. */
+        val waitingForNetwork: StateFlow<Boolean> = _waitingForNetwork.asStateFlow()
 
         /** A stop asked for while the interface was not up yet; applied when it comes up. */
         private val stopRequested = AtomicBoolean(false)
@@ -412,14 +533,14 @@ class DomainVpnService : VpnService() {
         }
 
         fun refresh(context: Context) {
-            if (_running.value) start(context)
+            if (_serviceActive.value) start(context)
         }
 
         fun stop(context: Context) {
             _failed.value = false
-            if (!_running.value) {
+            if (!_serviceActive.value) {
                 // Nothing to send the stop to yet: it is kept, so that an attempt under way stops as
-                // soon as its interface is up instead of recording with the setting turned off.
+                // soon as its foreground service starts instead of recording with the setting off.
                 stopRequested.set(true)
                 return
             }

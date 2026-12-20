@@ -596,7 +596,8 @@ private fun DomainRecordingRow() {
     val enabled by domains.enabled.collectAsStateWithLifecycle()
     val running by domains.running.collectAsStateWithLifecycle()
     val failed by domains.failed.collectAsStateWithLifecycle()
-    val strict by domains.strictPrivateDns.collectAsStateWithLifecycle()
+    val privateDnsPaused by domains.privateDnsPaused.collectAsStateWithLifecycle()
+    val waitingForNetwork by domains.waitingForNetwork.collectAsStateWithLifecycle()
     val vpn by domains.vpnPresent.collectAsStateWithLifecycle()
     var refused by remember { mutableStateOf(false) }
     val consent = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -620,10 +621,11 @@ private fun DomainRecordingRow() {
     }
     val (note, warning) = when {
         refused -> stringResource(R.string.settings_domains_refused) to true
-        enabled && !running && failed -> stringResource(R.string.settings_domains_failed) to true
-        enabled && running && strict -> stringResource(R.string.settings_domains_private_dns) to true
         // Not this app's own VPN: another app's holds the phone's one VPN slot.
         !running && vpn -> stringResource(R.string.settings_domains_other_vpn) to true
+        enabled && privateDnsPaused -> stringResource(R.string.settings_domains_private_dns_paused) to true
+        enabled && waitingForNetwork -> stringResource(R.string.settings_domains_waiting_network) to true
+        enabled && !running && failed -> stringResource(R.string.settings_domains_failed) to true
         enabled && !running -> stringResource(R.string.settings_domains_stopped) to true
         else -> stringResource(R.string.settings_domains_desc) to false
     }

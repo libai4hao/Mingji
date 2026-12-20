@@ -85,7 +85,7 @@ MingjiStore（mingji.db）
 
 两条读法都有明确的失败语义：逐条记录读到末页才算读完；分时段计数读到末页即整体替换，读取失败则保留已有计数并上报问题（见 [ADR 0002](ADR/0002-readback-or-report.md)）。
 
-可选域名记录：DNS VPN 收到查询 → 转发给当前网络的 DNS 服务器 → 写入 `dns` 表。仅处理 DNS，其他流量直连；私人 DNS 或应用自带加密 DNS 可能绕过记录。
+可选域名记录：在 Android 允许未加密 DNS 时，DNS VPN 收到查询 → 转发给所选网络的 DNS 服务器 → 写入 `dns` 表。仅处理 DNS，其他流量直连；若 `LinkProperties.isPrivateDnsActive()` 为真（含自动/机会模式已启用），或 `privateDnsServerName` 非空（严格模式），明迹撤下 DNS VPN 并交由 Android 系统解析，不降级为 UDP/TCP 53（见 [ADR 0007](ADR/0007-private-dns-fail-closed.md)）。应用内 DoH 等加密 DNS 仍不可见。
 
 ## 5. 权限与信任边界
 
@@ -115,7 +115,7 @@ MingjiStore（mingji.db）
 | AppOps dump 失败 | 本次读不到系统记录 | 逐条记录：首屏报空并下轮重试；分时段计数：上报失败并保留旧值 |
 | spool 超过上限或空间不足 | 序号缺口 | 丢弃最旧段，App 记录 `lost` |
 | 配对失效或调试端口关闭 | 无线／网络调试连不上 | 在监测卡片提示并给恢复入口 |
-| 私人 DNS 或加密 DNS | 域名记录缺项 | 在文档与设置中说明可能绕过 |
+| Android Private DNS 加密解析中或严格模式 | 暂停域名记录：撤下 DNS VPN，由系统解析，不降级明文；策略允许后自动恢复（ADR 0007） | 应用内 DoH 等加密 DNS 仍是观测盲区 |
 | 权限被回收 | 应用管理操作失败 | 按失败类型区分：拒绝、未生效、无法确认 |
 | 安装器接口与系统不一致（「对所有用户卸载」） | 请求未发出 | 解析阶段失败即回落到 shell 的 `pm`；要求移除更新时不回落，直接报无法确认 |
 | 厂商拒绝卸载预装应用 | 失败并附系统日志原文 | 只有命中厂商自己的拒绝语句才算证据（见 COMPATIBILITY 第 8 节），未命中报通用失败 |

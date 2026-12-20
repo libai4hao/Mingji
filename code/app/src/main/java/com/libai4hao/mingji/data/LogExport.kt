@@ -199,7 +199,7 @@ class LogExport(
             Triple("raw/accesses.csv", Evidence.REPORTED, "each access as the system's AppOps note reported it"),
             Triple("raw/calls.csv", Evidence.PARTIAL, "a call is seen by tracing, its outcome is not"),
             Triple("raw/connections.csv", Evidence.INFERRED, "the system's socket table read for that uid; a destination it did not name stays empty"),
-            Triple("raw/dns.csv", Evidence.PARTIAL, "queries the local forwarder saw; private or encrypted DNS can bypass it"),
+            Triple("raw/dns.csv", Evidence.PARTIAL, "queries the local forwarder saw; recording pauses while Android Private DNS requires encryption, and encrypted DNS inside an app is not visible"),
             Triple("raw/process_starts.csv", Evidence.REPORTED, "the event log's entry for the start, with the reason it gives"),
             Triple("overview counts", Evidence.PARTIAL, "the system's own counts in time slots: a slot, not the moment")
         )

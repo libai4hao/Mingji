@@ -46,7 +46,7 @@
 
 - 用户用 `adb tcpip` 等方式开放的调试端口，同网设备也可能访问，明迹不会替你开启或关闭端口；
 - Root 或 Shizuku 授权本身带来的风险；
-- 私人 DNS 或应用自带加密 DNS 会绕过域名记录；
+- Android「私人 DNS」正在加密解析（含自动模式已启用）或指定了服务商（严格模式）时，域名记录暂停并撤下 DNS VPN，交由系统解析；应用自带的 DoH 等加密 DNS 仍不在记录范围；
 - 更新检查（默认开启、可关闭）与更新包下载会连接 jsDelivr CDN 或 GitHub，这些网络服务可能看到你的 IP 与请求时间（请求不包含监测记录或统计信息）；
 - 被导出的文件离开手机后不再受明迹保护。
 
@@ -117,7 +117,7 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 
 - a debugging port the user opened with `adb tcpip` is reachable from the same network; Mingji neither opens nor closes it;
 - what root or Shizuku access itself allows;
-- private DNS or an app's own encrypted DNS bypasses domain recording;
+- when Android Private DNS is encrypting queries (including Automatic mode active) or a provider is set (Strict mode), domain recording pauses and removes its DNS VPN so the system resolver can handle queries; encrypted DNS inside an app (such as DoH) remains outside the recorder;
 - the update check (on by default, can be turned off) and a package download contact the jsDelivr CDN or GitHub, so those services may see your IP address and request time (the requests carry no monitoring records or analytics);
 - an exported file is outside Mingji's protection once it leaves the phone.
 

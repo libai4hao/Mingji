@@ -14,15 +14,20 @@ import androidx.core.content.ContextCompat
 import com.libai4hao.mingji.MainActivity
 import com.libai4hao.mingji.R
 
-/**
- * The notification that keeps domain recording in the foreground: what is being recorded and a
- * button that stops it. It is the service's own, independent of the monitoring session's.
- */
+/** The foreground notification for the user's domain-recording choice and its current operating state. */
 object DomainNotice {
     const val RUNNING_ID = 2004
     private const val CHANNEL = "domains"
 
-    fun running(context: Context): Notification {
+    fun running(context: Context): Notification = build(context, R.string.notification_domains_text)
+
+    fun privateDnsPaused(context: Context): Notification =
+        build(context, R.string.notification_domains_private_dns_paused)
+
+    fun waitingForNetwork(context: Context): Notification =
+        build(context, R.string.notification_domains_waiting_network)
+
+    private fun build(context: Context, message: Int): Notification {
         val text = ContextCompat.getContextForLanguage(context)
         val manager = NotificationManagerCompat.from(context)
         manager.createNotificationChannel(
@@ -33,8 +38,8 @@ object DomainNotice {
         )
         val stop = PendingIntent.getService(context, 2,
             Intent(context, DomainVpnService::class.java).setAction(DomainVpnService.ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE)
-        val line = text.getString(R.string.notification_domains_text)
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val line = text.getString(message)
         return NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_monitoring)
             .setContentTitle(text.getString(R.string.notification_domains))
@@ -47,7 +52,6 @@ object DomainNotice {
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            // No app and no domain is named, so the lock screen may show it as it is.
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open(context))
             .build()
