@@ -24,15 +24,16 @@ internal fun domainNoticeState(privateDnsPaused: Boolean, waitingForNetwork: Boo
 }
 
 /**
- * The notification state for the selected network when the foreground service starts. Used to
- * start with the paused title immediately when Private DNS already requires encryption or no
- * network with DNS servers is available yet, instead of posting a running title first.
+ * The notification state for the decision made when the foreground service starts. Used to start
+ * with the paused title immediately when Android's default network requires Private DNS
+ * encryption (or networks disagree about it without a known default), or no network with DNS
+ * servers is available yet, instead of posting a running title first.
  */
-internal fun domainNoticeStateFor(best: DomainUpstream.Candidate<*>?): DomainNoticeState =
-    domainNoticeState(
-        privateDnsPaused = best?.requiresEncryptedDns == true,
-        waitingForNetwork = best == null
-    )
+internal fun domainNoticeStateFor(decision: DomainUpstream.Decision<*>): DomainNoticeState = when (decision) {
+    is DomainUpstream.Decision.Forward -> DomainNoticeState.RUNNING
+    is DomainUpstream.Decision.Waiting -> DomainNoticeState.WAITING_NETWORK
+    is DomainUpstream.Decision.Paused, DomainUpstream.Decision.Undecided -> DomainNoticeState.PRIVATE_DNS_PAUSED
+}
 
 /** The foreground notification for the user's domain-recording choice and its current operating state. */
 object DomainNotice {

@@ -4,6 +4,7 @@
 package com.libai4hao.mingji.dns
 
 import com.libai4hao.mingji.R
+import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -39,33 +40,50 @@ class DomainNoticeStateTest {
     }
 
     @Test fun coldStartWithStrictPrivateDnsUsesPausedTitle() {
-        val strict = DomainUpstream.Candidate("wifi", validated = true, wifi = true, dnsServers = emptyList(),
-            privateDnsActive = false, privateDnsServerName = "dns.alidns.com")
-        val state = domainNoticeStateFor(strict)
+        val strict = candidate("wifi", privateDnsServerName = "dns.alidns.com", isDefault = true)
+        val state = domainNoticeStateFor(DomainUpstream.decide(listOf(strict)))
         assertEquals(DomainNoticeState.PRIVATE_DNS_PAUSED, state)
         assertEquals(R.string.notification_domains_paused, DomainNotice.titleRes(state))
         assertEquals(R.string.notification_domains_private_dns_paused, DomainNotice.messageRes(state))
     }
 
     @Test fun coldStartWithActiveOpportunisticPrivateDnsUsesPausedTitle() {
-        val active = DomainUpstream.Candidate("wifi", validated = true, wifi = true, dnsServers = emptyList(),
-            privateDnsActive = true, privateDnsServerName = null)
-        val state = domainNoticeStateFor(active)
+        val active = candidate("wifi", privateDnsActive = true, isDefault = true)
+        val state = domainNoticeStateFor(DomainUpstream.decide(listOf(active)))
+        assertEquals(DomainNoticeState.PRIVATE_DNS_PAUSED, state)
+        assertEquals(R.string.notification_domains_paused, DomainNotice.titleRes(state))
+    }
+
+    @Test fun coldStartWithConflictingNetworksAndNoKnownDefaultUsesPausedTitle() {
+        val wifi = candidate("wifi", privateDnsActive = true)
+        val mobile = candidate("mobile")
+        val state = domainNoticeStateFor(DomainUpstream.decide(listOf(wifi, mobile)))
         assertEquals(DomainNoticeState.PRIVATE_DNS_PAUSED, state)
         assertEquals(R.string.notification_domains_paused, DomainNotice.titleRes(state))
     }
 
     @Test fun coldStartWithoutNetworkUsesPausedTitleWhileWaiting() {
-        val state = domainNoticeStateFor(null)
+        val state = domainNoticeStateFor(DomainUpstream.decide(emptyList<DomainUpstream.Candidate<String>>()))
         assertEquals(DomainNoticeState.WAITING_NETWORK, state)
         assertEquals(R.string.notification_domains_paused, DomainNotice.titleRes(state))
     }
 
     @Test fun coldStartOnPlainNetworkUsesRunningTitle() {
-        val plain = DomainUpstream.Candidate("wifi", validated = true, wifi = true, dnsServers = emptyList(),
-            privateDnsActive = false, privateDnsServerName = null)
-        val state = domainNoticeStateFor(plain)
+        val plain = candidate("wifi", isDefault = true)
+        val state = domainNoticeStateFor(DomainUpstream.decide(listOf(plain)))
         assertEquals(DomainNoticeState.RUNNING, state)
         assertEquals(R.string.notification_domains, DomainNotice.titleRes(state))
     }
+
+    private val dns: List<InetAddress> = listOf(InetAddress.getByName("192.168.1.1"))
+
+    private fun candidate(
+        network: String,
+        privateDnsActive: Boolean = false,
+        privateDnsServerName: String? = null,
+        isDefault: Boolean = false
+    ) = DomainUpstream.Candidate(
+        network, validated = true, wifi = network == "wifi", dnsServers = dns,
+        privateDnsActive = privateDnsActive, privateDnsServerName = privateDnsServerName, isDefault = isDefault
+    )
 }

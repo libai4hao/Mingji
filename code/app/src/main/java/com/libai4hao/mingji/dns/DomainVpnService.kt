@@ -106,28 +106,46 @@ class DomainVpnService : VpnService() {
     }
 
     /**
-     * Selects the network Android would prefer, then applies that network's DNS privacy policy.
-     * If Android says Private DNS is active (including opportunistic mode), or a strict provider is
-     * configured, the DNS-only VPN is removed so the system resolver handles queries. We do not
-     * implement our own DoT client and never downgrade those queries to UDP/TCP 53.
+     * Follows which network Android uses for new connections. The default network decides the
+     * upstream and its Private DNS policy, and moving between two networks that are both up may
+     * change it without any of their capabilities or link properties changing.
+     */
+    private val defaultNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = choose()
+        override fun onLost(network: Network) = choose()
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = choose()
+        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = choose()
+    }
+
+    /**
+     * Applies the upstream and the DNS privacy policy of the network Android reports as its default
+     * (read from ConnectivityManager, the one new connections use), falling back to validated Wi-Fi
+     * only among networks that agree about Private DNS; a disagreement without a known default
+     * pauses recording. If Android says Private DNS is active (including opportunistic mode), or a
+     * strict provider is configured, the DNS-only VPN is removed so the system resolver handles
+     * queries. We do not implement our own DoT client and never downgrade those queries to UDP/TCP 53.
      */
     private fun choose() = synchronized(lifecycleLock) { chooseLocked() }
 
     private fun chooseLocked() {
-        val best = pickBestLocked()
-        val privacyRequiresEncryption = best?.requiresEncryptedDns == true
-        val hasUpstream = best != null && !privacyRequiresEncryption
-        val next = NetworkSnapshot(
-            network = best?.network,
-            servers = if (hasUpstream) best.dnsServers else emptyList(),
-            allowPlainDns = hasUpstream
-        )
+        val decision = pickDecisionLocked()
+        val best = when (decision) {
+            is DomainUpstream.Decision.Forward -> decision.candidate
+            is DomainUpstream.Decision.Paused -> decision.candidate
+            DomainUpstream.Decision.Waiting, DomainUpstream.Decision.Undecided -> null
+        }
+        val hasUpstream = decision is DomainUpstream.Decision.Forward
+        val next = when (decision) {
+            is DomainUpstream.Decision.Forward ->
+                NetworkSnapshot(network = decision.candidate.network, servers = decision.servers, allowPlainDns = true)
+            else -> NetworkSnapshot(network = best?.network, servers = emptyList(), allowPlainDns = false)
+        }
         // Publish a new snapshot only when the decision actually changed. Capability callbacks fire
         // while the network stays the same; keeping the object lets in-flight sends and retries finish.
         synchronized(upstreamLock) { if (snapshot != next) snapshot = next }
 
-        _privateDnsPaused.value = privacyRequiresEncryption
-        _waitingForNetwork.value = best == null
+        _privateDnsPaused.value = decision is DomainUpstream.Decision.Paused || decision is DomainUpstream.Decision.Undecided
+        _waitingForNetwork.value = decision is DomainUpstream.Decision.Waiting
 
         if (!hasUpstream) {
             closeTunnel()
@@ -145,7 +163,10 @@ class DomainVpnService : VpnService() {
     }
 
     /** Applies the same network selection and Private DNS policy as [chooseLocked] to the tracked networks. */
-    private fun pickBestLocked(): DomainUpstream.Candidate<Network>? {
+    private fun pickDecisionLocked(): DomainUpstream.Decision<Network> {
+        // This app is disallowed from its own VPN, so the active network is the one underneath it:
+        // the network Android uses for new connections and whose Private DNS policy the system applies.
+        val systemDefault = runCatching { connectivity.activeNetwork }.getOrNull()
         val candidates = networks.entries.map { (network, info) ->
             val link = info.second
             DomainUpstream.Candidate(
@@ -154,10 +175,11 @@ class DomainVpnService : VpnService() {
                 wifi = info.first?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
                 dnsServers = link?.dnsServers.orEmpty(),
                 privateDnsActive = link?.isPrivateDnsActive == true,
-                privateDnsServerName = link?.privateDnsServerName
+                privateDnsServerName = link?.privateDnsServerName,
+                isDefault = network == systemDefault
             )
         }
-        return DomainUpstream.pick(candidates)
+        return DomainUpstream.decide(candidates)
     }
 
     /**
@@ -168,7 +190,7 @@ class DomainVpnService : VpnService() {
     private fun initialNoticeStateLocked(): DomainNoticeState {
         runCatching { refreshCurrentNetworksLocked() }
             .onFailure { Log.w(TAG, "initial network state read failed", it) }
-        return domainNoticeStateFor(pickBestLocked())
+        return domainNoticeStateFor(pickDecisionLocked())
     }
 
     // getAllNetworks() is deprecated on API 37, but it is still the only public list of the non-VPN
@@ -199,9 +221,11 @@ class DomainVpnService : VpnService() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             manager.areNotificationsEnabled()
         if (!allowed) return
-        noticeMessage = message
         val notification = DomainNotice.forState(this, state)
+        // Remember the message only once it was posted: after a failed post the next update for the
+        // same state must try again instead of taking the message for already shown.
         runCatching { manager.notify(DomainNotice.RUNNING_ID, notification) }
+            .onSuccess { noticeMessage = message }
             .onFailure { Log.w(TAG, "domain notification update failed", it) }
     }
 
@@ -212,6 +236,7 @@ class DomainVpnService : VpnService() {
         connectivity.registerNetworkCallback(NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), networkCallback)
+        ignoringFailure { connectivity.registerDefaultNetworkCallback(defaultNetworkCallback) }
         // Keep the recorder flusher alive while capture is paused for Private DNS or a network
         // transition: already-observed lookups must still be committed.
         flusher = Executors.newSingleThreadScheduledExecutor().apply {
@@ -487,6 +512,7 @@ class DomainVpnService : VpnService() {
         removeForeground()
         shutdown()
         ignoringFailure { connectivity.unregisterNetworkCallback(networkCallback) }
+        ignoringFailure { connectivity.unregisterNetworkCallback(defaultNetworkCallback) }
         pool.shutdownNow()
         super.onDestroy()
     }
