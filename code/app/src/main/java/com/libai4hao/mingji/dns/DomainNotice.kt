@@ -35,6 +35,13 @@ internal fun domainNoticeStateFor(decision: DomainUpstream.Decision<*>): DomainN
     is DomainUpstream.Decision.Paused, DomainUpstream.Decision.Undecided -> DomainNoticeState.PRIVATE_DNS_PAUSED
 }
 
+/**
+ * The message last successfully posted. A failed post leaves the remembered message as it was, so
+ * the next update for the same state tries to post again instead of taking it as already shown.
+ */
+internal fun rememberedNoticeMessage(shown: Int, message: Int, posted: Boolean): Int =
+    if (posted) message else shown
+
 /** The foreground notification for the user's domain-recording choice and its current operating state. */
 object DomainNotice {
     const val RUNNING_ID = 2004

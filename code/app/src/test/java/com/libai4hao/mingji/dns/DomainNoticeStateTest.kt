@@ -11,6 +11,14 @@ import org.junit.Test
 /** Which state the domain-recording notification reports, and its text resources. */
 class DomainNoticeStateTest {
 
+    @Test fun aFailedNotificationUpdateIsNotRememberedAsShown() {
+        val running = DomainNotice.messageRes(DomainNoticeState.RUNNING)
+        val paused = DomainNotice.messageRes(DomainNoticeState.PRIVATE_DNS_PAUSED)
+        // A failed post leaves the remembered message alone, so the next update posts again.
+        assertEquals(running, rememberedNoticeMessage(running, paused, posted = false))
+        assertEquals(paused, rememberedNoticeMessage(running, paused, posted = true))
+    }
+
     @Test fun runningWhenNeitherPausedNorWaiting() {
         assertEquals(DomainNoticeState.RUNNING, domainNoticeState(privateDnsPaused = false, waitingForNetwork = false))
         assertEquals(R.string.notification_domains, DomainNotice.titleRes(DomainNoticeState.RUNNING))

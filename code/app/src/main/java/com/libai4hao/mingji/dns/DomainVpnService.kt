@@ -224,9 +224,10 @@ class DomainVpnService : VpnService() {
         val notification = DomainNotice.forState(this, state)
         // Remember the message only once it was posted: after a failed post the next update for the
         // same state must try again instead of taking the message for already shown.
-        runCatching { manager.notify(DomainNotice.RUNNING_ID, notification) }
-            .onSuccess { noticeMessage = message }
+        val posted = runCatching { manager.notify(DomainNotice.RUNNING_ID, notification) }
             .onFailure { Log.w(TAG, "domain notification update failed", it) }
+            .isSuccess
+        noticeMessage = rememberedNoticeMessage(noticeMessage, message, posted)
     }
 
     override fun onCreate() {
