@@ -114,14 +114,14 @@ class MonitorFlowTest {
         controller.refresh()
 
         await("event stored and report built") {
-            storage.accessRows.size == 1 && controller.state.value.ledger?.apps?.any { it.key.pkg == pkg } == true
+            storage.accessRows.size == 1 && controller.state.value.ledger?.apps?.any { it.key.pkg == pkg } == true &&
+                controller.state.value.running
         }
         assertEquals(1L, storage.metaValues["event_seq"])
         assertEquals("live", storage.accessRows.single().source)
         assertEquals("android:fine_location", storage.accessRows.single().op)
         val access = controller.state.value.ledger!!.apps.first { it.key.pkg == pkg }
         assertEquals(1, access.accesses)
-        assertTrue(controller.state.value.running)
         assertTrue(fakeProbe.calls.indexOf("configure") in 0 until fakeProbe.calls.indexOf("readEvents(0,0)"))
     }
 
@@ -148,10 +148,10 @@ class MonitorFlowTest {
 
         controller.startMonitor()
         await("first session opened") {
-            storage.sessionRows.size == 1 && controller.state.value.busy == null
+            storage.sessionRows.size == 1 && controller.state.value.busy == null &&
+                controller.state.value.session?.running == true
         }
         assertNull(storage.sessionRows.single().end)
-        assertTrue(controller.state.value.session?.running == true)
 
         controller.startMonitor()
         delay(200)
