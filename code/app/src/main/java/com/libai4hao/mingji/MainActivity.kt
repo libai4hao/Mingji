@@ -64,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.libai4hao.mingji.ui.NoticeScreen
 import com.libai4hao.mingji.ui.RecordGateScreen
@@ -74,6 +75,8 @@ import com.libai4hao.mingji.ui.theme.MingjiTheme
 class MainActivity : AppCompatActivity() {
     private val controller get() = (application as MingjiApp).controller
     private val preferences get() = (application as MingjiApp).preferences
+    /** Whether [controller] was told the screen is up; only then is it told the screen went down. */
+    private var controllerResumed = false
     private val labels by lazy { AppLabels(this) }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -337,11 +340,27 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         applyRecentsVisibility()
-        controller.onAppResumed()
-        controller.refresh()
+        val app = application as MingjiApp
+        when (app.storeState.value) {
+            is MingjiApp.StoreState.Ready -> resumeController()
+            // Still opening: resume as soon as the record is ready, if the screen is still up.
+            MingjiApp.StoreState.Opening -> lifecycleScope.launch {
+                val opened = app.storeState.first { it !is MingjiApp.StoreState.Opening }
+                if (opened is MingjiApp.StoreState.Ready &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) resumeController()
+            }
+            // Cannot be opened safely: the screen reports that, and nothing here touches the controller.
+            is MingjiApp.StoreState.Unavailable -> Unit
+        }
         // A start the system refused (at boot, or while the app was in the background) is retried here,
         // where a foreground service may always be started.
-        (application as MingjiApp).domains.resume()
+        app.domains.resume()
+    }
+
+    private fun resumeController() {
+        controllerResumed = true
+        controller.onAppResumed()
+        controller.refresh()
     }
 
     private fun applyRecentsVisibility() {
@@ -351,7 +370,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        controller.onAppPaused()
+        if (controllerResumed) {
+            controllerResumed = false
+            controller.onAppPaused()
+        }
         super.onPause()
     }
 

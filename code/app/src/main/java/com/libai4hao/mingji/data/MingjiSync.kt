@@ -27,8 +27,8 @@ class MingjiSync(
     fun sync(service: IProbeService, now: Long = System.currentTimeMillis()): Boolean {
         var changed = pullEvents(service) > 0
         val nowElapsed = elapsed()
-        // A phone whose dump has no discrete history is not asked again; the flag is kept in the
-        // record so a later monitor or a phone update starts the read over.
+        // A phone whose dump has no discrete history is not asked again: the flag is kept in the
+        // record, so every later sync skips the read instead of asking again on every retry.
         if (store.meta(KEY_DISCRETE_UNSUPPORTED) == 0L &&
             nowElapsed >= discreteRetryAfter && now - store.meta(KEY_DISCRETE_READ_AT) >= DISCRETE_EVERY_MS
         ) {

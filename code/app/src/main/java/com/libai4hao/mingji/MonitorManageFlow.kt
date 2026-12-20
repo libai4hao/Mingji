@@ -98,10 +98,9 @@ internal class MonitorManageFlow(
         // attempted at all and is recorded as BUSY. Once the lock is held, the change runs to its own
         // end without a timeout around it: its blocking steps are bounded by the monitor's command
         // timeouts (each `pm`/`cmd` call has one) and a lost answer is settled by reading the package
-        // state back. A change that ran is therefore never reported as BUSY nor audited twice.
-        // Waiting for the lock is bounded; the change itself is not. A timeout that lands just as the
-        // lock is handed over is settled with [Mutex.holdsLock]: the lock is released and the change
-        // is recorded as BUSY, having never started.
+        // state back. A change that ran is therefore never reported as BUSY nor audited twice. A
+        // timeout that lands just as the lock is handed over is settled with [Mutex.holdsLock]: the
+        // lock is released and the change is recorded as BUSY, having never started.
         val owner = Any()
         val acquired = try {
             withTimeoutOrNull(lockTimeoutMs) {
