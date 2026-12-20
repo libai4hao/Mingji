@@ -15,13 +15,11 @@ import com.libai4hao.mingji.adb.AirPairingFailure
 import com.libai4hao.mingji.adb.NetworkAdb
 import com.libai4hao.mingji.access.AccessMethod
 import kotlinx.coroutines.CancellationException
-import androidx.core.graphics.drawable.toBitmap
 import com.libai4hao.mingji.access.RootShell
 import com.libai4hao.mingji.access.ShizukuFailure
 import com.libai4hao.mingji.access.ShizukuShell
 import com.libai4hao.mingji.access.unavailable
 import com.libai4hao.mingji.data.AppBackups
-import com.libai4hao.mingji.data.BackupApks
 import com.libai4hao.mingji.data.AppProfile
 import com.libai4hao.mingji.data.AppSource
 import com.libai4hao.mingji.data.ManageAction
@@ -512,6 +510,13 @@ class MonitorController(
         record = { t, uid, pkg, event -> store.insertPackageEvent(t, uid, pkg, event) }
     )
 
+    private val manageFlow = MonitorManageFlow(
+        context = context, store = store, access = access, backups = backups, lock = manageLock,
+        lockTimeoutMs = MANAGE_LOCK_TIMEOUT_MS, managed = ::managedNow, ensureMonitor = ::ensureMonitor,
+        shellPackages = ::shellPackages, invalidateCatalog = { catalog.invalidateAge() },
+        appsChanged = ::appsChanged, refresh = ::refresh
+    )
+
     /**
      * Carries out [action] on [pkg] through the monitor, which alone may change packages, and
      * records it. A monitor that is not running is left that way and the answer is
@@ -520,100 +525,7 @@ class MonitorController(
      */
     suspend fun manage(
         pkg: String, action: ManageAction, keepData: Boolean = true, resetUpdates: Boolean = false
-    ): ManageResult = withContext(Dispatchers.IO) {
-        val started = System.currentTimeMillis()
-        var auditUid = -1
-        // Every attempt is kept, including failures and ones that never ran, so a high-risk action
-        // can always be traced afterwards: when, what, how it ended, who ran it, how far it reached.
-        fun record(answer: ManageResult, identity: String? = null, detail: String? = null): ManageResult {
-            val ok = answer.status == ManageStatus.DONE || answer.status == ManageStatus.DISABLED || answer.status == ManageStatus.REMOVED
-            store.insertUserAction(
-                MingjiStore.UserAction(
-                    started, auditUid, pkg,
-                    if (ok) Management.recordedAction(action, answer.scope) else action.id,
-                    ok = ok, result = answer.status.name, identity = identity,
-                    scope = Management.recordedScope(action, answer.scope), detail = detail,
-                    requested = action.id, keepData = keepData, resetUpdates = resetUpdates
-                )
-            )
-            return answer
-        }
-        val first = managedNow(pkg)
-        auditUid = first?.facts?.uid ?: first?.backup?.uid ?: -1
-        if (first?.let { action in it.actions } != true) return@withContext record(ManageResult(ManageStatus.FAILED))
-        // Rolling back updates clears every user's data and only fits a whole-phone removal.
-        if (resetUpdates && (keepData || action != ManageAction.REMOVE_SYSTEM ||
-                first.facts?.updatedSystemApp != true)
-        ) return@withContext record(ManageResult(ManageStatus.FAILED))
-        val service = ensureMonitor() ?: return@withContext record(ManageResult(ManageStatus.NO_MONITOR))
-        // The lock is waited for, not for good: a change that holds it and stopped answering would
-        // otherwise leave every later change queued behind it with nothing to end the wait. The wait owns
-        // the lock: a cancel that lands once the lock is taken still runs the release in the same block.
-        val answer = withTimeoutOrNull(MANAGE_LOCK_TIMEOUT_MS) {
-            manageLock.lock()
-            try {
-                val m = managedNow(pkg) ?: return@withTimeoutOrNull record(ManageResult(ManageStatus.FAILED))
-                auditUid = m.facts?.uid ?: m.backup?.uid ?: auditUid
-                if (action !in m.actions) return@withTimeoutOrNull record(ManageResult(ManageStatus.FAILED))
-                if (action == ManageAction.UNINSTALL) {
-                    val pm = context.packageManager
-                    val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
-                        ?: return@withTimeoutOrNull record(ManageResult(ManageStatus.FAILED))
-                    val icon = runCatching { pm.getApplicationIcon(app).toBitmap(192, 192) }.getOrNull()
-                    // The monitor names and streams the APKs; the app never reads a path of its own.
-                    val apks = BackupApks.read(service, pkg, app.uid)
-                        ?: return@withTimeoutOrNull record(ManageResult(ManageStatus.BACKUP_NOT_CREATED))
-                    backups.create(app, app.loadLabel(pm).toString(), icon, apks)
-                        ?: return@withTimeoutOrNull record(ManageResult(ManageStatus.BACKUP_NOT_CREATED))
-                }
-                val backupIdentity = if (action == ManageAction.REINSTALL) {
-                    backups.identity(pkg) ?: return@withTimeoutOrNull record(ManageResult(ManageStatus.BACKUP_UNAVAILABLE))
-                } else ""
-                val response = changePackage(service, pkg, action, backupIdentity, keepData, resetUpdates, m.facts)
-                val ok = response?.optBoolean("ok") == true
-                // Set when the phone carried the change out for one user where the whole phone was asked for.
-                val scope = response?.optString("scope")?.takeIf { it.isNotEmpty() }
-                val stillInstalled = if (action == ManageAction.UNINSTALL && !ok) runCatching {
-                    JSONObject(service.packageState(pkg, false)).opt("installed") as? Boolean
-                }.getOrNull() else null
-                if (ok && action == ManageAction.REINSTALL) backups.delete(pkg)
-                catalog.invalidateAge()
-                val named = manageStatusFor(response?.optString("failure"))
-                val status = named.takeUnless { it == ManageStatus.FAILED }
-                    ?: if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) ManageStatus.UNVERIFIED else ManageStatus.FAILED
-                if (ok || status == ManageStatus.UNVERIFIED || status == ManageStatus.RESET_ONLY) runCatching { shellPackages() }
-                appsChanged()
-                refresh()
-                // The record keeps the change the phone made, not the one asked for, so a narrowed removal
-                // does not later read as the whole phone's; `requested` in the row keeps the original
-                // action. A lost answer can only have come from the shell path: root answers always
-                // come back, even when the command timed out, so an identity is recorded whenever the
-                // change was attempted; attempts that never ran leave it empty.
-                val identity = response?.let { Management.recordedIdentity(it.optBoolean("root")) }
-                val detail = ManageAnswers.detailOf(response)
-                if (!ok) return@withTimeoutOrNull record(
-                    ManageResult(
-                        status,
-                        asRoot = response?.optBoolean("root") == true,
-                        // The phone maker's own refusal, when it wrote one; otherwise left empty.
-                        vendor = response?.optString("vendor")?.takeIf { it.isNotEmpty() },
-                        scope = scope
-                    ),
-                    identity, detail
-                )
-                val running = response?.opt("running") as? Boolean
-                val result = when (action) {
-                    ManageAction.DISABLE -> ManageResult(ManageStatus.DISABLED, running, scope = scope)
-                    ManageAction.REMOVE -> ManageResult(ManageStatus.REMOVED, running, scope = scope)
-                    else -> ManageResult(ManageStatus.DONE, scope = scope)
-                }
-                record(result, identity, detail)
-            } finally {
-                manageLock.unlock()
-            }
-        } ?: return@withContext record(ManageResult(ManageStatus.BUSY))
-        return@withContext answer
-    }
+    ): ManageResult = manageFlow.manage(pkg, action, keepData, resetUpdates)
 
     /** One page of the management log, newest first, so the screen does not read every row at once. */
     suspend fun managementLogPage(limit: Int, offset: Int): List<MingjiStore.UserAction> =
@@ -628,20 +540,7 @@ class MonitorController(
     private fun changePackage(
         service: com.libai4hao.mingji.probe.IProbeService, pkg: String, action: ManageAction, backupIdentity: String = "",
         keepData: Boolean = true, resetUpdates: Boolean = false, before: PackageFacts? = null
-    ): JSONObject? {
-        val rootSelected = access.method.value.let {
-            it == AccessMethod.ROOT || (it == AccessMethod.SHIZUKU && access.shizuku.refresh().root)
-        }
-        val result = ManageAnswers.changeAsRoot(
-            service, pkg, action, Process.myUid() / PER_USER_RANGE, rootSelected, access::asRoot
-        ) ?: runCatching {
-            JSONObject(service.managePackage(action.id, pkg, backupIdentity, keepData, resetUpdates))
-        }.getOrNull()
-        if (result != null) return result
-        // A disconnected probe may have already sent the change. Do not start another attempt: read the
-        // package state back and report what it says, as after any other change (ADR 0002).
-        return ManageAnswers.lostAnswer(service, pkg, action, resetUpdates, before)
-    }
+    ): JSONObject? = manageFlow.changePackage(service, pkg, action, backupIdentity, keepData, resetUpdates, before)
 
     /**
      * Looks for apps frozen from here that the monitor now reads turned on again, records each once,
@@ -1876,10 +1775,6 @@ class MonitorController(
         const val PROBE_SHELL_MS = 30_000L
         /** A background read runs three platform commands, each bounded on the monitor's side; this bounds the page. */
         const val BACKGROUND_READ_TIMEOUT_MS = 60_000L
-        /** One user has this many UIDs in the range Android assigns to apps. */
-        const val PER_USER_RANGE = 100_000
-        /** How long a change waits for another one to finish; past it the change is not attempted at all. */
-        const val MANAGE_LOCK_TIMEOUT_MS = 120_000L
         /** One package-manager pass over every installed app, on a phone with several hundred of them. */
         const val PERMISSION_OVERVIEW_TIMEOUT_MS = 30_000L
         /** Reading back each change reads one app's grants and state per entry, a command or two each. */

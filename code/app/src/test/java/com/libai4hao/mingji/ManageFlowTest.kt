@@ -191,4 +191,31 @@ class ManageFlowTest {
         assertEquals(MonitorController.ManageStatus.UNVERIFIED, result.status)
         assertEquals("UNVERIFIED", store.managementLog(0, Long.MAX_VALUE).single().result)
     }
+
+    @Test fun aMissingMonitorLeavesTheChangeUnstartedAndAuditedAsNoMonitor() = runBlocking {
+        service = null
+        val result = controller.manage(pkg, ManageAction.DISABLE)
+        assertEquals(MonitorController.ManageStatus.NO_MONITOR, result.status)
+        val row = store.managementLog(0, Long.MAX_VALUE).single()
+        assertEquals("disable", row.action)
+        assertEquals("disable", row.requested)
+        assertFalse(row.ok)
+        assertEquals("NO_MONITOR", row.result)
+        assertNull(row.identity)
+    }
+
+    @Test fun anActionNotOfferedForTheAppIsRefusedWithoutReachingTheMonitor() = runBlocking {
+        val calls = mutableListOf<String>()
+        service = fakeService(onManage = { action, _ -> calls += action; """{"ok":true}""" })
+        // A user-installed app may be disabled or uninstalled; removing a preinstalled app for this user is not offered.
+        val result = controller.manage(pkg, ManageAction.REMOVE)
+        assertEquals(MonitorController.ManageStatus.FAILED, result.status)
+        assertTrue(calls.isEmpty())
+        val row = store.managementLog(0, Long.MAX_VALUE).single()
+        assertEquals("remove", row.action)
+        assertEquals("remove", row.requested)
+        assertFalse(row.ok)
+        assertEquals("FAILED", row.result)
+        assertNull(row.identity)
+    }
 }
