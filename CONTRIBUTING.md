@@ -86,7 +86,7 @@ python3 scripts/check_repository.py --base origin/main
 
 - 修改 AIDL 或探针启动参数时，把 `ProbeProtocol.VERSION` 加 1。
 - 修改表结构时，把数据库版本加 1，并在 `onUpgrade` 写迁移，保留已有记录。
-- 用旧版本覆盖安装新版本时，数据库会按 `onDowngrade` 清空重来：记录只代表这台手机观察到的内容，宁可重新开始，也不让旧代码读到它不认识的表。
+- 用旧版本覆盖安装新版本时，不要清表：`onDowngrade` 只抛异常，新版库文件连同 WAL 等改名为 `mingji.db.kept-v<版本>` 保留，旧版本以空库启动；无法安全移开时停止初始化并在界面说明，不删除任何记录。
 - 普通改动不修改 `versionName` / `versionCode`，发布时由维护者统一调整。
 
 ### 提交与 PR
@@ -187,7 +187,7 @@ The file-by-file code map is [docs/CODE_MAP.md](docs/CODE_MAP.md), the product r
 
 - Changing the AIDL or the monitor's launch arguments: increase `ProbeProtocol.VERSION` by one.
 - Changing the schema: increase the database version by one and add a migration in `onUpgrade` that keeps existing records.
-- Installing an older build over a newer one clears the database through `onDowngrade`: the record is what this phone observed, and starting over beats letting old code read tables it does not know.
+- Installing an older build over a newer one never drops tables: `onDowngrade` just throws, the newer file with its WAL companions is moved aside to `mingji.db.kept-v<version>` and the older build starts with an empty database; when it cannot be moved aside safely, startup stops and the screen explains, deleting nothing.
 - Ordinary changes leave `versionName` / `versionCode` alone; maintainers set them when releasing.
 
 ### Commits and pull requests

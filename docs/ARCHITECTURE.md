@@ -9,7 +9,7 @@
 | `code/app` | App 进程，普通应用 UID | 界面、规则判定、记录整理、数据库、导出、更新、应用管理协调 |
 | `code/core/probe` | `mingji_probe` 进程，**shell（UID 2000）** | 读取系统信号、事件缓冲、AppOps／进程／连接／跟踪采集、应用管理的执行与回读 |
 | `code/core/adb` | App 进程内 | 无线调试配对、mDNS 发现、ADB 连接与 shell 通道 |
-| DNS VPN 服务 | App 进程内（前台服务） | 仅接收并转发 DNS 查询，记录域名；不接管其他流量。Android 要求加密 DNS（Private DNS active 或严格模式）时撤下隧道并保持前台服务与网络监听，由系统解析（ADR 0007） |
+| DNS VPN 服务 | App 进程内（前台服务） | 仅接收并转发 DNS 查询，记录域名；不接管其他流量。上游与策略跟随系统默认网络；Android 要求加密 DNS（Private DNS active 或严格模式）或无法确认网络隐私状态（候选冲突）时撤下隧道并保持前台服务与网络监听，由系统解析（ADR 0007） |
 | 监测通知服务 | App 进程内（前台服务） | 监测期间常驻通知，提供从通知停止监测的入口 |
 
 探针是一个独立进程：由 `app_process` 以 shell 身份启动 `ProbeMain`，不随 App 进程存活或结束。App 与探针之间只有 AIDL 接口（`IProbeService`），没有共享内存；唯一的文件通道是卸载备份目录：App 把安装包写进 `getExternalFilesDir/backups`，恢复时探针以 shell 身份从 `/storage/emulated/<用户>/Android/data/<包名>/files/backups` 读取（`ProbeService.reinstall`）。
@@ -85,7 +85,7 @@ MingjiStore（mingji.db）
 
 两条读法都有明确的失败语义：逐条记录读到末页才算读完；分时段计数读到末页即整体替换，读取失败则保留已有计数并上报问题（见 [ADR 0002](ADR/0002-readback-or-report.md)）。
 
-可选域名记录：在 Android 允许未加密 DNS 时，DNS VPN 收到查询 → 转发给所选网络的 DNS 服务器 → 写入 `dns` 表。仅处理 DNS，其他流量直连；若 `LinkProperties.isPrivateDnsActive()` 为真（含自动/机会模式已启用），或 `privateDnsServerName` 非空（严格模式），明迹撤下 DNS VPN 并交由 Android 系统解析，不降级为 UDP/TCP 53（见 [ADR 0007](ADR/0007-private-dns-fail-closed.md)）。应用内 DoH 等加密 DNS 仍不可见。
+可选域名记录：在 Android 允许未加密 DNS 时，DNS VPN 收到查询 → 转发给系统默认网络的 DNS 服务器 → 写入 `dns` 表。仅处理 DNS，其他流量直连；若 `LinkProperties.isPrivateDnsActive()` 为真（含自动/机会模式已启用），或 `privateDnsServerName` 非空（严格模式），明迹撤下 DNS VPN 并交由 Android 系统解析，不降级为 UDP/TCP 53（见 [ADR 0007](ADR/0007-private-dns-fail-closed.md)）。应用内 DoH 等加密 DNS 仍不可见。
 
 ## 5. 权限与信任边界
 
@@ -115,7 +115,7 @@ MingjiStore（mingji.db）
 | AppOps dump 失败 | 本次读不到系统记录 | 逐条记录：首屏报空并下轮重试；分时段计数：上报失败并保留旧值 |
 | spool 超过上限或空间不足 | 序号缺口 | 丢弃最旧段，App 记录 `lost` |
 | 配对失效或调试端口关闭 | 无线／网络调试连不上 | 在监测卡片提示并给恢复入口 |
-| Android Private DNS 加密解析中或严格模式 | 暂停域名记录：撤下 DNS VPN，由系统解析，不降级明文；策略允许后自动恢复（ADR 0007） | 应用内 DoH 等加密 DNS 仍是观测盲区 |
+| Android Private DNS 加密解析中或严格模式，或多个候选网络隐私状态冲突导致默认网络无法确认 | 暂停域名记录：撤下 DNS VPN，由系统解析，不降级明文；上游跟随系统默认网络，策略允许后自动恢复（ADR 0007） | 应用内 DoH 等加密 DNS 仍是观测盲区 |
 | 权限被回收 | 应用管理操作失败 | 按失败类型区分：拒绝、未生效、无法确认 |
 | 安装器接口与系统不一致（「对所有用户卸载」） | 请求未发出 | 解析阶段失败即回落到 shell 的 `pm`；要求移除更新时不回落，直接报无法确认 |
 | 厂商拒绝卸载预装应用 | 失败并附系统日志原文 | 只有命中厂商自己的拒绝语句才算证据（见 COMPATIBILITY 第 8 节），未命中报通用失败 |
