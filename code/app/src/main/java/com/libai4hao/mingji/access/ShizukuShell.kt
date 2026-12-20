@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.access
 
+import com.libai4hao.mingji.ignoringFailure
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -74,7 +75,7 @@ class ShizukuShell(private val context: Context) {
     }
 
     init {
-        runCatching {
+        ignoringFailure {
             Shizuku.addBinderReceivedListenerSticky { refresh() }
             Shizuku.addBinderDeadListener {
                 generation.incrementAndGet()
@@ -211,8 +212,8 @@ class ShizukuShell(private val context: Context) {
         connection = null
         if (callback != null) {
             // Detach the callback first, so the old process's late death cannot clear a new binding.
-            runCatching { Shizuku.unbindUserService(serviceArgs, callback, false) }
-            runCatching { Shizuku.unbindUserService(serviceArgs, null, true) }
+            ignoringFailure { Shizuku.unbindUserService(serviceArgs, callback, false) }
+            ignoringFailure { Shizuku.unbindUserService(serviceArgs, null, true) }
         }
     }
 

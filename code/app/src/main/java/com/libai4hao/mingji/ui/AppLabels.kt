@@ -28,7 +28,7 @@ class AppLabels(private val context: Context) {
                 .getOrNull()
         }?.let { labels[key] = it; return it }
         return key.pkg?.let(::processLabel)
-            ?: if (key.uid == ROOT_UID) context.getString(R.string.root_service) else null
+            ?: (if (key.uid == ROOT_UID) context.getString(R.string.root_service) else null)
             ?: "UID ${key.uid}"
     }
 

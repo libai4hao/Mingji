@@ -229,7 +229,7 @@ class MonitorController(
         val json = runCatching { service.locationProviders() }.getOrNull() ?: return
         providersReadAt = now
         locationProviders = readLocationProviders(json)
-        runCatching { java.io.File(context.filesDir, LOCATION_PROVIDERS_FILE).writeText(json) }
+        ignoringFailure { java.io.File(context.filesDir, LOCATION_PROVIDERS_FILE).writeText(json) }
     }
     private val attentionRules = AttentionRules.load(context)
     private val builder = ReportBuilder(
@@ -880,16 +880,20 @@ class MonitorController(
         appendLine("busy=${status.busy} problem=${status.problem} session open=${store.hasOpenSession()}")
         val service = probeService()
         if (service == null) appendLine("monitor: not connected")
-        else runCatching { org.json.JSONObject(service.diagnostics()) }.fold(
-            onSuccess = { d ->
+        else {
+            val answer = runCatching { org.json.JSONObject(service.diagnostics()) }
+            val d = answer.getOrNull()
+            if (d != null) {
                 appendLine("monitor: uid=${d.optInt("uid")} pid=${d.optInt("pid")} context=${d.optString("context")} " +
                     "up=${d.optLong("uptimeMs") / 1000}s")
                 appendLine()
                 appendLine("--- monitor log")
                 appendLine(d.optString("log").trimEnd())
-            },
-            onFailure = { appendLine("monitor: connected, but did not answer: ${it.javaClass.simpleName}: ${it.message}") }
-        )
+            } else {
+                val error = answer.exceptionOrNull()
+                appendLine("monitor: connected, but did not answer: ${error?.javaClass?.simpleName}: ${error?.message}")
+            }
+        }
         appendLine()
         appendLine("--- report")
         val shown = local.value
@@ -1275,7 +1279,7 @@ class MonitorController(
             local.update { it.copy(busy = null, problem = problem) }
             refresh()
             // Closing a legacy listener can restart adbd, so wait until the session is finished.
-            if (probeService() == null) runCatching { pairing.closePendingLocalListener() }
+            if (probeService() == null) ignoringFailure { pairing.closePendingLocalListener() }
         }
     }
 
@@ -1410,7 +1414,7 @@ class MonitorController(
         val l = local.value
         val now = System.currentTimeMillis()
         val ledger = l.ledger
-        if (ledger != null && l.range == Range.SESSION && l.session?.session?.start == since && l.session?.latest == true &&
+        if (ledger != null && l.range == Range.SESSION && l.session?.session?.start == since && l.session.latest == true &&
             now - rebuiltAt < NOTICE_INTERVAL_MS) return ledger
         return builder.report(since, now)
     }

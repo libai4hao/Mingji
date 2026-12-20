@@ -80,7 +80,7 @@ class ProtoCursorTest {
     private fun assertRejects(bytes: ByteArray) {
         val cursor = ProtoCursor(bytes, 0, bytes.size)
         try {
-            while (cursor.next()) Unit
+            while (cursor.next()) { /* read to the end; the malformed field throws */ }
             fail("expected IllegalArgumentException")
         } catch (_: IllegalArgumentException) {
         }

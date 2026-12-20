@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -21,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun MonitoringExclusionsScreen(controller: MonitorController, labels: AppLabels, onBack: () -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
+    val query = rememberTextFieldState()
     var saving by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -52,7 +52,7 @@ internal fun MonitoringExclusionsScreen(controller: MonitorController, labels: A
         value = named(controller.appsForMonitoring())
         if (controller.shellListStale()) value = named(controller.appsForMonitoring(fresh = true))
     }
-    val search = query.trim()
+    val search = query.text.trim()
     val rows = remember(apps, policy.active, search) {
         apps?.let { installed ->
             val installedPackages = installed.mapTo(HashSet()) { it.first.pkg }
@@ -80,7 +80,7 @@ internal fun MonitoringExclusionsScreen(controller: MonitorController, labels: A
     SubScreen(stringResource(R.string.monitoring_exclusions), onBack) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
             item(key = "search") {
-                SearchField(query) { query = it }
+                SearchField(query)
                 if (saveFailed) GroupFooter(stringResource(R.string.monitoring_exclusions_save_error), warning = true)
                 Spacer(Modifier.height(12.dp))
             }

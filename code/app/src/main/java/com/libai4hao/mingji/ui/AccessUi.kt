@@ -123,7 +123,7 @@ fun isDeveloperOptionsEnabled(context: Context): Boolean =
  */
 fun hasUsageAccess(context: Context): Boolean = runCatching {
     val ops = context.getSystemService(android.app.AppOpsManager::class.java) ?: return false
-    ops.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) ==
+    ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) ==
         android.app.AppOpsManager.MODE_ALLOWED
 }.getOrDefault(false)
 

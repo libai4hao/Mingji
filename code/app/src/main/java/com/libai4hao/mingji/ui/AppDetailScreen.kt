@@ -274,7 +274,7 @@ fun AppDetailScreen(
             item {
                 Card {
                     if (hasTraffic) {
-                        ListRow(stringResource(R.string.net_totals, formatBytes(traffic!!.tx), formatBytes(traffic.rx)),
+                        ListRow(stringResource(R.string.net_totals, formatBytes(traffic.tx), formatBytes(traffic.rx)),
                             leading = { IconTile(MingjiIcons.Network) })
                     }
                     val total = destinations.size + lookedUpOnly.size

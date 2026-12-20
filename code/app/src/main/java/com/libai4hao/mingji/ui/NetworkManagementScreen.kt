@@ -10,13 +10,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -39,14 +39,14 @@ internal fun NetworkManagementScreen(
     val autoRestore = policy.restoreEnabledAtBoot != null
     val boot = management.boot
     val scope = rememberCoroutineScope()
-    var query by rememberSaveable { mutableStateOf("") }
+    val query = rememberTextFieldState()
     var busy by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     val keys = remember(policy.apps) { policy.apps.values.map { it.key } }
     val names by produceState(emptyMap<AppKey, String>(), keys, labels) {
         value = withContext(Dispatchers.IO) { keys.associateWith(labels::label) }
     }
-    val search = query.trim()
+    val search = query.text.trim()
     val apps = remember(policy.apps, names, search) {
         policy.apps.values.filter { it.pkg.contains(search, ignoreCase = true) ||
             names[it.key]?.contains(search, ignoreCase = true) == true }
@@ -81,7 +81,7 @@ internal fun NetworkManagementScreen(
                 Spacer(Modifier.height(12.dp))
             }
             if (policy.apps.isNotEmpty()) item(key = "search") {
-                SearchField(query) { query = it }
+                SearchField(query)
                 Spacer(Modifier.height(12.dp))
             }
             if (apps.isEmpty()) item(key = "empty") {

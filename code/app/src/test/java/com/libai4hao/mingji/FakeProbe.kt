@@ -37,29 +37,29 @@ class FakeProbe {
     ) { proxy, method, args ->
         when (method.name) {
             "managePackage" -> {
-                val action = args?.get(0) as String
+                val action = args[0] as String
                 val pkg = args[1] as String
                 calls += "managePackage($action,$pkg)"
                 managePackage(action, pkg, args[2] as String, args[3] as Boolean, args[4] as Boolean)
             }
             "packageState" -> {
-                val pkg = args?.get(0) as String
-                val checkRunning = args?.get(1) as Boolean
+                val pkg = args[0] as String
+                val checkRunning = args[1] as Boolean
                 calls += "packageState($pkg,$checkRunning)"
                 packageState(pkg, checkRunning)
             }
             "readEvents" -> {
-                val (epoch, after, limit) = Triple(args?.get(0) as Long, args?.get(1) as Long, args?.get(2) as Int)
+                val (epoch, after, limit) = Triple(args[0] as Long, args[1] as Long, args[2] as Int)
                 calls += "readEvents($epoch,$after)"
                 readEvents(epoch, after, limit)
             }
             "readDiscreteHistory" -> {
-                val (from, offset, limit) = Triple(args?.get(0) as Long, args?.get(1) as Int, args?.get(2) as Int)
+                val (from, offset, limit) = Triple(args[0] as Long, args[1] as Int, args[2] as Int)
                 calls += "readDiscreteHistory($offset)"
                 readDiscreteHistory(from, offset, limit)
             }
             "readHistoricalOps" -> {
-                val (since, skip, limit) = Triple(args?.get(0) as Long, args?.get(1) as Int, args?.get(2) as Int)
+                val (since, skip, limit) = Triple(args[0] as Long, args[1] as Int, args[2] as Int)
                 calls += "readHistoricalOps($skip)"
                 readHistoricalOps(since, skip, limit)
             }
@@ -77,7 +77,7 @@ class FakeProbe {
             }
             "configure" -> {
                 calls += "configure"
-                configure(args?.get(0) as String)
+                configure(args[0] as String)
                 Unit
             }
             "shutdown" -> {

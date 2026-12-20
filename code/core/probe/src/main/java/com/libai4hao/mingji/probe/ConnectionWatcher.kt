@@ -27,7 +27,8 @@ internal class ConnectionWatcher(
 ) : Thread("net-watcher") {
     init { isDaemon = true }
 
-    private val lock = Object()
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+    private val lock = java.lang.Object()
     @Volatile private var enabled = false
     @Volatile private var intervalMs = DEFAULT_INTERVAL_MS
     /** Set while the packet trace runs; events then carry byte counts, otherwise none. */
@@ -131,7 +132,7 @@ internal class ConnectionWatcher(
             val text = runCatching { File(file).readText() }.getOrNull() ?: continue
             for (s in ProcNet.parse(text, proto)) {
                 if (exclusions.blocks(s.uid, null, now)) continue
-                stateCache.getOrPut(s.uid) { states.state(s.uid) }
+                if (s.uid !in stateCache) stateCache[s.uid] = states.state(s.uid)
                 val key = "${s.uid}|${s.proto}|${s.addr}|${s.port}"
                 val contact = contacts.getOrPut(key) {
                     Contact(template(s.uid, s.proto, s.addr, s.port, stateCache), now, countingBytes)

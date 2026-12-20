@@ -35,7 +35,7 @@ internal class ShellCatalogCache(
     fun read(): ShellCatalog = synchronized(refreshLock) {
         val cached = json()
         service()?.let { monitor ->
-            runCatching {
+            ignoringFailure {
                 val json = ShellCatalog.retainCompleteSections(JSONObject(monitor.listPackages()), cached)
                 val parsed = ShellCatalog.parse(json)
                 if (parsed.packages.isNotEmpty() || parsed.modules.orEmpty().isNotEmpty()) {

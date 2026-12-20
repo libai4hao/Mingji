@@ -90,7 +90,7 @@ internal class PackageDump(
             // Some builds print a timestamp before the Activity Manager header.
             val lines = dump.lineSequence().dropWhile { it.trim() != PROCESS_HEADER }.iterator()
             if (!lines.hasNext()) return null
-            lines.next()
+            if (lines.next().trim() != PROCESS_HEADER) return null
             var unreadable = false
             for (line in lines) {
                 val entry = line.trimStart()
@@ -125,7 +125,7 @@ internal class PackageDump(
                 if (!packages) continue
                 if (t.startsWith("Package [")) {
                     pkg = t.substringAfter('[').substringBefore(']')
-                    entries.getOrPut(pkg) { Entry() }
+                    if (pkg !in entries) entries[pkg] = Entry()
                     targetUser = false
                     userIndent = Int.MAX_VALUE
                     continue

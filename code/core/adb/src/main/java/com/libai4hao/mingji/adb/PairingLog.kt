@@ -24,7 +24,7 @@ class PairingLog(private val file: File) {
     @Synchronized
     fun event(message: String) {
         Log.i(TAG, message)
-        runCatching {
+        ignoringFailure {
             file.parentFile?.mkdirs()
             if (file.length() > MAX_BYTES) file.renameTo(File(file.path + ".1"))
             file.appendText("${System.currentTimeMillis()} $message\n")

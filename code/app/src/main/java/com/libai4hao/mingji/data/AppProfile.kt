@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.data
 
+import com.libai4hao.mingji.ignoringFailure
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.ComponentInfo
@@ -147,7 +148,7 @@ data class AppProfile(
             val found = sortedSetOf<String>()
             var read = false
             for (path in apks) {
-                runCatching {
+                ignoringFailure {
                     ZipFile(path).use { zip ->
                         read = true
                         zip.entries().asSequence().map { it.name }.mapNotNull(::libraryEntry).forEach { found += it }

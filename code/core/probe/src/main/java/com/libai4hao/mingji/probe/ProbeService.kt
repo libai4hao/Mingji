@@ -338,7 +338,7 @@ internal class ProbeService(
             ProbeMain.log("stop failed: ${error.javaClass.simpleName}: ${error.message}")
             // A collector that failed before the tracer was told to end leaves it tracing; it ends
             // here too, so nothing is left claiming to record.
-            if (tracer.canRecord) runCatching { tracer.finishRecording() }
+            if (tracer.canRecord) ignoringFailure { tracer.finishRecording() }
             true
         }
         val reason = if (partial) ProbeProtocol.STOP_PARTIAL_TRACE else "requested"
@@ -730,11 +730,11 @@ internal class ProbeService(
             ?: return false to "could not create install session"
         val session = Regex("\\[(\\d+)]").find(created.output)?.groupValues?.get(1)
         if (created.exitCode != 0 || created.truncated || !created.output.contains("Success", ignoreCase = true) || session == null) {
-            session?.let { runCatching { shell.run(listOf("pm", "install-abandon", it)) } }
+            session?.let { ignoringFailure { shell.run(listOf("pm", "install-abandon", it)) } }
             return false to created.output.take(MAX_OUTPUT)
         }
 
-        fun abandon() { runCatching { shell.run(listOf("pm", "install-abandon", session)) } }
+        fun abandon() { ignoringFailure { shell.run(listOf("pm", "install-abandon", session)) } }
         for (apk in verified.apks) {
             val record = verified.records[apk.name]
             if (record == null) {

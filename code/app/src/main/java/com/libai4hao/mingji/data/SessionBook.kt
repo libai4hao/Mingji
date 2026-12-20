@@ -32,7 +32,7 @@ class SessionBook(
     /** Opens a session at [now] unless one is open; returns whether it opened one. */
     fun open(now: Long): Boolean {
         if (hasOpenSession()) return false
-        startSession(now)
+        startSession(now).let { }
         count()
         return true
     }

@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.access
 
+import com.libai4hao.mingji.ignoringFailure
 import android.os.Process
 import androidx.annotation.Keep
 import com.libai4hao.mingji.access.IShizukuShellService.ERROR_EXECUTE
@@ -34,7 +35,7 @@ class ShizukuShellService : IShizukuShellService.Stub() {
         }
         val text = StringBuffer()
         val pump = Thread({
-            runCatching {
+            ignoringFailure {
                 process.inputStream.bufferedReader().use { reader ->
                     val buffer = CharArray(4096)
                     while (true) {

@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.ui
 
+import com.libai4hao.mingji.ignoringFailure
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -545,7 +546,7 @@ private fun NoticeRows(notices: MonitorController.Notices, controller: MonitorCo
         onPauseOrDispose {}
     }
     val openSettings = {
-        runCatching {
+        ignoringFailure {
             context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
         }
@@ -609,7 +610,7 @@ private fun DomainRecordingRow() {
         else {
             refused = false
             val ask = domains.consentIntent()
-            if (ask == null) domains.setEnabled(true) else runCatching { consent.launch(ask) }
+            if (ask == null) domains.setEnabled(true) else ignoringFailure { consent.launch(ask) }
         }
     }
     Card {

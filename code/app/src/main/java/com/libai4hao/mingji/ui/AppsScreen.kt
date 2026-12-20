@@ -36,6 +36,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -110,7 +114,7 @@ fun AppsScreen(controller: MonitorController, preferences: AppPreferences, label
     val state by controller.state.collectAsStateWithLifecycle()
     val sorts by preferences.appSorts.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(AppList.ALL.name) }
-    var query by rememberSaveable { mutableStateOf("") }
+    val query = rememberTextFieldState()
     // Read again after every report, which follows each change made here. The phone's own list comes
     // first and at once (the last one shown, before that); the monitor's, which fills in apps some
     // phones hide, follows only when it is due, since it costs a round of shell commands.
@@ -128,7 +132,7 @@ fun AppsScreen(controller: MonitorController, preferences: AppPreferences, label
     // A filter saved by a build that named things differently reads as the default, not as a crash.
     val chosen = AppList.entries.firstOrNull { it.name == filter } ?: AppList.ALL
     val sort = sorts.getValue(chosen)
-    val q = query.trim()
+    val q = query.text.toString().trim()
     // The total describes the detected inventory, including device-wide APEX modules.
     val packageCount = remember(apps) {
         apps?.count { (app, _) ->
@@ -195,7 +199,7 @@ fun AppsScreen(controller: MonitorController, preferences: AppPreferences, label
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
-            SearchField(query, onChange = { query = it })
+            SearchField(query)
             Spacer(Modifier.height(6.dp))
             GroupStats(counts = groups.mapValues { it.value.size }, current = current, onJump = { group ->
                 titleIndex[group]?.let { scope.launch { listState.animateScrollToItem(it) } }
@@ -218,7 +222,7 @@ fun AppsScreen(controller: MonitorController, preferences: AppPreferences, label
         } else if (matching.isEmpty()) {
             item(key = "empty") {
                 EmptyCard(stringResource(when {
-                    query.isNotBlank() -> R.string.apps_empty_search
+                    query.text.isNotBlank() -> R.string.apps_empty_search
                     chosen == AppList.DISABLED -> R.string.apps_empty_disabled
                     chosen == AppList.DELETED -> R.string.apps_empty_deleted
                     else -> R.string.apps_empty_search
@@ -367,7 +371,7 @@ private fun stateText(app: ListedApp): String? = when (app.state) {
  * in both themes (a bare grey wash all but vanishes on a black page).
  */
 @Composable
-internal fun SearchField(value: String, onChange: (String) -> Unit) {
+internal fun SearchField(state: TextFieldState) {
     val dark = com.libai4hao.mingji.ui.theme.LocalAppIsDark.current
     Surface(
         shape = AppShapes.Control,
@@ -382,21 +386,22 @@ internal fun SearchField(value: String, onChange: (String) -> Unit) {
             Icon(MingjiIcons.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) {
+                if (state.text.isEmpty()) {
                     Text(stringResource(R.string.apps_search), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 BasicTextField(
-                    value = value, onValueChange = onChange, singleLine = true,
+                    state = state,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (value.isNotEmpty()) {
+            if (state.text.isNotEmpty()) {
                 Icon(MingjiIcons.Close, stringResource(R.string.action_cancel), tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp).clickable { onChange("") })
+                    modifier = Modifier.size(18.dp).clickable { state.clearText() })
             }
         }
     }

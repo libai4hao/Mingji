@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.ui
 
+import com.libai4hao.mingji.ignoringFailure
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -199,7 +200,7 @@ fun NoticeScreen(index: Int, onBack: () -> Unit) {
 }
 
 private fun open(context: Context, url: String) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    ignoringFailure { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
 /**
@@ -219,15 +220,17 @@ private fun UpdateRows(updates: com.libai4hao.mingji.update.Updates, pages: List
         stringResource(R.string.update_check),
         leading = { IconTile(MingjiIcons.Refresh) },
         onClick = if (updates.enabled && !checking) ({
-            if (available != null) showing = true
-            else scope.launch {
-                checking = true
-                // A check that throws still has to put the row back to its resting state.
-                try { found = updates.check() } finally { checking = false }
-                onChecked()
-                if (found is com.libai4hao.mingji.update.UpdateCheck.Available) showing = true
+            if (available != null) {
+                showing = true
+            } else {
+                scope.launch {
+                    checking = true
+                    // A check that throws still has to put the row back to its resting state.
+                    try { found = updates.check() } finally { checking = false }
+                    onChecked()
+                    if (found is com.libai4hao.mingji.update.UpdateCheck.Available) showing = true
+                }
             }
-            Unit
         }) else null
     ) {
         val release = available
@@ -317,7 +320,7 @@ fun UpdateDialog(updates: com.libai4hao.mingji.update.Updates, release: com.liba
         },
         confirmButton = {
             androidx.compose.material3.TextButton(enabled = !busy, onClick = {
-                if (!updates.canInstall()) { runCatching { context.startActivity(updates.allowInstallIntent()) }; return@TextButton }
+                if (!updates.canInstall()) { ignoringFailure { context.startActivity(updates.allowInstallIntent()) }; return@TextButton }
                 scope.launch {
                     fetch = Fetch.Downloading(0, release.sizeBytes)
                     val apk = updates.download(release) { got, total -> fetch = Fetch.Downloading(got, total) }
@@ -359,4 +362,3 @@ private fun ReleaseNotesText(notes: String, modifier: Modifier = Modifier) {
         }
     }
 }
-

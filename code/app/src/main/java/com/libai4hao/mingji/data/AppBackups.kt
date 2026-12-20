@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.data
 
+import com.libai4hao.mingji.ignoringFailure
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -97,7 +98,7 @@ class AppBackups(private val context: Context) {
                 records += BackupIntegrity.ApkRecord(name, copied.length(), BackupIntegrity.sha256(copied))
             }
             if ("base.apk" !in names) return null
-            icon?.let { b -> runCatching { File(staged, ICON).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
+            icon?.let { b -> ignoringFailure { File(staged, ICON).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
             val metadata = BackupIntegrity.metadata(pkg, label, app.uid, System.currentTimeMillis(),
                 installed.longVersionCode, signerHashes, records)
             val manifest = metadata.toString()

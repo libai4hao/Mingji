@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.dns
 
+import com.libai4hao.mingji.ignoringFailure
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -37,7 +38,7 @@ class DomainCapture(private val context: Context) {
     val vpnPresent: StateFlow<Boolean> = _vpnPresent.asStateFlow()
 
     init {
-        runCatching {
+        ignoringFailure {
             context.getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
                 NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_VPN)
                     .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),

@@ -91,8 +91,8 @@ class ManageFlowTest {
         Proxy.newProxyInstance(IProbeService::class.java.classLoader, arrayOf(IProbeService::class.java),
             object : InvocationHandler {
                 override fun invoke(proxy: Any?, method: Method, args: Array<out Any?>?): Any? = when (method.name) {
-                    "managePackage" -> onManage(args?.get(0) as String, args[1] as String)
-                    "packageState" -> onState(args?.get(0) as String, args?.get(1) as Boolean)
+                    "managePackage" -> onManage(args!![0] as String, args[1] as String)
+                    "packageState" -> onState(args!![0] as String, args[1] as Boolean)
                     "toString" -> "FakeProbeService"
                     "hashCode" -> System.identityHashCode(proxy)
                     "equals" -> proxy === args?.firstOrNull()

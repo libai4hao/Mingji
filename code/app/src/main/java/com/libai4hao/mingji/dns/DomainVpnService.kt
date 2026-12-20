@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.dns
 
+import com.libai4hao.mingji.ignoringFailure
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -199,7 +200,7 @@ class DomainVpnService : VpnService() {
         tcpEndpoint = tcp
         reader = Thread({ readLoop(input, tcp) }, "dns-vpn").apply { start() }
         flusher = Executors.newSingleThreadScheduledExecutor().apply {
-            scheduleWithFixedDelay({ runCatching { recorder.flush() } }, DomainRecorder.FLUSH_MS, DomainRecorder.FLUSH_MS,
+            scheduleWithFixedDelay({ ignoringFailure { recorder.flush() } }, DomainRecorder.FLUSH_MS, DomainRecorder.FLUSH_MS,
                 TimeUnit.MILLISECONDS)
             scheduleWithFixedDelay(tcp::tick, 250, 250, TimeUnit.MILLISECONDS)
         }
@@ -230,7 +231,7 @@ class DomainVpnService : VpnService() {
     }
 
     private fun writePacket(packet: ByteArray) {
-        runCatching { synchronized(this) { output?.write(packet) } }
+        ignoringFailure { synchronized(this) { output?.write(packet) } }
     }
 
     private fun answerUdp(q: DnsPacket.Datagram) {
@@ -286,7 +287,7 @@ class DomainVpnService : VpnService() {
      */
     private fun forward(query: ByteArray, meanwhile: () -> Unit): ByteArray? {
         var ran = false
-        val once = { if (!ran) { ran = true; runCatching(meanwhile) } }
+        val once = { if (!ran) { ran = true; ignoringFailure(meanwhile) } }
         try {
             val current = snapshot
             val targets = current.servers.take(2)
@@ -304,7 +305,7 @@ class DomainVpnService : VpnService() {
         try {
             network?.bindSocket(socket)
             protect(socket)
-            fun send() = targets.forEach { runCatching { socket.send(DatagramPacket(query, query.size, it, 53)) } }
+            fun send() = targets.forEach { ignoringFailure { socket.send(DatagramPacket(query, query.size, it, 53)) } }
             send()
             sent()
             val buffer = ByteArray(MAX_DNS)
@@ -353,7 +354,7 @@ class DomainVpnService : VpnService() {
     override fun onDestroy() {
         removeForeground()
         shutdown()
-        runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
+        ignoringFailure { connectivity.unregisterNetworkCallback(networkCallback) }
         pool.shutdownNow()
         super.onDestroy()
     }
@@ -361,10 +362,10 @@ class DomainVpnService : VpnService() {
     private fun shutdown() {
         reader?.interrupt(); reader = null
         flusher?.shutdownNow(); flusher = null
-        runCatching { tun?.close() }; tun = null; output = null
+        ignoringFailure { tun?.close() }; tun = null; output = null
         tcpEndpoint?.clear(); tcpEndpoint = null
         // The last chance to write what the store refused earlier; it waits for no retry interval.
-        runCatching { recorder.flush(force = true) }
+        ignoringFailure { recorder.flush(force = true) }
         _running.value = false
     }
 
@@ -422,7 +423,7 @@ class DomainVpnService : VpnService() {
                 stopRequested.set(true)
                 return
             }
-            runCatching { context.startService(Intent(context, DomainVpnService::class.java).setAction(ACTION_STOP)) }
+            ignoringFailure { context.startService(Intent(context, DomainVpnService::class.java).setAction(ACTION_STOP)) }
         }
     }
 }

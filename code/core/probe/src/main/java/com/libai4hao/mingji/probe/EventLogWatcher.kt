@@ -54,7 +54,7 @@ internal class EventLogWatcher(
     private fun handle(line: String) {
         val start = parse(line) ?: return
         if (start.process == ownPackage) onOwnStart()
-        runCatching {
+        ignoringFailure {
             spool.append(JSONObject()
                 .put("kind", "proc_start")
                 .put("t", start.t)

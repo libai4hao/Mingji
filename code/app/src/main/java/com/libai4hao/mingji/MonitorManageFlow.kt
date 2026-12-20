@@ -127,7 +127,7 @@ internal class MonitorManageFlow(
                     } else MonitorController.ManageStatus.FAILED
                 if (ok || status == MonitorController.ManageStatus.UNVERIFIED ||
                     status == MonitorController.ManageStatus.RESET_ONLY
-                ) runCatching { shellPackages() }
+                ) ignoringFailure { shellPackages().let { } }
                 appsChanged()
                 refresh()
                 // The record keeps the change the phone made, not the one asked for, so a narrowed removal
@@ -147,7 +147,7 @@ internal class MonitorManageFlow(
                     ),
                     identity, detail
                 )
-                val running = response?.opt("running") as? Boolean
+                val running = response.opt("running") as? Boolean
                 val result = when (action) {
                     ManageAction.DISABLE -> MonitorController.ManageResult(MonitorController.ManageStatus.DISABLED, running, scope = scope)
                     ManageAction.REMOVE -> MonitorController.ManageResult(MonitorController.ManageStatus.REMOVED, running, scope = scope)

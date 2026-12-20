@@ -24,7 +24,8 @@ internal class PerfettoTracer(
 ) : Thread("perfetto-tracer") {
     init { isDaemon = true }
 
-    private val lock = Object()
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+    private val lock = java.lang.Object()
     @Volatile private var callsOn = false
     @Volatile private var packetsOn = false
     /** Whether the platform registered the packet data source; asked once, as the capability check does. */
@@ -164,11 +165,11 @@ internal class PerfettoTracer(
     private fun signalPerfettoSessions() {
         val ownPid = android.os.Process.myPid().toString()
         File("/proc").listFiles { file -> file.name.all(Char::isDigit) }.orEmpty().forEach { dir ->
-            runCatching {
+            ignoringFailure {
                 val stat = File(dir, "stat").readText()
-                if (stat.substringAfterLast(')').trim().split(' ')[1] != ownPid) return@runCatching
+                if (stat.substringAfterLast(')').trim().split(' ')[1] != ownPid) return@ignoringFailure
                 val args = File(dir, "cmdline").readText().split('\u0000').filter { it.isNotEmpty() }
-                if (args.firstOrNull()?.substringAfterLast('/') != "perfetto") return@runCatching
+                if (args.firstOrNull()?.substringAfterLast('/') != "perfetto") return@ignoringFailure
                 android.os.Process.sendSignal(dir.name.toInt(), SIGNAL_TERM)
             }
         }
@@ -203,7 +204,7 @@ internal class PerfettoTracer(
     private fun finish(session: Session) {
         synchronized(lock) { draining = session.process }
         try {
-            session.process.inputStream.use { it.readBytes() }
+            session.process.inputStream.use { it.readBytes().let { } }
             check(session.process.waitFor() == 0) { "Perfetto did not finish successfully" }
             check(session.file.isFile && session.file.length() > 0L) { "Perfetto did not produce a trace" }
             record(session.file.readBytes(), session.startedAt)
@@ -277,7 +278,7 @@ internal class PerfettoTracer(
         if (operation == lastGapOperation && now - lastGapAt < GAP_NOTE_INTERVAL_MS) return
         lastGapOperation = operation
         lastGapAt = now
-        runCatching {
+        ignoringFailure {
             spool.append(JSONObject().put("kind", "monitor").put("state", ProbeProtocol.TRACE_GAP)
                 .put("reason", operation).put("t", now))
         }

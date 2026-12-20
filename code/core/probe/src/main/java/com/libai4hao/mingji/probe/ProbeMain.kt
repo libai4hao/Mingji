@@ -173,7 +173,7 @@ object ProbeMain {
 
     /** start, alive or stop; the app derives monitored time and interruptions from these. */
     internal fun recordState(state: String, reason: String?) {
-        runCatching {
+        ignoringFailure {
             spool?.append(org.json.JSONObject().put("kind", "monitor").put("state", state).put("reason", reason)
                 .put("t", System.currentTimeMillis()))
         }
@@ -182,17 +182,17 @@ object ProbeMain {
     internal fun exit(code: Int, reason: String): Nothing {
         log("monitor exit code=$code reason=$reason")
         destroyChildren()
-        runCatching { lock?.release() }
+        ignoringFailure { lock?.release() }
         exitProcess(code)
     }
 
     private fun destroyChildren() {
-        synchronized(children) { children.forEach { runCatching { it.destroy() } } }
+        synchronized(children) { children.forEach { ignoringFailure { it.destroy() } } }
     }
 
     private fun removeOrphanedWatchers() {
         File("/proc").listFiles { f -> f.name.all(Char::isDigit) }.orEmpty().forEach { dir ->
-            runCatching {
+            ignoringFailure {
                 val args = File(dir, "cmdline").readText().split('\u0000').filter { it.isNotEmpty() }
                 val parent = File(dir, "stat").readText().substringAfterLast(')').trim().split(' ')[1]
                 if (parent == "1" && args == EventLogWatcher.COMMAND) Process.killProcess(dir.name.toInt())
@@ -221,7 +221,7 @@ object ProbeMain {
                 // The app started a monitor because it has none, so the running one has lost touch with
                 // it (its offers went unanswered). Ask that one to offer itself again at once; one that
                 // is going (after an update) leaves the lock to this one instead.
-                runCatching { File(file.parentFile, REOFFER_FILE).createNewFile() }
+                ignoringFailure { File(file.parentFile, REOFFER_FILE).createNewFile() }
                 asked = true
             }
             Thread.sleep(250)

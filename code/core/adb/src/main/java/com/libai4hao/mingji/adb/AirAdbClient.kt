@@ -206,12 +206,12 @@ class AirAdbClient(
     internal fun abort() {
         connected = false
         // Unblock any in-flight read or handshake before closing the TLS wrapper.
-        runCatching { socket.close() }
+        ignoringFailure { socket.close() }
     }
 
     override fun close() {
         abort()
-        runCatching { tlsSocket?.close() }
+        ignoringFailure { tlsSocket?.close() }
         tlsSocket = null
     }
 

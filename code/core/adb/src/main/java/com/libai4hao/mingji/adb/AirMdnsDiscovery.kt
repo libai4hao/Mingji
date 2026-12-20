@@ -275,8 +275,8 @@ internal class AirMdnsDiscovery(
                     "raw_listener_failed service=$serviceType ${error::class.java.simpleName}"
                 )
             } finally {
-                runCatching { socket?.close() }
-                runCatching { multicastLock?.release() }
+                ignoringFailure { socket?.close() }
+                ignoringFailure { multicastLock?.release() }
             }
         }
     }
@@ -417,7 +417,7 @@ internal class AirNsdResolver {
             onDiagnostic("nsd_callback_exception ${error.javaClass.simpleName}")
             CallbackOutcome(handled = false, service = null)
         } finally {
-            if (registered) runCatching { manager.unregisterServiceInfoCallback(callback) }
+            if (registered) ignoringFailure { manager.unregisterServiceInfoCallback(callback) }
         }
     }
 

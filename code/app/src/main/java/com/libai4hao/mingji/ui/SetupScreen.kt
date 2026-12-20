@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.ui
 
+import com.libai4hao.mingji.ignoringFailure
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -515,7 +516,7 @@ private fun granted(context: Context, permission: String) =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
 private fun openAppSettings(context: Context) {
-    runCatching {
+    ignoringFailure {
         context.startActivity(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

@@ -312,7 +312,7 @@ class AirModePairingManager(
         pairingAttemptGeneration++
         pairingTimeoutJob?.cancel()
         pairingTimeoutJob = null
-        pairingClient?.runCatching { close() }
+        pairingClient?.ignoringFailure { close() }
         pairingClient = null
         discoveryTimeoutJob?.cancel()
         discoveryTimeoutJob = null
@@ -468,7 +468,7 @@ class AirModePairingManager(
     private fun requestPairing(code: String) {
         if (_state.value !in setOf(PairingState.DISCOVERING, PairingState.AWAITING_CODE)) {
             _failure.value = AirPairingFailure.PAIRING_REQUEST_UNAVAILABLE
-            runCatching { notificationController.showPairingUnavailable() }
+            ignoringFailure { notificationController.showPairingUnavailable() }
             return
         }
         _failure.value = null
@@ -487,7 +487,7 @@ class AirModePairingManager(
         log.pairingEvent("pairing code received; waiting for the pairing endpoint")
         val attemptGeneration = pairingAttemptGeneration
         if (pairingInput == PairingInput.NOTIFICATION) {
-            runCatching { notificationController.showPairingWaitingForService(PAIRING_SERVICE_TIMEOUT_MS) }
+            ignoringFailure { notificationController.showPairingWaitingForService(PAIRING_SERVICE_TIMEOUT_MS) }
         }
         // The code is in: show it as pairing while the dialog's endpoint is still being looked for.
         _state.value = PairingState.PAIRING
@@ -554,7 +554,7 @@ class AirModePairingManager(
         val attemptGeneration = pairingAttemptGeneration
         _failure.value = null
         if (pairingInput == PairingInput.NOTIFICATION) {
-            runCatching { notificationController.showPairingSubmitted(PAIRING_TIMEOUT_MS) }
+            ignoringFailure { notificationController.showPairingSubmitted(PAIRING_TIMEOUT_MS) }
         }
         _state.value = PairingState.PAIRING
         pairingTimeoutJob = appScope.launch {
@@ -605,7 +605,7 @@ class AirModePairingManager(
                         markPairingTrusted()
                         log.pairingEvent("pairing accepted; connecting to ADB")
                         if (pairingInput == PairingInput.NOTIFICATION) {
-                            runCatching { notificationController.showPairingConnecting() }
+                            ignoringFailure { notificationController.showPairingConnecting() }
                         }
                         _state.value = PairingState.CONNECTING
                         startConnectDiscovery(restoreWirelessDebugging = false, afterPairing = true, earlyCandidates = candidates)
@@ -639,7 +639,7 @@ class AirModePairingManager(
         _failure.value = failure
         _state.value = PairingState.IDLE
         log.pairingEvent("failure=${failure.name} $diagnostic")
-        runCatching { notificationController.showConnectionFailure(failure) }
+        ignoringFailure { notificationController.showConnectionFailure(failure) }
     }
 
     @Synchronized
@@ -651,7 +651,7 @@ class AirModePairingManager(
         _failure.value = AirPairingFailure.PAIRING_REQUIRED
         _state.value = PairingState.IDLE
         log.pairingEvent("failure=PAIRING_REQUIRED $diagnostic")
-        runCatching { notificationController.showPairingRequired() }
+        ignoringFailure { notificationController.showPairingRequired() }
     }
 
     private fun markPairingTrusted(connectPort: Int? = null) = trust.markTrusted(connectPort)
@@ -697,7 +697,7 @@ class AirModePairingManager(
         markPairingTrusted(connectPort = connectPort)
         _failure.value = null
         log.pairingEvent("ADB shell connected source=${endpoint.source} uid=$uid")
-        runCatching { notificationController.showPairingSucceeded() }
+        ignoringFailure { notificationController.showPairingSucceeded() }
         _state.value = PairingState.CONNECTED
         return true
     }
@@ -749,7 +749,7 @@ class AirModePairingManager(
             }
             false
         }.getOrDefault(false)
-        if (connection !== activeConnection) connection.runCatching { close() }
+        if (connection !== activeConnection) connection.ignoringFailure { close() }
         log.event("local listener close port=$port closed=$closed")
         if (closed) {
             records.forgetSaved()

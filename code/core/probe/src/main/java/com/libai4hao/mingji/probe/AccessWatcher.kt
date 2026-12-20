@@ -85,7 +85,7 @@ internal class AccessWatcher(context: Context, private val spool: EventSpool, pr
         polls = null
         flush(force = true)
         listeners.forEach { listener ->
-            runCatching {
+            ignoringFailure {
                 val iface = listener.javaClass.interfaces.first()
                 val name = if (iface.simpleName == "OnOpNotedListener") "stopWatchingNoted" else "stopWatchingActive"
                 AppOpsManager::class.java.getMethod(name, iface).invoke(appOps, listener)
