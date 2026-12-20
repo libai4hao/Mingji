@@ -137,7 +137,9 @@ internal class ProbeService(
         return try {
             val latestOnly = Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !appOpsDumpOptions.hasIncludeDiscrete
             if (!latestOnly && !appOpsDumpOptions.hasIncludeDiscrete) {
-                DiscreteHistory.page(emptyList(), 0, 1).toString()
+                DiscreteHistory.unavailable(
+                    DiscreteHistory.STATUS_UNSUPPORTED, "this phone's appops dump has no discrete history", offset
+                )
             } else synchronized(discreteLock) {
                 val rows = if (offset == 0) {
                     discreteSnapshot = null
@@ -156,13 +158,16 @@ internal class ProbeService(
                 page.toString()
             }
         } catch (error: RuntimeException) {
-            // A truncated or failed dump used to fail the whole sync. Report nothing on the first
-            // page instead: the app keeps its own time cursor, so the next scheduled read starts
-            // from the same point. A failure further in is rethrown, though: the reader takes a
-            // short page for the end of the record, so an empty one there would end it early.
-            if (offset != 0) throw error
+            // A failed dump is not an empty history. The page says which failure it is instead:
+            // "failed" for the first page (nothing was read), "incomplete" for a later one (the
+            // snapshot already handed out is not a whole history). The app keeps its time cursor and
+            // last complete position on either, records the reason for its problem report and tries
+            // again after a short wait, where an empty page would read as "no records" and hold the
+            // next read off for the whole refresh interval.
+            synchronized(discreteLock) { discreteSnapshot = null }
             ProbeMain.log("discrete appops history unavailable: ${error.message}")
-            DiscreteHistory.page(emptyList(), 0, 1).toString()
+            val status = if (offset == 0) DiscreteHistory.STATUS_FAILED else DiscreteHistory.STATUS_INCOMPLETE
+            DiscreteHistory.unavailable(status, error.message ?: error.javaClass.simpleName, offset)
         }
     }
 

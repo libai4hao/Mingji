@@ -150,4 +150,19 @@ class DiscreteHistoryTest {
         assertEquals(1, last.getJSONArray("events").length())
         assertEquals(false, last.getBoolean("more"))
     }
+
+    @Test fun aPageSaysItIsWholeAndARefusedPageSaysWhy() {
+        val ok = DiscreteHistory.page(emptyList(), offset = 0, max = 5)
+        assertEquals(DiscreteHistory.STATUS_OK, ok.getString("status"))
+        // A failed or incomplete read is never handed out as a page of status "ok" with no events.
+        val failed = JSONObject(DiscreteHistory.unavailable(DiscreteHistory.STATUS_FAILED, "boom", 0))
+        assertEquals("failed", failed.getString("status"))
+        assertEquals("boom", failed.getString("reason"))
+        assertEquals(0, failed.getJSONArray("events").length())
+        assertEquals(0, failed.getInt("next"))
+        assertEquals(false, failed.getBoolean("more"))
+        val incomplete = JSONObject(DiscreteHistory.unavailable(DiscreteHistory.STATUS_INCOMPLETE, "boom", 7))
+        assertEquals("incomplete", incomplete.getString("status"))
+        assertEquals(7, incomplete.getInt("next"))
+    }
 }

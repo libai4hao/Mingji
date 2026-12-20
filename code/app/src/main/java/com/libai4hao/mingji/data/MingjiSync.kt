@@ -8,10 +8,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Copies the monitor's spool and the system access history into the local store. */
-/** [onFailure] hears of a read that failed, for a problem report. */
+/** [onFailure] hears of a read that failed, for a problem report; [elapsed] times the retry waits. */
 class MingjiSync(
     private val store: MingjiStorage,
     private val rules: AccessRules,
+    private val elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val onFailure: (what: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
 
@@ -25,16 +26,36 @@ class MingjiSync(
      */
     fun sync(service: IProbeService, now: Long = System.currentTimeMillis()): Boolean {
         var changed = pullEvents(service) > 0
-        val elapsed = android.os.SystemClock.elapsedRealtime()
-        if (elapsed >= discreteRetryAfter && now - store.meta(KEY_DISCRETE_READ_AT) >= DISCRETE_EVERY_MS) {
-            discreteRetryAfter = elapsed + HISTORY_RETRY_MS
+        val nowElapsed = elapsed()
+        // A phone whose dump has no discrete history is not asked again; the flag is kept in the
+        // record so a later monitor or a phone update starts the read over.
+        if (store.meta(KEY_DISCRETE_UNSUPPORTED) == 0L &&
+            nowElapsed >= discreteRetryAfter && now - store.meta(KEY_DISCRETE_READ_AT) >= DISCRETE_EVERY_MS
+        ) {
+            discreteRetryAfter = nowElapsed + HISTORY_RETRY_MS
             val discrete = runCatching { pullDiscrete(service) }
-                .onSuccess { store.setMeta(store.database(), KEY_DISCRETE_READ_AT, now) }
                 .onFailure { android.util.Log.w(TAG, "system access record not read", it); onFailure("system access record not read", it) }
-            changed = changed || discrete.getOrDefault(false)
+                .getOrNull()
+            changed = changed || discrete?.changed == true
+            when (discrete) {
+                // The time is committed only after the last page of a whole, successful read.
+                is DiscreteRead.Done -> store.setMeta(store.database(), KEY_DISCRETE_READ_AT, now)
+                is DiscreteRead.Unsupported -> {
+                    store.setMeta(store.database(), KEY_DISCRETE_UNSUPPORTED, 1)
+                    android.util.Log.w(TAG, "system access record not supported: ${discrete.reason}")
+                    onFailure("system access record not supported", UnsupportedOperationException(discrete.reason))
+                }
+                // A failed or incomplete read keeps the old time: the next sync after HISTORY_RETRY_MS
+                // tries again instead of waiting out the whole refresh interval.
+                is DiscreteRead.Failed -> {
+                    android.util.Log.w(TAG, "system access record not read: ${discrete.reason}")
+                    onFailure("system access record not read", IllegalStateException(discrete.reason))
+                }
+                null -> Unit
+            }
         }
-        if (elapsed >= countsRetryAfter && now - store.meta(KEY_COUNTS_READ_AT) >= COUNTS_EVERY_MS) {
-            countsRetryAfter = elapsed + HISTORY_RETRY_MS
+        if (nowElapsed >= countsRetryAfter && now - store.meta(KEY_COUNTS_READ_AT) >= COUNTS_EVERY_MS) {
+            countsRetryAfter = nowElapsed + HISTORY_RETRY_MS
             val counts = runCatching { pullCounts(service, now) }
                 .onSuccess { store.setMeta(store.database(), KEY_COUNTS_READ_AT, now) }
                 .onFailure { android.util.Log.w(TAG, "system access counts not read", it); onFailure("system access counts not read", it) }
@@ -43,14 +64,36 @@ class MingjiSync(
         return changed
     }
 
-    /** Each refresh pages through one snapshot. Commit the time cursor only after its last page. */
-    private fun pullDiscrete(service: IProbeService): Boolean {
+    /** What one refresh of the system's per-access record came to. [changed] counts rows stored. */
+    private sealed interface DiscreteRead {
+        val changed: Boolean
+        data class Done(override val changed: Boolean) : DiscreteRead
+        data class Unsupported(override val changed: Boolean, val reason: String) : DiscreteRead
+        data class Failed(override val changed: Boolean, val reason: String) : DiscreteRead
+    }
+
+    /**
+     * Each refresh pages through one snapshot. Commit the time cursor only after its last page; a
+     * page the monitor reports as failed or incomplete ends the read as [DiscreteRead.Failed] so
+     * nothing is committed and the failure is reported (rows of the pages read so far are kept and
+     * count as a change). An empty page with status "ok" is a whole answer: there are no records.
+     */
+    private fun pullDiscrete(service: IProbeService): DiscreteRead {
         val from = store.meta(KEY_DISCRETE_FROM)
         val exclusions = store.exclusions
         var offset = 0
         var changed = false
         while (true) {
             val page = JSONObject(service.readDiscreteHistory(from, offset, PAGE_HISTORY))
+            when (val status = page.optString("status", STATUS_OK)) {
+                STATUS_OK -> Unit
+                STATUS_UNSUPPORTED -> return DiscreteRead.Unsupported(changed, page.optString("reason").ifEmpty { "unsupported" })
+                STATUS_FAILED, STATUS_INCOMPLETE -> {
+                    check(status != STATUS_INCOMPLETE || offset > 0) { "Invalid discrete history page status" }
+                    return DiscreteRead.Failed(changed, page.optString("reason").ifEmpty { "system access record not read ($status)" })
+                }
+                else -> throw IllegalStateException("Unknown discrete history page status: $status")
+            }
             val events = page.getJSONArray("events")
             val next = page.getInt("next")
             val more = page.getBoolean("more")
@@ -80,7 +123,7 @@ class MingjiSync(
             if (!more) break
             offset = next
         }
-        return changed
+        return DiscreteRead.Done(changed)
     }
 
     /**
@@ -252,7 +295,14 @@ class MingjiSync(
         const val KEY_EVENT_EPOCH = "event_epoch"
         const val KEY_DISCRETE_FROM = "system_access_from"
         const val KEY_DISCRETE_READ_AT = "system_access_read_at"
+        /** Set once the phone reported that its appops dump has no discrete history. */
+        const val KEY_DISCRETE_UNSUPPORTED = "system_access_unsupported"
         const val KEY_COUNTS_READ_AT = "system_counts_read_at"
+        // Read result statuses of IProbeService.readDiscreteHistory.
+        const val STATUS_OK = "ok"
+        const val STATUS_UNSUPPORTED = "unsupported"
+        const val STATUS_FAILED = "failed"
+        const val STATUS_INCOMPLETE = "incomplete"
         const val HISTORY_RETRY_MS = 60_000L
         const val DISCRETE_EVERY_MS = 10 * 60_000L
         const val COUNTS_EVERY_MS = 30 * 60_000L

@@ -20,7 +20,12 @@ interface IProbeService {
     /**
      * The system's per-access record (the one behind its privacy dashboard; a few kinds of data, kept
      * about a week), at or after fromTime. Offset zero reads a snapshot; the returned next index
-     * continues that same snapshot when more is true. JSON {"events":[...],"next":n,"more":bool}.
+     * continues that same snapshot when more is true. JSON {"status":"ok","events":[...],"next":n,
+     * "more":bool}. "status" says when the page is not a history: "unsupported" when this phone's
+     * appops dump has no discrete history, "failed" when the first page could not be read and
+     * "incomplete" when a later page of the snapshot could not be produced; then "reason" says why,
+     * events is empty, next echoes offset and more is false. An empty page with status "ok" is the
+     * whole answer and means there are no records.
      */
     String readDiscreteHistory(long fromTime, int offset, int max);
     /**

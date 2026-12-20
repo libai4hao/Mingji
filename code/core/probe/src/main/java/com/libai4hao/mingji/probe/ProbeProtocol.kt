@@ -5,7 +5,8 @@ package com.libai4hao.mingji.probe
 
 /** Contract shared by the app and the shell-identity monitor started from the same APK. */
 object ProbeProtocol {
-    const val VERSION = 36
+    /** 37: readDiscreteHistory reports an explicit status instead of an empty page on failure. */
+    const val VERSION = 37
     const val STOP_PARTIAL_TRACE = "partial_trace"
     /**
      * A note with this state says the tracer failed at the step in its reason ("trace read", "trace

@@ -20,6 +20,14 @@ import java.util.Locale
 internal object DiscreteHistory {
     const val SECTION = "Discrete accesses:"
     const val APP_OPS_STATE = "Current AppOps Service state:"
+    /** A complete page: its events are the whole answer, which may be empty. */
+    const val STATUS_OK = "ok"
+    /** The phone's appops dump has no discrete history section, so there is nothing to read. */
+    const val STATUS_UNSUPPORTED = "unsupported"
+    /** The dump could not be read at all; the history may exist and the read can be retried. */
+    const val STATUS_FAILED = "failed"
+    /** A later page of the snapshot could not be produced, so the read is not a complete history. */
+    const val STATUS_INCOMPLETE = "incomplete"
     private val access = Regex("^Access \\[([a-z]+)-([a-z]+)\\] at (\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,3})?)(?: for (\\d+) milliseconds)?")
     private val latestAccess = Regex("^Access: \\[([a-z]+)-([a-z]+)\\] (\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d\\.\\d{3}) \\([^)]*\\)(?: duration=(\\+\\S+))?")
 
@@ -165,8 +173,16 @@ internal object DiscreteHistory {
             events.put(row)
             next++
         }
-        return JSONObject().put("events", events).put("next", next).put("more", next < rows.size)
+        return JSONObject().put("status", STATUS_OK).put("events", events).put("next", next).put("more", next < rows.size)
     }
+
+    /**
+     * A page that carries no events because the read did not produce a complete answer. [status]
+     * says which case this is: an unsupported phone, a failed read, or an incomplete one.
+     */
+    fun unavailable(status: String, reason: String, offset: Int): String =
+        JSONObject().put("status", status).put("reason", reason)
+            .put("events", JSONArray()).put("next", offset).put("more", false).toString()
 
     private const val MAX_PAGE_CHARS = 200_000
 

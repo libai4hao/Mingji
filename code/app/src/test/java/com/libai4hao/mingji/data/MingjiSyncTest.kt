@@ -28,12 +28,13 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class MingjiSyncTest {
     private val policy = MutableStateFlow(MonitoringExclusions())
+    private val rules = AccessRules(listOf(AccessRules.Category("contacts", listOf(OP), emptyList(), emptyList())))
     private lateinit var store: MingjiStore
     private lateinit var sync: MingjiSync
 
     @Before fun open() {
         store = MingjiStore(RuntimeEnvironment.getApplication(), policy)
-        sync = MingjiSync(store, AccessRules(listOf(AccessRules.Category("contacts", listOf(OP), emptyList(), emptyList()))))
+        sync = MingjiSync(store, rules)
     }
 
     @After fun close() = store.close()
@@ -197,6 +198,110 @@ class MingjiSyncTest {
         assertEquals(listOf(PKG), storedOpPackages())
     }
 
+    @Test fun anEmptySystemRecordPageIsAWholeAnswerAndIsRecorded() {
+        val probe = FakeProbe(page(last = 0, events = emptyList()))
+        probe.discrete = { _, offset, _ -> discreteStatus("ok", offset) }
+        assertFalse(sync.sync(probe, now = NOW))
+        assertEquals(NOW, store.meta("system_access_read_at"))
+        assertEquals(0L, store.meta("system_access_unsupported"))
+    }
+
+    @Test fun aWholeSystemRecordReadAdvancesTheCursorAndTheReadTime() {
+        val probe = FakeProbe(page(last = 0, events = emptyList()))
+        probe.discrete = { _, offset, _ ->
+            if (offset == 0) JSONObject().put("status", "ok").put("events", JSONArray().put(discreteEvent(NOW - 2)))
+                .put("next", 1).put("more", true).toString()
+            else JSONObject().put("status", "ok").put("events", JSONArray().put(discreteEvent(NOW - 1)))
+                .put("next", 2).put("more", false).toString()
+        }
+        assertTrue(sync.sync(probe, now = NOW))
+        assertEquals(NOW - 1, store.meta("system_access_from"))
+        assertEquals(NOW, store.meta("system_access_read_at"))
+        assertEquals(2, store.accesses(0, NOW + MINUTE).size)
+    }
+
+    @Test fun aFailedSystemRecordReadIsNotRecordedAsASuccessAndIsRetried() {
+        var clock = 1_000L
+        val reported = mutableListOf<String>()
+        val syncing = MingjiSync(store, rules, { clock }, { what, _ -> reported += what })
+        var fail = true
+        var reads = 0
+        val probe = FakeProbe(page(last = 0, events = emptyList()))
+        probe.discrete = { _, offset, _ ->
+            reads++
+            if (fail) discreteStatus("failed", offset, "AppOps history could not be read")
+            else JSONObject().put("status", "ok").put("events", JSONArray().put(discreteEvent(NOW)))
+                .put("next", 1).put("more", false).toString()
+        }
+        // The first read fails: the time cursor stays where it was and the failure is reported.
+        assertFalse(syncing.sync(probe, now = NOW))
+        assertEquals(0L, store.meta("system_access_read_at"))
+        assertTrue(store.accesses(0, NOW + MINUTE).isEmpty())
+        assertEquals(listOf("system access record not read"), reported)
+        assertEquals(1, reads)
+        // Inside the retry wait the read is not repeated; past it the same sync asks again.
+        syncing.sync(probe, now = NOW + 5_000)
+        assertEquals(1, reads)
+        fail = false
+        clock += 60_000
+        assertTrue(syncing.sync(probe, now = NOW + 60_000))
+        assertEquals(2, reads)
+        assertEquals(NOW + 60_000, store.meta("system_access_read_at"))
+        assertEquals("system", store.accesses(0, NOW + MINUTE).single().source)
+    }
+
+    @Test fun anIncompleteSystemRecordReadKeepsTheCursorAndTheReadTime() {
+        var clock = 1_000L
+        val reported = mutableListOf<String>()
+        val syncing = MingjiSync(store, rules, { clock }, { what, _ -> reported += what })
+        var reads = 0
+        val probe = FakeProbe(page(last = 0, events = emptyList()))
+        probe.discrete = { _, offset, _ ->
+            reads++
+            if (offset == 0) JSONObject().put("status", "ok").put("events", JSONArray().put(discreteEvent(NOW)))
+                .put("next", 1).put("more", true).toString()
+            else discreteStatus("incomplete", offset, "AppOps history could not be read")
+        }
+        // The rows of the pages already read are kept, but the snapshot is not a whole history:
+        // neither the position nor the time moves, and the failure is reported.
+        assertTrue(syncing.sync(probe, now = NOW))
+        assertEquals(2, reads)
+        assertEquals(0L, store.meta("system_access_from"))
+        assertEquals(0L, store.meta("system_access_read_at"))
+        assertEquals(listOf("system access record not read"), reported)
+        assertEquals(1, store.accesses(0, NOW + MINUTE).size)
+    }
+
+    @Test fun aPhoneWithoutDiscreteHistoryIsNotAskedAgain() {
+        var clock = 1_000L
+        val reported = mutableListOf<String>()
+        val syncing = MingjiSync(store, rules, { clock }, { what, _ -> reported += what })
+        var reads = 0
+        val probe = FakeProbe(page(last = 0, events = emptyList()))
+        probe.discrete = { _, offset, _ ->
+            reads++
+            discreteStatus("unsupported", offset, "this phone's appops dump has no discrete history")
+        }
+        assertFalse(syncing.sync(probe, now = NOW))
+        assertEquals(0L, store.meta("system_access_read_at"))
+        assertEquals(1L, store.meta("system_access_unsupported"))
+        assertEquals(listOf("system access record not supported"), reported)
+        assertEquals(1, reads)
+        // Even much later the unsupported phone is not asked again.
+        clock += 24 * 3_600_000L
+        syncing.sync(probe, now = NOW + 24 * 3_600_000L)
+        assertEquals(1, reads)
+        assertEquals(0L, store.meta("system_access_read_at"))
+    }
+
+    private fun discreteStatus(status: String, offset: Int, reason: String = "") = JSONObject()
+        .put("status", status).put("reason", reason).put("events", JSONArray()).put("next", offset).put("more", false)
+        .toString()
+
+    private fun discreteEvent(t: Long) = JSONObject()
+        .put("kind", "history").put("t", t).put("end", t).put("op", OP).put("uid", UID).put("pkg", PKG)
+        .put("attr", JSONObject.NULL).put("state", "top").put("via", "s")
+
     private fun count(pkg: String) = MingjiStore.OpCount(
         from = NOW - HOUR, to = NOW, uid = UID, pkg = pkg, op = OP,
         fg = 1, bg = 0, fgRejected = 0, bgRejected = 0, durationMs = 5
@@ -240,6 +345,9 @@ class MingjiSyncTest {
     private class FakeProbe(vararg pages: String) : IProbeService.Stub() {
         private val pages = pages.toMutableList()
         var counts: (Int) -> String = { "{\"slots\":[],\"more\":false}" }
+        var discrete: (Long, Int, Int) -> String = { _, offset, _ ->
+            JSONObject().put("status", "ok").put("events", JSONArray()).put("next", offset).put("more", false).toString()
+        }
         /** Thrown by every read of the spool instead of an answer. */
         var broken: Throwable? = null
         override fun readEvents(epoch: Long, afterSeq: Long, max: Int): String {
@@ -247,8 +355,7 @@ class MingjiSyncTest {
             return if (pages.isEmpty()) emptyPage(epoch, afterSeq) else pages.removeAt(0)
         }
 
-        override fun readDiscreteHistory(fromTime: Long, offset: Int, max: Int): String =
-            JSONObject().put("events", JSONArray()).put("next", 0).put("more", false).toString()
+        override fun readDiscreteHistory(fromTime: Long, offset: Int, max: Int): String = discrete(fromTime, offset, max)
 
         override fun readHistoricalOps(sinceTime: Long, skip: Int, max: Int): String = counts(skip)
 
