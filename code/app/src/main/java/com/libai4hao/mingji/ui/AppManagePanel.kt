@@ -81,9 +81,8 @@ internal fun ManageBar(controller: MonitorController, m: MonitorController.Manag
         outcome = null
         scope.launch {
             try {
-                // Removing an app from the whole phone drops its data; removing it for this user keeps it.
-                outcome = controller.manage(m.pkg, action, keepData = action != ManageAction.REMOVE_SYSTEM,
-                    resetUpdates = resetUpdates)
+                // Only removing a preinstalled app for this user keeps data; the flow derives that flag too.
+                outcome = controller.manage(m.pkg, action, resetUpdates = resetUpdates)
                 onChanged()
             } finally {
                 working = false
@@ -439,18 +438,23 @@ private fun CheckRow(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) 
     }
 }
 
+/** The data and recovery lines shown for a confirmation that actually asks before running. */
+internal data class ImpactCopy(val data: Int, val recovery: Int)
+
+internal fun impactCopy(action: ManageAction): ImpactCopy? = when (action) {
+    ManageAction.DISABLE -> ImpactCopy(R.string.impact_data_kept, R.string.impact_recovery_disable)
+    ManageAction.REMOVE -> ImpactCopy(R.string.impact_data_kept, R.string.impact_recovery_restore)
+    ManageAction.UNINSTALL -> ImpactCopy(R.string.impact_data_cleared, R.string.impact_recovery_reinstall)
+    ManageAction.REMOVE_SYSTEM -> ImpactCopy(R.string.impact_data_cleared, R.string.impact_recovery_none)
+    else -> null
+}
+
 /** What a confirmed change reaches: scope, data, recovery and how far it has been verified. */
 @Composable
 private fun ImpactCard(action: ManageAction, modifier: Modifier = Modifier) {
+    val copy = impactCopy(action) ?: return
     val allUsers = action == ManageAction.REMOVE_SYSTEM
-    val kept = action == ManageAction.DISABLE
     val scope = if (allUsers) R.string.impact_scope_all else R.string.impact_scope_user
-    val data = if (kept) R.string.impact_data_kept else R.string.impact_data_cleared
-    val recovery = when {
-        allUsers -> R.string.impact_recovery_none
-        kept -> R.string.impact_recovery_disable
-        else -> R.string.impact_recovery_reinstall
-    }
     val verified = if (allUsers) R.string.impact_verified_partial else R.string.impact_verified_checked
     Column(
         modifier.fillMaxWidth().clip(AppShapes.Control)
@@ -461,8 +465,8 @@ private fun ImpactCard(action: ManageAction, modifier: Modifier = Modifier) {
         Text(stringResource(R.string.impact_title), style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         ImpactRow(R.string.impact_scope, scope)
-        ImpactRow(R.string.impact_data, data)
-        ImpactRow(R.string.impact_recovery, recovery)
+        ImpactRow(R.string.impact_data, copy.data)
+        ImpactRow(R.string.impact_recovery, copy.recovery)
         ImpactRow(R.string.impact_verified, verified)
     }
 }

@@ -111,11 +111,15 @@ internal fun ManageLogScreen(controller: MonitorController, labels: AppLabels, o
                                     if (row.requested != null && row.requested != row.action) {
                                         action?.let { add(stringResource(R.string.manage_log_effective, stringResource(actionLabel(it)))) }
                                     }
-                                    val dataAction = requested == ManageAction.UNINSTALL || requested == ManageAction.REMOVE ||
-                                        requested == ManageAction.REMOVE_SYSTEM
-                                    if (dataAction) {
-                                        row.keepData?.let { add(stringResource(if (it) R.string.manage_log_keep_data
-                                            else R.string.manage_log_clear_data)) }
+                                    val dataAction = requested?.takeIf { action ->
+                                        action == ManageAction.UNINSTALL || action == ManageAction.REMOVE ||
+                                            action == ManageAction.REMOVE_SYSTEM
+                                    }
+                                    if (dataAction != null) {
+                                        // Derive the label from the action too, so rows written before the
+                                        // keep_data fix still read as the command that actually ran.
+                                        add(stringResource(if (Management.keepDataFor(dataAction)) R.string.manage_log_keep_data
+                                            else R.string.manage_log_clear_data))
                                         if (row.resetUpdates == true) add(stringResource(R.string.manage_log_reset_updates))
                                     }
                                 }.joinToString(" · ")

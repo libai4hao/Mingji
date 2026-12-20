@@ -1137,6 +1137,7 @@
     <string name="impact_data_cleared">App data is cleared</string>
     <string name="impact_data_kept">App data is kept</string>
     <string name="impact_recovery_disable">Can be re-enabled here</string>
+    <string name="impact_recovery_restore">Can be restored from Apps › Uninstalled</string>
     <string name="impact_recovery_reinstall">Needs a reinstall; Mingji’s backup holds only the installation files, not app data</string>
     <string name="impact_recovery_none">Cannot be undone on this phone; only a system update or factory reset may bring it back</string>
     <string name="impact_verified_checked">Read back from the system after the change; not verified on every vendor</string>

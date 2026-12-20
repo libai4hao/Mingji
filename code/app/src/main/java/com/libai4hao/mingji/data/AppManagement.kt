@@ -224,6 +224,13 @@ object Management {
     fun isDisabled(setting: Int?) = setting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER ||
         setting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
 
+    /**
+     * Whether the monitor should be asked to keep app data for [action]. Only removing a
+     * preinstalled app for this user (`pm uninstall -k`) does; every other action leaves the flag
+     * off, so the monitor call and the audit row match what actually ran.
+     */
+    fun keepDataFor(action: ManageAction): Boolean = action == ManageAction.REMOVE
+
     /** Undoing an action never needs a guard: it puts the phone back as it was. */
     fun isUndo(action: ManageAction) = when (action) {
         ManageAction.ENABLE, ManageAction.UNSUSPEND, ManageAction.RESTORE, ManageAction.REINSTALL -> true

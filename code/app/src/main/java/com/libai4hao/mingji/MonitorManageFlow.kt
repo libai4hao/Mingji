@@ -57,9 +57,12 @@ internal class MonitorManageFlow(
      * from here is first backed up, so it can be installed again.
      */
     suspend fun manage(
-        pkg: String, action: ManageAction, keepData: Boolean = true, resetUpdates: Boolean = false
+        pkg: String, action: ManageAction, resetUpdates: Boolean = false
     ): MonitorController.ManageResult = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
+        // Only removing a preinstalled app for this user keeps app data; every other action runs
+        // without -k, and the audit row records that same flag.
+        val keepData = Management.keepDataFor(action)
         var auditUid = -1
         // Every attempt is kept, including failures and ones that never ran, so a high-risk action
         // can always be traced afterwards: when, what, how it ended, who ran it, how far it reached.
@@ -111,7 +114,7 @@ internal class MonitorManageFlow(
                     backups.identity(pkg)
                         ?: return@withTimeoutOrNull record(MonitorController.ManageResult(MonitorController.ManageStatus.BACKUP_UNAVAILABLE))
                 } else ""
-                val response = changePackage(service, pkg, action, backupIdentity, keepData, resetUpdates, m.facts)
+                val response = changePackage(service, pkg, action, backupIdentity, resetUpdates, m.facts)
                 val ok = response?.optBoolean("ok") == true
                 // Set when the phone carried the change out for one user where the whole phone was asked for.
                 val scope = response?.optString("scope")?.takeIf { it.isNotEmpty() }
@@ -169,7 +172,7 @@ internal class MonitorManageFlow(
      */
     fun changePackage(
         service: IProbeService, pkg: String, action: ManageAction, backupIdentity: String = "",
-        keepData: Boolean = true, resetUpdates: Boolean = false, before: PackageFacts? = null
+        resetUpdates: Boolean = false, before: PackageFacts? = null
     ): JSONObject? {
         val rootSelected = access.method.value.let {
             it == AccessMethod.ROOT || (it == AccessMethod.SHIZUKU && access.shizuku.refresh().root)
@@ -177,7 +180,7 @@ internal class MonitorManageFlow(
         val result = ManageAnswers.changeAsRoot(
             service, pkg, action, Process.myUid() / PER_USER_RANGE, rootSelected, access::asRoot
         ) ?: runCatching {
-            JSONObject(service.managePackage(action.id, pkg, backupIdentity, keepData, resetUpdates))
+            JSONObject(service.managePackage(action.id, pkg, backupIdentity, Management.keepDataFor(action), resetUpdates))
         }.getOrNull()
         if (result != null) return result
         // A disconnected probe may have already sent the change. Do not start another attempt: read the

@@ -1126,6 +1126,7 @@
     <string name="impact_data_cleared">清除该应用的数据</string>
     <string name="impact_data_kept">保留应用数据</string>
     <string name="impact_recovery_disable">可在此重新启用</string>
+    <string name="impact_recovery_restore">可在「应用 › 已卸载」里恢复</string>
     <string name="impact_recovery_reinstall">需重新安装；明迹的备份只含安装包，不含应用数据</string>
     <string name="impact_recovery_none">本机无法恢复，只能靠系统更新或恢复出厂设置</string>
     <string name="impact_verified_checked">改动后回读系统确认；未覆盖所有厂商真机</string>

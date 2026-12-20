@@ -122,7 +122,7 @@ class ManageFlowTest {
         assertEquals("DISABLED", row.result)
         assertEquals("shell", row.identity)
         assertEquals("user", row.scope)
-        assertEquals(true, row.keepData)
+        assertEquals(false, row.keepData)
         assertEquals(false, row.resetUpdates)
         assertTrue(row.detail!!.contains("disabled-user"))
     }
@@ -139,6 +139,8 @@ class ManageFlowTest {
         assertFalse(row.ok)
         assertEquals("BACKUP_NOT_CREATED", row.result)
         assertNull(row.identity)
+        // Uninstalling a user app clears its data; the audit row must not claim otherwise.
+        assertEquals(false, row.keepData)
         val backups = File(context.getExternalFilesDir(null), "backups/$pkg")
         assertFalse(backups.exists())
     }
@@ -217,5 +219,7 @@ class ManageFlowTest {
         assertFalse(row.ok)
         assertEquals("FAILED", row.result)
         assertNull(row.identity)
+        // Removing a preinstalled app for this user keeps its data.
+        assertEquals(true, row.keepData)
     }
 }

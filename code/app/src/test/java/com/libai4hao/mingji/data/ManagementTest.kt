@@ -142,14 +142,27 @@ class ManagementTest {
         assertTrue(Management.isCatalogPackage("com.example.app"))
     }
 
-    @Test fun factoryInstallTimeAndUndo() {
+    @Test fun factoryInstallTime() {
         assertTrue(Management.isFactoryTime(1_000_000 + 60_000, 1_000_000))
         assertFalse(Management.isFactoryTime(1_000_000 + 10 * 60_000, 1_000_000))
         assertFalse(Management.isFactoryTime(1_000_000 - 1, 1_000_000))
+    }
+
+    @Test fun onlyRemovingAPreinstalledAppForThisUserKeepsData() {
+        assertTrue(Management.keepDataFor(ManageAction.REMOVE))
+        ManageAction.entries.filter { it != ManageAction.REMOVE }
+            .forEach { assertFalse(it.name, Management.keepDataFor(it)) }
+    }
+
+    @Test fun undoActionsAndTheReasonsTheyNeedNoGuard() {
         assertTrue(Management.isUndo(ManageAction.ENABLE))
+        assertTrue(Management.isUndo(ManageAction.UNSUSPEND))
+        assertTrue(Management.isUndo(ManageAction.RESTORE))
         assertTrue(Management.isUndo(ManageAction.REINSTALL))
         assertFalse(Management.isUndo(ManageAction.DISABLE))
         assertFalse(Management.isUndo(ManageAction.UNINSTALL))
+        assertFalse(Management.isUndo(ManageAction.REMOVE))
+        assertFalse(Management.isUndo(ManageAction.REMOVE_SYSTEM))
     }
 
     private companion object {

@@ -524,8 +524,8 @@ class MonitorController(
      * first backed up, so it can be installed again.
      */
     suspend fun manage(
-        pkg: String, action: ManageAction, keepData: Boolean = true, resetUpdates: Boolean = false
-    ): ManageResult = manageFlow.manage(pkg, action, keepData, resetUpdates)
+        pkg: String, action: ManageAction, resetUpdates: Boolean = false
+    ): ManageResult = manageFlow.manage(pkg, action, resetUpdates)
 
     /** One page of the management log, newest first, so the screen does not read every row at once. */
     suspend fun managementLogPage(limit: Int, offset: Int): List<MingjiStore.UserAction> =
@@ -539,8 +539,8 @@ class MonitorController(
      */
     private fun changePackage(
         service: com.libai4hao.mingji.probe.IProbeService, pkg: String, action: ManageAction, backupIdentity: String = "",
-        keepData: Boolean = true, resetUpdates: Boolean = false, before: PackageFacts? = null
-    ): JSONObject? = manageFlow.changePackage(service, pkg, action, backupIdentity, keepData, resetUpdates, before)
+        resetUpdates: Boolean = false, before: PackageFacts? = null
+    ): JSONObject? = manageFlow.changePackage(service, pkg, action, backupIdentity, resetUpdates, before)
 
     /**
      * Looks for apps frozen from here that the monitor now reads turned on again, records each once,

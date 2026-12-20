@@ -50,6 +50,7 @@
 - **自启动**：DNS 记录在重启或更新后需要恢复 VPN 授权，部分系统（如 ColorOS）需先在“自启动”里允许明迹。
 - **厂商操作名**：应用管理相关的操作名、受保护组件、系统统计中的厂商操作名都在规则文件里（`assets/rules/manage.json`、`app_ops.json`），以数据表达，不按厂商写分支。
 - **定制限制**：部分系统会清理 AppOps 历史、限制后台读取，或对连接表字段有裁剪。遇到这类情况，界面表现为记录缺项或“来自系统记录”为空，而不是报错。
+- **ColorOS 权限限制**：Shizuku 授权前需关闭开发者选项的“权限监控”（中文界面可能隐藏，需切英文 “Disable system optimization”）；以 shell 身份对系统预装应用执行「仅为当前用户卸载」会被系统拒绝（`only root can delete system app for a particular user`），需 root 或其他允许该操作的厂商机型。详见第 9 节。
 
 ## 5. 尚未在真机验证
 
@@ -142,8 +143,17 @@
 
 - 开启「允许卸载预装应用」后点「仅为当前用户卸载」，结果 **权限被拒**，原始输出 `Failure [only root can delete system app for a particular user]`；包仍在，应用数据未变化（卸载前后打开云服务均显示 21 KB | 5 GB）。管理操作日志按 `权限被拒 / shell / 仅当前用户 / 保留数据` 记录。测后已关闭该开关。该厂商上此项非 root 不可执行，没有可恢复步骤可验。
 
-### 9.4 本轮发现的问题（待修）
+### 9.4 本轮发现的问题（已修复，2026-12-20）
 
-1. **卸载日志误标「保留数据」**：`AppManagePanel.kt` 调用 `controller.manage(..., keepData = action != ManageAction.REMOVE_SYSTEM)`，自行安装应用卸载时传入 `keepData=true`，审计落库 `keep_data=1`，管理操作日志因此把成功的卸载显示成「仅当前用户 · shell · 保留数据」；而探针 `uninstall` 分支忽略 `keepData`（执行 `pm uninstall --user N`），确认框与详情页也写明清除数据。两轮均复现。建议仅 `REMOVE` 传 `keepData=true`（或由动作推导并补测试）。
-2. **仅为当前用户卸载的确认卡片与实际相反**：`ImpactCard` 只在 `DISABLE` 时显示「保留应用数据」，`REMOVE` 时显示「清除该应用的数据」与「需重新安装；明迹的备份只含安装包，不含应用数据」，与同页说明「出厂安装包和应用数据都会保留，可在『应用 › 已卸载』恢复」矛盾。建议为 `REMOVE` 单独补「保留应用数据 / 可在『应用 › 已卸载』恢复」组合并加 UI 或纯规则测试。
-3. **文档告知**：Shizuku 在 ColorOS V17.0.0 的授权前置条件未在 README / COMPATIBILITY 说明；ColorOS 对系统预装的仅当前用户卸载明确要求 root，也建议写入已知限制。
+1. **卸载日志误标「保留数据」（已修复）**：原 `AppManagePanel.kt` 调用 `controller.manage(..., keepData = action != ManageAction.REMOVE_SYSTEM)`，自行安装应用卸载时传入 `keepData=true`，审计落库 `keep_data=1`，管理操作日志因此把成功的卸载显示成「仅当前用户 · shell · 保留数据」；而探针 `uninstall` 分支忽略 `keepData`（执行 `pm uninstall --user N`），确认框与详情页也写明清除数据。两轮均复现。现改为由 `Management.keepDataFor(action)` 统一推导（仅 `REMOVE` 为 true），`MonitorManageFlow` 的探针参数与审计行都取同一值；`ManageLogScreen` 也按动作推导显示，修复前的历史记录不再显示成「保留数据」。测试：`ManagementTest.onlyRemovingAPreinstalledAppForThisUserKeepsData`、`ManageFlowTest` 的 DISABLE / UNINSTALL / REMOVE 断言。
+2. **仅为当前用户卸载的确认卡片与实际相反（已修复）**：原 `ImpactCard` 只在 `DISABLE` 时显示「保留应用数据」，`REMOVE` 时显示「清除该应用的数据」与「需重新安装；明迹的备份只含安装包，不含应用数据」，与同页说明「出厂安装包和应用数据都会保留，可在『应用 › 已卸载』恢复」矛盾。现由 `impactCopy(action)` 统一映射：`REMOVE` 显示「保留应用数据 / 可在『应用 › 已卸载』里恢复」（新串 `impact_recovery_restore`），`DISABLE`、`UNINSTALL`、`REMOVE_SYSTEM` 保持不变。测试：`AppManagePanelTest`。
+3. **文档告知（已补）**：Shizuku 在 ColorOS V17.0.0 的授权前置条件与系统预装仅当前用户卸载的 root 限制已补入第 4 节，并在 9.2 / 9.3 记录实测。
+
+### 9.5 修复后真机复验（2026-12-20）
+
+用本次修复构建的 release 签名包（同证书、versionCode 41、targetSdk 36）覆盖安装官方 0.16.2，在 Android 17（OnePlus PKG110 / ColorOS V17.0.0，无线调试、shell）复验：
+
+- **仅为当前用户卸载的确认框**：开启「允许卸载预装应用」后对云服务点「卸载」并取消，确认框影响卡片显示「仅当前用户 / 保留应用数据 / 可在「应用 › 已卸载」里恢复」，与正文一致；随后关闭该开关。
+- **卸载与审计日志**：URLCheck 卸载确认框的影响卡片仍为「清除该应用的数据 / 需重新安装…」；卸载成功并生成 1.2 MB 备份，管理操作日志新记录显示「成功 · 仅当前用户 · shell · 清除数据」；历史 15:42 与 15:51 两条卸载记录也按动作显示「清除数据」，15:48 云服务「权限被拒」记录仍为「保留数据」。
+- **恢复**：从「已卸载」点恢复，ColorOS 安装引导约 30 秒后自动完成；恢复后的记录显示「成功 · 仅当前用户 · shell」，包为 URLCheck 3.5 / 47、签名 `820d0759`、可打开，备份目录已清空。
+- **收尾**：已恢复官方 0.16.2（`firstInstallTime` 保持 2026-12-17 02:38:51），默认输入法 WeType、KDE 输入法已禁用，`adb_wifi_enabled=1`、`service.adb.tcp.port=0`，Shizuku 未运行，首页无线调试「监测中」正常。
