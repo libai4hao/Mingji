@@ -59,8 +59,8 @@
 |---|---|---|
 | [ ] | 无线调试配对 Android 11（Conscrypt 路径）握手 | 12+（平台 keying material 路径）已在 Android 17 真机上走通成功、取消与未找到服务三条路径 |
 | [ ] | Android 16（API 36）真机走查：edge-to-edge 避让、预测性返回、大屏/分屏排版、前台服务与通知 | 代码与单测已覆盖，尚无 Android 16 真机结果 |
-| [ ] | 卸载／移除（`pm uninstall` 与 `pm uninstall -k`）后，各厂商系统上 `pm list packages --user N` 的输出差异 | 三种连接方式各做一次卸载与恢复 |
-| [ ] | 网络调试端口在厂商系统上的查找与复用 | — |
+| [ ] | 卸载／移除（`pm uninstall` 与 `pm uninstall -k`）后，各厂商系统上 `pm list packages --user N` 的输出差异 | 三种连接方式各做一次卸载与恢复；2026-12-20 在这台 ColorOS Android 17 上验了无线调试与网络调试两轮，Shizuku 受厂商 adb 权限限制未验，预装应用仅当前用户卸载被厂商要求 root，见第 9 节 |
+| [ ] | 网络调试端口在厂商系统上的查找与复用 | 不支持时字节数为空；2026-12-20 在 ColorOS Android 17 上 `adb tcpip 5555` 开后自动识别「端口 5555」并完成连接与卸载/恢复，见第 9 节 |
 | [ ] | 14+ 的按连接流量统计在不同厂商内核上的可用性 | 不支持时字节数为空 |
 | [ ] | 分时段系统计数在清空历史、切换用户后的刷新行为 | 见第 6 节 |
 | [ ] | 工作日与休息日各一段连续监测 | 与上几项一同走查 |
@@ -121,3 +121,29 @@
 | [ ] | 三星：有更新的预装应用整机卸载 |  |
 | [ ] | 三星：无更新的预装应用整机卸载 |  |
 | [ ] | 每次卸载后核对「已卸载」栏、恢复入口与“仅当前用户/整机”记账口径一致 |  |
+
+## 9. 卸载／恢复真机验收（2026-12-20）
+
+2026-12-20 在 Android 17（API 37，OnePlus PKG110 / ColorOS V17.0.0，构建 `PKG110_17.0.0.105(CN01)`，4 KB 页，中文系统）上对当前 main `6d00960` 的本地 release 签名包（targetSdk 36，同证书、versionCode 41，`adb install -r` 覆盖安装并保留数据）执行卸载/恢复验收；结束后已恢复安装官方 `mingji-0.16.2.apk`（数据保留）并切回无线调试，临时开启的 TCP 5555 端口、Shizuku 服务与「允许卸载预装应用」均已关闭/恢复。
+
+### 9.1 已完成：自行安装应用（`com.trianguloy.urlchecker`，URLCheck 3.5 / versionCode 47，单 APK）
+
+- **无线调试**（已配对，探针 shell）：卸载成功；`pm list packages --user 0` 与 `-u --user 0` 均不再包含该包；备份目录 `Android/data/com.libai4hao.mingji/files/backups/com.trianguloy.urlchecker/` 生成 `base.apk`（SHA-256 `ddcb…` 与卸载前一致）、`icon.png`、`meta.json`（versionCode 47、签名者 `93d7…`）；「应用 › 已卸载」条目显示备份 1.2 MB。恢复成功：包重新出现，versionCode 47、签名 `820d0759`、pkgFlags 与卸载前一致，`installerPackageName` 仍为 `com.android.packageinstaller`，`firstInstallTime` 更新；打开进入首次引导页（应用数据已清空，符合预期）；备份目录与「已卸载」条目已清除。
+- **网络调试**（`adb tcpip 5555` 开放本机端口，连接页自动识别「端口 5555」，探针 shell）：同一应用重复卸载/恢复，同样成功；备份内容与哈希一致，恢复后版本/签名一致、可打开、备份已清除。
+- 两轮的系统包清单原始输出留存在临时验收目录；两轮管理操作日志均记录卸载 `成功 / Success`、恢复 `成功 / Success`，身份 `shell`、范围仅当前用户。
+- **ColorOS 安装引导**：恢复走 shell 安装会话时会先被系统 `com.oplus.appdetail/.model.guide.ui.InstallGuideActivity`「安装增强防护」接管（提示来自未知来源 / 未验证应用，展示深度扫描或「未验证应用提醒」），约 30–50 秒后完成安装并回到应用详情；期间出现过应用安装器更新提示，已点取消，未更新系统应用。
+
+### 9.2 未覆盖：Shizuku
+
+- Shizuku 13.6.0 通过其 ADB 启动命令以 shell 身份运行（`shizuku_server` 为 `shell`），但在明迹请求授权时弹出 Shizuku 的「adb 权限受限」提示，无法授权，因此 Shizuku 轮未做卸载/恢复。
+- Shizuku 官方文档对 ColorOS 的要求是在开发者选项关闭「权限监控」；本机 ColorOS V17.0.0 中文界面已隐藏该开关（设置 APK 资源里仍存在 `safecenter_system_optimization_title`，英文为 “Disable system optimization”；网络资料称需系统语言切英文后开启）。本轮未切换系统语言或开启该项，记为未覆盖；测后已停止 Shizuku 服务。
+
+### 9.3 预装应用仅当前用户卸载（`com.heytap.cloud`，OPPO 云服务 11.5.9 / versionCode 110509，有更新的系统预装）
+
+- 开启「允许卸载预装应用」后点「仅为当前用户卸载」，结果 **权限被拒**，原始输出 `Failure [only root can delete system app for a particular user]`；包仍在，应用数据未变化（卸载前后打开云服务均显示 21 KB | 5 GB）。管理操作日志按 `权限被拒 / shell / 仅当前用户 / 保留数据` 记录。测后已关闭该开关。该厂商上此项非 root 不可执行，没有可恢复步骤可验。
+
+### 9.4 本轮发现的问题（待修）
+
+1. **卸载日志误标「保留数据」**：`AppManagePanel.kt` 调用 `controller.manage(..., keepData = action != ManageAction.REMOVE_SYSTEM)`，自行安装应用卸载时传入 `keepData=true`，审计落库 `keep_data=1`，管理操作日志因此把成功的卸载显示成「仅当前用户 · shell · 保留数据」；而探针 `uninstall` 分支忽略 `keepData`（执行 `pm uninstall --user N`），确认框与详情页也写明清除数据。两轮均复现。建议仅 `REMOVE` 传 `keepData=true`（或由动作推导并补测试）。
+2. **仅为当前用户卸载的确认卡片与实际相反**：`ImpactCard` 只在 `DISABLE` 时显示「保留应用数据」，`REMOVE` 时显示「清除该应用的数据」与「需重新安装；明迹的备份只含安装包，不含应用数据」，与同页说明「出厂安装包和应用数据都会保留，可在『应用 › 已卸载』恢复」矛盾。建议为 `REMOVE` 单独补「保留应用数据 / 可在『应用 › 已卸载』恢复」组合并加 UI 或纯规则测试。
+3. **文档告知**：Shizuku 在 ColorOS V17.0.0 的授权前置条件未在 README / COMPATIBILITY 说明；ColorOS 对系统预装的仅当前用户卸载明确要求 root，也建议写入已知限制。
