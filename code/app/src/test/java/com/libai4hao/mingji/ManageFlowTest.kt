@@ -11,9 +11,11 @@ import com.libai4hao.mingji.adb.AirModePairingManager
 import com.libai4hao.mingji.adb.NetworkAdb
 import com.libai4hao.mingji.adb.PairingLog
 import com.libai4hao.mingji.data.AccessRules
+import com.libai4hao.mingji.data.AppBackups
 import com.libai4hao.mingji.data.ManageAction
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.MonitoringPreferences
+import com.libai4hao.mingji.data.PackageFacts
 import com.libai4hao.mingji.probe.IProbeService
 import com.libai4hao.mingji.probe.ProbeClient
 import java.io.File
@@ -25,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -222,4 +225,65 @@ class ManageFlowTest {
         // Removing a preinstalled app for this user keeps its data.
         assertEquals(true, row.keepData)
     }
+
+    @Test fun aSlowChangeThatTookEffectIsRecordedOnceAsDoneNotBusy() = runBlocking {
+        // The monitor takes longer to answer than the wait for the lock lasts. The change did run
+        // and did take effect: it must be reported and audited as such, exactly once.
+        val flow = manageFlow(lock = Mutex(), lockTimeoutMs = 100, service = fakeService(onManage = { _, _ ->
+            Thread.sleep(400)
+            """{"ok":true,"output":"Package $pkg new state: disabled-user","running":false}"""
+        }))
+        val result = flow.manage(pkg, ManageAction.DISABLE)
+        assertEquals(MonitorController.ManageStatus.DISABLED, result.status)
+        val rows = store.managementLog(0, Long.MAX_VALUE)
+        assertEquals(1, rows.size)
+        assertEquals("DISABLED", rows.single().result)
+        assertTrue(rows.single().ok)
+    }
+
+    @Test fun aChangeThatCannotGetTheLockInTimeIsBusyAndNeverReachesTheMonitor() = runBlocking {
+        val lock = Mutex()
+        lock.lock()
+        var calls = 0
+        val flow = manageFlow(lock = lock, lockTimeoutMs = 50, service = fakeService(onManage = { _, _ ->
+            calls++
+            """{"ok":true,"output":"Package $pkg new state: disabled-user","running":false}"""
+        }))
+        val result = flow.manage(pkg, ManageAction.DISABLE)
+        assertEquals(MonitorController.ManageStatus.BUSY, result.status)
+        assertEquals(0, calls)
+        val row = store.managementLog(0, Long.MAX_VALUE).single()
+        assertEquals("BUSY", row.result)
+        assertFalse(row.ok)
+        assertNull(row.identity)
+        // Once the holder is done, the next change goes through and gets its own audit row.
+        lock.unlock()
+        val next = flow.manage(pkg, ManageAction.DISABLE)
+        assertEquals(MonitorController.ManageStatus.DISABLED, next.status)
+        assertEquals(1, calls)
+        assertEquals(2, store.managementLog(0, Long.MAX_VALUE).size)
+    }
+
+    private fun manageFlow(lock: Mutex, lockTimeoutMs: Long, service: IProbeService) = MonitorManageFlow(
+        context = context,
+        store = store,
+        access = Access(context),
+        backups = AppBackups(context),
+        lock = lock,
+        lockTimeoutMs = lockTimeoutMs,
+        managed = { name ->
+            if (name != pkg) null else MonitorController.Managed(
+                pkg = pkg,
+                facts = PackageFacts(pkg = pkg, uid = 10123, preinstalled = false, persistent = false,
+                    sharedUser = null, installed = true, disabled = false),
+                refusal = null,
+                actions = listOf(ManageAction.DISABLE, ManageAction.UNINSTALL)
+            )
+        },
+        ensureMonitor = { service },
+        shellPackages = { emptyList() },
+        invalidateCatalog = {},
+        appsChanged = {},
+        refresh = {}
+    )
 }

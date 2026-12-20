@@ -17,6 +17,7 @@ import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.PackageFacts
 import com.libai4hao.mingji.data.ShellPackage
 import com.libai4hao.mingji.probe.IProbeService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -26,7 +27,10 @@ import org.json.JSONObject
 /** One user has this many UIDs in the range Android assigns to apps. */
 internal const val PER_USER_RANGE = 100_000
 
-/** How long a change waits for another one to finish; past it the change is not attempted at all. */
+/**
+ * How long a change waits for another one to finish; past it the change is not attempted at all and
+ * is recorded as BUSY. It does not bound the change itself once started.
+ */
 internal const val MANAGE_LOCK_TIMEOUT_MS = 120_000L
 
 /**
@@ -90,78 +94,93 @@ internal class MonitorManageFlow(
                 first.facts?.updatedSystemApp != true)
         ) return@withContext record(MonitorController.ManageResult(MonitorController.ManageStatus.FAILED))
         val service = ensureMonitor() ?: return@withContext record(MonitorController.ManageResult(MonitorController.ManageStatus.NO_MONITOR))
-        // The lock is waited for, not for good: a change that holds it and stopped answering would
-        // otherwise leave every later change queued behind it with nothing to end the wait. The wait owns
-        // the lock: a cancel that lands once the lock is taken still runs the release in the same block.
-        val answer = withTimeoutOrNull(lockTimeoutMs) {
-            lock.lock()
-            try {
-                val m = managed(pkg) ?: return@withTimeoutOrNull record(MonitorController.ManageResult(MonitorController.ManageStatus.FAILED))
-                auditUid = m.facts?.uid ?: m.backup?.uid ?: auditUid
-                if (action !in m.actions) return@withTimeoutOrNull record(MonitorController.ManageResult(MonitorController.ManageStatus.FAILED))
-                if (action == ManageAction.UNINSTALL) {
-                    val pm = context.packageManager
-                    val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
-                        ?: return@withTimeoutOrNull record(MonitorController.ManageResult(MonitorController.ManageStatus.FAILED))
-                    val icon = runCatching { pm.getApplicationIcon(app).toBitmap(192, 192) }.getOrNull()
-                    // The monitor names and streams the APKs; the app never reads a path of its own.
-                    val apks = BackupApks.read(service, pkg, app.uid)
-                        ?: return@withTimeoutOrNull record(MonitorController.ManageResult(MonitorController.ManageStatus.BACKUP_NOT_CREATED))
-                    backups.create(app, app.loadLabel(pm).toString(), icon, apks)
-                        ?: return@withTimeoutOrNull record(MonitorController.ManageResult(MonitorController.ManageStatus.BACKUP_NOT_CREATED))
-                }
-                val backupIdentity = if (action == ManageAction.REINSTALL) {
-                    backups.identity(pkg)
-                        ?: return@withTimeoutOrNull record(MonitorController.ManageResult(MonitorController.ManageStatus.BACKUP_UNAVAILABLE))
-                } else ""
-                val response = changePackage(service, pkg, action, backupIdentity, resetUpdates, m.facts)
-                val ok = response?.optBoolean("ok") == true
-                // Set when the phone carried the change out for one user where the whole phone was asked for.
-                val scope = response?.optString("scope")?.takeIf { it.isNotEmpty() }
-                val stillInstalled = if (action == ManageAction.UNINSTALL && !ok) runCatching {
-                    JSONObject(service.packageState(pkg, false)).opt("installed") as? Boolean
-                }.getOrNull() else null
-                if (ok && action == ManageAction.REINSTALL) backups.delete(pkg)
-                invalidateCatalog()
-                val named = manageStatusFor(response?.optString("failure"))
-                val status = named.takeUnless { it == MonitorController.ManageStatus.FAILED }
-                    ?: if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) {
-                        MonitorController.ManageStatus.UNVERIFIED
-                    } else MonitorController.ManageStatus.FAILED
-                if (ok || status == MonitorController.ManageStatus.UNVERIFIED ||
-                    status == MonitorController.ManageStatus.RESET_ONLY
-                ) ignoringFailure { shellPackages().let { } }
-                appsChanged()
-                refresh()
-                // The record keeps the change the phone made, not the one asked for, so a narrowed removal
-                // does not later read as the whole phone's; `requested` in the row keeps the original
-                // action. A lost answer can only have come from the shell path: root answers always
-                // come back, even when the command timed out, so an identity is recorded whenever the
-                // change was attempted; attempts that never ran leave it empty.
-                val identity = response?.let { Management.recordedIdentity(it.optBoolean("root")) }
-                val detail = ManageAnswers.detailOf(response)
-                if (!ok) return@withTimeoutOrNull record(
-                    MonitorController.ManageResult(
-                        status,
-                        asRoot = response?.optBoolean("root") == true,
-                        // The phone maker's own refusal, when it wrote one; otherwise left empty.
-                        vendor = response?.optString("vendor")?.takeIf { it.isNotEmpty() },
-                        scope = scope
-                    ),
-                    identity, detail
-                )
-                val running = response.opt("running") as? Boolean
-                val result = when (action) {
-                    ManageAction.DISABLE -> MonitorController.ManageResult(MonitorController.ManageStatus.DISABLED, running, scope = scope)
-                    ManageAction.REMOVE -> MonitorController.ManageResult(MonitorController.ManageStatus.REMOVED, running, scope = scope)
-                    else -> MonitorController.ManageResult(MonitorController.ManageStatus.DONE, scope = scope)
-                }
-                record(result, identity, detail)
-            } finally {
-                lock.unlock()
+        // Waiting for another change is bounded by [lockTimeoutMs]: past it this change is not
+        // attempted at all and is recorded as BUSY. Once the lock is held, the change runs to its own
+        // end without a timeout around it: its blocking steps are bounded by the monitor's command
+        // timeouts (each `pm`/`cmd` call has one) and a lost answer is settled by reading the package
+        // state back. A change that ran is therefore never reported as BUSY nor audited twice.
+        // Waiting for the lock is bounded; the change itself is not. A timeout that lands just as the
+        // lock is handed over is settled with [Mutex.holdsLock]: the lock is released and the change
+        // is recorded as BUSY, having never started.
+        val owner = Any()
+        val acquired = try {
+            withTimeoutOrNull(lockTimeoutMs) {
+                lock.lock(owner)
+                true
             }
-        } ?: return@withContext record(MonitorController.ManageResult(MonitorController.ManageStatus.BUSY))
-        return@withContext answer
+        } catch (e: CancellationException) {
+            if (lock.holdsLock(owner)) lock.unlock(owner)
+            throw e
+        }
+        if (acquired != true) {
+            if (lock.holdsLock(owner)) lock.unlock(owner)
+            return@withContext record(MonitorController.ManageResult(MonitorController.ManageStatus.BUSY))
+        }
+        return@withContext try {
+            val m = managed(pkg) ?: return@withContext record(MonitorController.ManageResult(MonitorController.ManageStatus.FAILED))
+            auditUid = m.facts?.uid ?: m.backup?.uid ?: auditUid
+            if (action !in m.actions) return@withContext record(MonitorController.ManageResult(MonitorController.ManageStatus.FAILED))
+            if (action == ManageAction.UNINSTALL) {
+                val pm = context.packageManager
+                val app = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
+                    ?: return@withContext record(MonitorController.ManageResult(MonitorController.ManageStatus.FAILED))
+                val icon = runCatching { pm.getApplicationIcon(app).toBitmap(192, 192) }.getOrNull()
+                // The monitor names and streams the APKs; the app never reads a path of its own.
+                val apks = BackupApks.read(service, pkg, app.uid)
+                    ?: return@withContext record(MonitorController.ManageResult(MonitorController.ManageStatus.BACKUP_NOT_CREATED))
+                backups.create(app, app.loadLabel(pm).toString(), icon, apks)
+                    ?: return@withContext record(MonitorController.ManageResult(MonitorController.ManageStatus.BACKUP_NOT_CREATED))
+            }
+            val backupIdentity = if (action == ManageAction.REINSTALL) {
+                backups.identity(pkg)
+                    ?: return@withContext record(MonitorController.ManageResult(MonitorController.ManageStatus.BACKUP_UNAVAILABLE))
+            } else ""
+            val response = changePackage(service, pkg, action, backupIdentity, resetUpdates, m.facts)
+            val ok = response?.optBoolean("ok") == true
+            // Set when the phone carried the change out for one user where the whole phone was asked for.
+            val scope = response?.optString("scope")?.takeIf { it.isNotEmpty() }
+            val stillInstalled = if (action == ManageAction.UNINSTALL && !ok) runCatching {
+                JSONObject(service.packageState(pkg, false)).opt("installed") as? Boolean
+            }.getOrNull() else null
+            if (ok && action == ManageAction.REINSTALL) backups.delete(pkg)
+            invalidateCatalog()
+            val named = manageStatusFor(response?.optString("failure"))
+            val status = named.takeUnless { it == MonitorController.ManageStatus.FAILED }
+                ?: if (action == ManageAction.UNINSTALL && !ok && stillInstalled != true) {
+                    MonitorController.ManageStatus.UNVERIFIED
+                } else MonitorController.ManageStatus.FAILED
+            if (ok || status == MonitorController.ManageStatus.UNVERIFIED ||
+                status == MonitorController.ManageStatus.RESET_ONLY
+            ) ignoringFailure { shellPackages().let { } }
+            appsChanged()
+            refresh()
+            // The record keeps the change the phone made, not the one asked for, so a narrowed removal
+            // does not later read as the whole phone's; `requested` in the row keeps the original
+            // action. A lost answer can only have come from the shell path: root answers always
+            // come back, even when the command timed out, so an identity is recorded whenever the
+            // change was attempted; attempts that never ran leave it empty.
+            val identity = response?.let { Management.recordedIdentity(it.optBoolean("root")) }
+            val detail = ManageAnswers.detailOf(response)
+            if (!ok) return@withContext record(
+                MonitorController.ManageResult(
+                    status,
+                    asRoot = response?.optBoolean("root") == true,
+                    // The phone maker's own refusal, when it wrote one; otherwise left empty.
+                    vendor = response?.optString("vendor")?.takeIf { it.isNotEmpty() },
+                    scope = scope
+                ),
+                identity, detail
+            )
+            val running = response.opt("running") as? Boolean
+            val result = when (action) {
+                ManageAction.DISABLE -> MonitorController.ManageResult(MonitorController.ManageStatus.DISABLED, running, scope = scope)
+                ManageAction.REMOVE -> MonitorController.ManageResult(MonitorController.ManageStatus.REMOVED, running, scope = scope)
+                else -> MonitorController.ManageResult(MonitorController.ManageStatus.DONE, scope = scope)
+            }
+            record(result, identity, detail)
+        } finally {
+            lock.unlock(owner)
+        }
     }
 
     /**
