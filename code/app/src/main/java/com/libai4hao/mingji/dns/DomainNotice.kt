@@ -28,14 +28,17 @@ object DomainNotice {
     const val RUNNING_ID = 2004
     private const val CHANNEL = "domains"
 
-    fun running(context: Context): Notification =
-        build(context, R.string.notification_domains, R.string.notification_domains_text)
+    fun running(context: Context): Notification = forState(context, DomainNoticeState.RUNNING)
 
-    fun privateDnsPaused(context: Context): Notification =
-        build(context, R.string.notification_domains_paused, R.string.notification_domains_private_dns_paused)
+    /** The notification for [state]: the title says whether recording is running or paused. */
+    internal fun forState(context: Context, state: DomainNoticeState): Notification =
+        build(context, titleRes(state), messageRes(state))
 
-    fun waitingForNetwork(context: Context): Notification =
-        build(context, R.string.notification_domains_paused, R.string.notification_domains_waiting_network)
+    /** The title resource shown for [state]. */
+    internal fun titleRes(state: DomainNoticeState): Int = when (state) {
+        DomainNoticeState.RUNNING -> R.string.notification_domains
+        DomainNoticeState.PRIVATE_DNS_PAUSED, DomainNoticeState.WAITING_NETWORK -> R.string.notification_domains_paused
+    }
 
     /** The message resource shown for [state], also used to skip reposting an unchanged notification. */
     internal fun messageRes(state: DomainNoticeState): Int = when (state) {

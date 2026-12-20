@@ -167,11 +167,7 @@ class DomainVpnService : VpnService() {
             manager.areNotificationsEnabled()
         if (!allowed) return
         noticeMessage = message
-        val notification = when (state) {
-            DomainNoticeState.PRIVATE_DNS_PAUSED -> DomainNotice.privateDnsPaused(this)
-            DomainNoticeState.WAITING_NETWORK -> DomainNotice.waitingForNetwork(this)
-            DomainNoticeState.RUNNING -> DomainNotice.running(this)
-        }
+        val notification = DomainNotice.forState(this, state)
         runCatching { manager.notify(DomainNotice.RUNNING_ID, notification) }
             .onFailure { Log.w(TAG, "domain notification update failed", it) }
     }
@@ -476,11 +472,9 @@ class DomainVpnService : VpnService() {
      * Asks ConnectivityManager for fresh capabilities and LinkProperties of every network already
      * tracked, as a safety net for systems that delay or omit a callback while recording is paused.
      */
-    private fun refreshNetworkProperties() {
-        for (network in networks.keys.toList()) {
-            val caps = connectivity.getNetworkCapabilities(network)
-            val link = connectivity.getLinkProperties(network)
-            if (caps == null || link == null) networks.remove(network) else networks[network] = caps to link
+    private fun refreshNetworkProperties() = refreshTracked(networks) { network ->
+        connectivity.getNetworkCapabilities(network)?.let { caps ->
+            connectivity.getLinkProperties(network)?.let { link -> caps to link }
         }
     }
 
@@ -587,6 +581,22 @@ class DomainVpnService : VpnService() {
             }
             ignoringFailure { context.startService(Intent(context, DomainVpnService::class.java).setAction(ACTION_STOP)) }
         }
+    }
+}
+
+/**
+ * Replaces each tracked network's capabilities and link properties with freshly read ones, or
+ * drops the network when the system no longer reports both, as a safety net for delayed callbacks.
+ */
+internal fun <N : Any, C : Any, L : Any> refreshTracked(
+    tracked: MutableMap<N, Pair<C?, L?>>,
+    read: (N) -> Pair<C?, L?>?
+) {
+    for (network in tracked.keys.toList()) {
+        val fresh = read(network)
+        val caps = fresh?.first
+        val link = fresh?.second
+        if (caps == null || link == null) tracked.remove(network) else tracked[network] = caps to link
     }
 }
 

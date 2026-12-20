@@ -12,12 +12,14 @@ class DomainNoticeStateTest {
 
     @Test fun runningWhenNeitherPausedNorWaiting() {
         assertEquals(DomainNoticeState.RUNNING, domainNoticeState(privateDnsPaused = false, waitingForNetwork = false))
+        assertEquals(R.string.notification_domains, DomainNotice.titleRes(DomainNoticeState.RUNNING))
         assertEquals(R.string.notification_domains_text, DomainNotice.messageRes(DomainNoticeState.RUNNING))
     }
 
     @Test fun privateDnsPausedWhenAndroidRequiresEncryption() {
         assertEquals(DomainNoticeState.PRIVATE_DNS_PAUSED,
             domainNoticeState(privateDnsPaused = true, waitingForNetwork = false))
+        assertEquals(R.string.notification_domains_paused, DomainNotice.titleRes(DomainNoticeState.PRIVATE_DNS_PAUSED))
         assertEquals(R.string.notification_domains_private_dns_paused,
             DomainNotice.messageRes(DomainNoticeState.PRIVATE_DNS_PAUSED))
     }
@@ -25,6 +27,7 @@ class DomainNoticeStateTest {
     @Test fun waitingForNetworkWhenNoNetworkHasDnsServers() {
         assertEquals(DomainNoticeState.WAITING_NETWORK,
             domainNoticeState(privateDnsPaused = false, waitingForNetwork = true))
+        assertEquals(R.string.notification_domains_paused, DomainNotice.titleRes(DomainNoticeState.WAITING_NETWORK))
         assertEquals(R.string.notification_domains_waiting_network,
             DomainNotice.messageRes(DomainNoticeState.WAITING_NETWORK))
     }
