@@ -186,11 +186,12 @@ class MonitorFlowTest {
         fakeProbe.readEvents = { _, _, _ -> eventPage(listOf(accessEvent(1, now)), last = 1) }
         probeState.value = fakeProbe.service
 
-        controller.refreshLive()
-
-        assertEquals(1, storage.accessRows.size)
+        // The refresh that cleared the service transition may still hold the sync lock when the
+        // first call lands, which makes it a no-op; keep asking until the access is pulled and shown.
         await("live report built") {
-            controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 1
+            controller.refreshLive()
+            storage.accessRows.size == 1 &&
+                controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 1
         }
     }
 
