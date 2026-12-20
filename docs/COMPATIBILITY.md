@@ -50,7 +50,7 @@
 - **自启动**：DNS 记录在重启或更新后需要恢复 VPN 授权，部分系统（如 ColorOS）需先在“自启动”里允许明迹。
 - **厂商操作名**：应用管理相关的操作名、受保护组件、系统统计中的厂商操作名都在规则文件里（`assets/rules/manage.json`、`app_ops.json`），以数据表达，不按厂商写分支。
 - **定制限制**：部分系统会清理 AppOps 历史、限制后台读取，或对连接表字段有裁剪。遇到这类情况，界面表现为记录缺项或“来自系统记录”为空，而不是报错。
-- **ColorOS 权限限制**：Shizuku 授权前需关闭开发者选项的“权限监控”（中文界面可能隐藏，需切英文 “Disable system optimization”）；以 shell 身份对系统预装应用执行「仅为当前用户卸载」会被系统拒绝（`only root can delete system app for a particular user`），需 root 或其他允许该操作的厂商机型。详见第 9 节。
+- **ColorOS 权限限制**：Shizuku 授权前需关闭开发者选项的“权限监控”；ColorOS V17.0.0 中文界面隐藏了该项，需让系统设置以英文显示后在开发者选项底部打开 “Disable system optimization”（可只临时切换 Settings 应用语言：`adb shell cmd locale set-app-locales com.android.settings --locales en-US`，测后设为空字符串还原，无需改系统语言；开启时有耗电与功能异常警告，测后应关闭）。以 shell 身份对系统预装应用执行「仅为当前用户卸载」会被系统拒绝（`only root can delete system app for a particular user`），需 root 或其他允许该操作的厂商机型。详见第 9 节。
 
 ## 5. 尚未在真机验证
 
@@ -60,7 +60,7 @@
 |---|---|---|
 | [ ] | 无线调试配对 Android 11（Conscrypt 路径）握手 | 12+（平台 keying material 路径）已在 Android 17 真机上走通成功、取消与未找到服务三条路径 |
 | [ ] | Android 16（API 36）真机走查：edge-to-edge 避让、预测性返回、大屏/分屏排版、前台服务与通知 | 代码与单测已覆盖，尚无 Android 16 真机结果 |
-| [ ] | 卸载／移除（`pm uninstall` 与 `pm uninstall -k`）后，各厂商系统上 `pm list packages --user N` 的输出差异 | 三种连接方式各做一次卸载与恢复；2026-12-20 在这台 ColorOS Android 17 上验了无线调试与网络调试两轮，Shizuku 受厂商 adb 权限限制未验，预装应用仅当前用户卸载被厂商要求 root，见第 9 节 |
+| [ ] | 卸载／移除（`pm uninstall` 与 `pm uninstall -k`）后，各厂商系统上 `pm list packages --user N` 的输出差异 | 2026-12-20 在这台 ColorOS Android 17 上验了无线调试、网络调试、Shizuku 三种方式各一次卸载与恢复；预装应用仅当前用户卸载被厂商要求 root，其他厂商未验，见第 9 节 |
 | [ ] | 网络调试端口在厂商系统上的查找与复用 | 不支持时字节数为空；2026-12-20 在 ColorOS Android 17 上 `adb tcpip 5555` 开后自动识别「端口 5555」并完成连接与卸载/恢复，见第 9 节 |
 | [ ] | 14+ 的按连接流量统计在不同厂商内核上的可用性 | 不支持时字节数为空 |
 | [ ] | 分时段系统计数在清空历史、切换用户后的刷新行为 | 见第 6 节 |
@@ -125,7 +125,7 @@
 
 ## 9. 卸载／恢复真机验收（2026-12-20）
 
-2026-12-20 在 Android 17（API 37，OnePlus PKG110 / ColorOS V17.0.0，构建 `PKG110_17.0.0.105(CN01)`，4 KB 页，中文系统）上对当前 main `6d00960` 的本地 release 签名包（targetSdk 36，同证书、versionCode 41，`adb install -r` 覆盖安装并保留数据）执行卸载/恢复验收；结束后已恢复安装官方 `mingji-0.16.2.apk`（数据保留）并切回无线调试，临时开启的 TCP 5555 端口、Shizuku 服务与「允许卸载预装应用」均已关闭/恢复。
+2026-12-20 在 Android 17（API 37，OnePlus PKG110 / ColorOS V17.0.0，构建 `PKG110_17.0.0.105(CN01)`，4 KB 页，中文系统）上对当前 main `6d00960` 的本地 release 签名包（targetSdk 36，同证书、versionCode 41，`adb install -r` 覆盖安装并保留数据）执行卸载/恢复验收；结束后已恢复安装官方 `mingji-0.16.2.apk`（数据保留）并切回无线调试，临时开启的 TCP 5555 端口、Shizuku 服务与「允许卸载预装应用」均已关闭/恢复。同日补充轮完成 Shizuku 方式验收（见 9.2）。
 
 ### 9.1 已完成：自行安装应用（`com.trianguloy.urlchecker`，URLCheck 3.5 / versionCode 47，单 APK）
 
@@ -134,10 +134,14 @@
 - 两轮的系统包清单原始输出留存在临时验收目录；两轮管理操作日志均记录卸载 `成功 / Success`、恢复 `成功 / Success`，身份 `shell`、范围仅当前用户。
 - **ColorOS 安装引导**：恢复走 shell 安装会话时会先被系统 `com.oplus.appdetail/.model.guide.ui.InstallGuideActivity`「安装增强防护」接管（提示来自未知来源 / 未验证应用，展示深度扫描或「未验证应用提醒」），约 30–50 秒后完成安装并回到应用详情；期间出现过应用安装器更新提示，已点取消，未更新系统应用。
 
-### 9.2 未覆盖：Shizuku
+### 9.2 已完成：Shizuku（2026-12-20 补充轮）
 
-- Shizuku 13.6.0 通过其 ADB 启动命令以 shell 身份运行（`shizuku_server` 为 `shell`），但在明迹请求授权时弹出 Shizuku 的「adb 权限受限」提示，无法授权，因此 Shizuku 轮未做卸载/恢复。
-- Shizuku 官方文档对 ColorOS 的要求是在开发者选项关闭「权限监控」；本机 ColorOS V17.0.0 中文界面已隐藏该开关（设置 APK 资源里仍存在 `safecenter_system_optimization_title`，英文为 “Disable system optimization”；网络资料称需系统语言切英文后开启）。本轮未切换系统语言或开启该项，记为未覆盖；测后已停止 Shizuku 服务。
+第一轮在明迹请求授权时被 Shizuku 的「adb 权限受限」拦截；同日补充轮在用户确认后临时开启 ColorOS 的开发者选项开关，完成 URLCheck 卸载与恢复：
+
+- **前置开关**：ColorOS V17.0.0 中文界面隐藏该开关。无需改系统语言，只把 Settings 应用临时设为英文（`adb shell cmd locale set-app-locales com.android.settings --locales en-US`，重启 Settings），开发者选项底部即出现 “Disable system optimization”；打开时系统弹 “Proceed with caution”，选 “Turn on anyway”。授权完成后在英文界面把它关回 Off，再把 Settings 应用语言清空（`--locales ''`），界面恢复中文。
+- **连接**：用 Shizuku 13.6.0.r1086 自带 ADB 命令（`<codePath>/lib/arm64/libshizuku.so`）启动，`shizuku_server` 以 shell 身份运行；明迹「设置 › 连接」选 Shizuku → 授权弹窗点「始终允许」→ 连接页显示「Shizuku 已就绪」，探针以 shell 运行。
+- **卸载与恢复**：URLCheck 3.5 / versionCode 47 卸载成功，生成 1.2 MB 备份（`base.apk` SHA-256 `ddcb…` 与卸载前一致，`meta.json` versionCode 47、签名者 `93d7…`）；管理操作日志 16:52 记录「成功 / 仅当前用户 · shell · 清除数据」。恢复时 ColorOS 安装引导需手动点右上角「更多 → 开始深度扫描」，扫描完成后自动安装；16:55 包恢复为 3.5 / 47、签名 `820d0759`、可打开，备份目录清空；日志 16:53 记录「成功 / 仅当前用户 · shell」（时间为动作发起时刻）。
+- **收尾**：停 Shizuku 服务与进程；明迹切回无线调试并重新开始监测；恢复官方 0.16.2（`firstInstallTime` 保持 2026-12-17 02:38:51）；系统语言始终为 `zh-Hans-CN`，默认输入法仍为 WeType，`adb_wifi_enabled=1`、`service.adb.tcp.port=0`。
 
 ### 9.3 预装应用仅当前用户卸载（`com.heytap.cloud`，OPPO 云服务 11.5.9 / versionCode 110509，有更新的系统预装）
 
