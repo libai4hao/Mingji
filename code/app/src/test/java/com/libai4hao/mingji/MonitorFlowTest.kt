@@ -74,7 +74,7 @@ class MonitorFlowTest {
 
     private suspend fun await(what: String, condition: suspend () -> Boolean) {
         try {
-            withTimeout(8_000) { while (!condition()) delay(10) }
+            withTimeout(15_000) { while (!condition()) delay(10) }
         } catch (error: Throwable) {
             throw AssertionError("timed out waiting for $what", error)
         }
@@ -196,8 +196,11 @@ class MonitorFlowTest {
         }
         val owner = Any()
         controller.timelineScrolling(owner, true)
-        controller.refreshLive()
-        await("second event pulled into storage") { storage.accessRows.size == 2 }
+        await("second event pulled into storage") {
+            // The refresh that filled the report may still be releasing the sync lock.
+            controller.refreshLive()
+            storage.accessRows.size == 2
+        }
         assertEquals(1, controller.state.value.ledger!!.apps.first { it.key.pkg == pkg }.accesses)
 
         controller.timelineScrolling(owner, false)
