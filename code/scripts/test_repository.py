@@ -67,6 +67,12 @@ class RepositoryContractsTest(unittest.TestCase):
         self.put(STORE, updated)
         self.assertEqual(list(version_errors(self.root, "HEAD")), [])
 
+    def test_runtime_table_loop_sql_is_not_a_schema_definition(self):
+        old = (self.root / STORE).read_text(encoding="utf-8")
+        dynamic = '        for (table in tables) db.execSQL("DROP TABLE IF EXISTS `$table`")\n'
+        self.put(STORE, old.replace("    override fun onUpgrade(", dynamic + "    override fun onUpgrade(", 1))
+        self.assertEqual(list(version_errors(self.root, "HEAD")), [])
+
     def test_release_version_changes_need_a_matching_release_commit(self):
         old = (self.root / BUILD).read_text(encoding="utf-8")
         identity = build_identity(old)

@@ -52,7 +52,9 @@ def aidl_tokens(source):
 
 
 def schema(source):
-    return tuple(" ".join(sql.split()) for _, sql in DDL.findall(source))
+    # A statement whose SQL is built at run time ("DROP TABLE `$table`") is not a schema definition;
+    # removing a loop that dropped tables for the current schema does not need a version bump.
+    return tuple(" ".join(sql.split()) for _, sql in DDL.findall(source) if "$" not in sql)
 
 
 def migration_steps(source):
