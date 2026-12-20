@@ -66,7 +66,7 @@
 | [ ] | 分时段系统计数在清空历史、切换用户后的刷新行为 | 见第 6 节 |
 | [ ] | 工作日与休息日各一段连续监测 | 与上几项一同走查 |
 | [x] | 域名记录与 Android「私人 DNS」的切换矩阵（关闭／自动未启用、自动已启用、严格模式可用／不可用、运行中切换、暂停期间停止、解除后自动恢复） | 2026-12-20 在 ColorOS Android 17（OnePlus PKG110，Wi‑Fi + 5G，USB）用 `bf77d03` release 签名包验了关闭、自动未启用、严格可用（`dns.alidns.com`）、严格不可用（`nonexistent.invalid`）、运行中切换与暂停时退出；2026-12-21 凌晨用 `460020c` 复测暂停标题与 `refresh()` 重读（回到应用保持暂停、解除后恢复、白名单变更重建隧道），并在展开的通知栏实际点按「停止记录」通过；同日用 Wi‑Fi 静态 DNS 指向公共 DoT 服务器构造出自动模式已启用（`UsePrivateDns=true`）与「Wi‑Fi 加密 + 移动网络明文」混合场景，验证暂停且不回退、断 Wi‑Fi 恢复、重连 Wi‑Fi 再暂停，见第 10 节 |
-| [ ] | 真机 DNS 抓包确认 Private DNS 暂停／切换后没有明迹发出的 UDP/TCP 53 明文载荷 | 本机无 root / tcpdump，需网关侧或 root 抓包；目前证据为暂停时 `tun0` 撤下、移动明文备用未回退、严格服务商不可用时不降级，以及 `upstreamLock` 串行化单测 |
+| [x] | 真机 DNS 抓包确认 Private DNS 暂停／切换后没有明迹发出的 UDP/TCP 53 明文载荷 | 2026-12-21 在 ColorOS Android 17（OnePlus PKG110，Wi‑Fi + 5G，USB）用 `460020c` release 包，以电脑临时作为 DNS/DoT 抓包端点完成：Off 下受控域名出现在 UDP 53；Automatic 已启用与 Strict 暂停期间 `tun0` 撤下，受控测试域名在 UDP/TCP 53 均为 0，系统解析分别经端点 DoT 与严格加密正常工作，切换时仅见系统 bootstrap/验证查询，见第 10 节 |
 
 验证时优先覆盖：配对成功／取消／超时、三种连接方式各做一次卸载与恢复、分时段计数在历史被清空后的概览、工作日与休息日各一段连续监测。
 
@@ -181,6 +181,15 @@
 2026-12-21 凌晨又以同证书的 `460020c` release 包覆盖安装补测暂停标题、`refresh()` 重读与通知按钮；测后已恢复官方 0.16.2（`base.apk` 6,015,033 字节，SHA-256 与备份一致）与未设置的私人 DNS（`private_dns_mode`/`specifier` 均为 `null`），确认无 `tun0`、无明迹服务与通知后把应用进程停止并回到桌面。
 同日随后再次临时安装 `460020c`，把当前 Wi‑Fi 的 IP 设置临时改为静态（保持本机 IP 与网关，DNS 指向公共 DoT 服务器 `223.5.5.5`），构造出自动模式机会式 DoT 已启用状态，验证了自动已启用与混合网络不回退；测后已把 Wi‑Fi 改回 DHCP（`DnsAddresses` 恢复为网关与原 DNS）、恢复私人 DNS 未设置与官方 0.16.2（`base.apk` SHA-256 与备份一致），并确认无 `tun0`、无明迹服务与通知、进程已停止并回到桌面。
 
+2026-12-21 凌晨用 `460020c` release 包完成真机 DNS 抓包：电脑临时作为手机 Wi‑Fi 的 DNS 服务器（UDP/TCP 53 转发并记录查询）与 TCP 853 原始 TLS 透传端点，手机当前 Wi‑Fi 的静态 DNS 指向电脑。控制变量结果：
+
+- **Private DNS 关闭（对照组）**：`tun0` 存在，`ping capoff2-*.example.com` 触发的受控查询出现在 UDP 53 抓包日志；`www.aliyun.com` 正常解析。抓包前一轮 Off 路径同样捕获了受控域名 `capoff-005951.example.com`。
+- **Automatic 已启用**：链路 `UsePrivateDns=true`、`ValidatedPrivateDnsAddresses` 指向电脑、无 `PrivateDnsServerName`；`tun0` 撤下、通知为「域名记录已暂停」。测试 `capauto2-011707.example.com` 与 `www.aliyun.com` 时，UDP/TCP 53 日志中没有该受控域名（测试窗口内无任何 53 查询），电脑 853 端点收到系统 DoT 连接并转发成功（连接关闭时 `client_to_upstream=909`、`upstream_to_client=3098` 字节），`www.aliyun.com` 正常解析。
+- **Strict（`dns.alidns.com`）**：从 Off 运行中切到严格后 4 秒内 `tun0` 撤下、通知切为「域名记录已暂停」，链路 `ValidatedPrivateDnsAddresses` 为阿里 DNS。切换瞬间抓包只出现 3 条系统解析 `dns.alidns.com` 的 bootstrap 查询（qtype 28/28/1），随后 `capstrict-011630.example.com` 与 `www.aliyun.com` 的测试窗口内 UDP/TCP 53 记录为 0，系统严格解析正常。
+- **策略解除**：切回 Off 后 `tun0` 重建、通知恢复「正在记录域名」，受控域名 `capoff2-011645.example.com` 再次出现在 UDP 53 日志，证明暂停切换并非抓包漏记或路径失效。
+
+说明：电脑端点只能看到发往该端的明文查询与 DoT 连接；系统切换时的 bootstrap/验证查询属于 Android 自身解析行为，已单独列出，不计为明迹发送。完整抓包原始记录（含受控域名与其他应用查询）只保存在本地验收归档，不随公开仓库发布。
+
 - [x] **Private DNS 关闭**：开关打开并同意 VPN 授权后出现 `tun0`，`DomainVpnService` 前台通知文案为「开启期间持续记录 DNS 查询…」，`www.baidu.com` 经 VPN DNS 正常解析（说明查询经明迹 DNS VPN 转发）。
 - [x] **Private DNS 自动且未启用加密**：这台 Wi‑Fi 上自动模式未激活加密（链路未报告加密解析），`tun0` 保持、通知保持记录中，符合「按系统回退策略允许明文」。
 - [x] **Private DNS 自动且已启用加密**：2026-12-21 用 `460020c` 构造验证：在当前 Wi‑Fi 把 IP 设置临时改为静态（DNS `223.5.5.5`），自动模式机会式 DoT 生效，链路报告 `UsePrivateDns=true`、`ValidatedPrivateDnsAddresses=[223.5.5.5]`、`PrivateDnsServerName` 为空，系统解析正常；打开域名记录后前台服务 2004 保留、通知与设置卡片显示暂停、`tun0` 始终不存在。关闭 Wi‑Fi 只留移动网络（自动模式在该网络未激活加密）后自动恢复记录（`tun0` 出现、通知恢复「正在记录域名」）；重新启用 Wi‑Fi 后约 2 秒内再次暂停并撤下 `tun0`。改回 DHCP 后链路不再报告 `UsePrivateDns`；在设置页停留约 5 秒仍保持暂停，切回明迹后由 `refresh()` 重读系统状态并恢复记录（`tun0` 重建、通知恢复运行文案）。
@@ -190,4 +199,4 @@
 - [x] **Wi‑Fi／移动网络切换**：2026-12-21 用自动模式构造出混合网络：首选 Wi‑Fi 已验证且机会式 DoT 已启用（`UsePrivateDns=true`、`ValidatedPrivateDnsAddresses=[223.5.5.5]`），次选移动网络 `rmnet` 未启用加密（可明文解析）同时在线；明迹保持暂停且不建立 `tun0`，没有回退到移动网络的明文 DNS。关闭 Wi‑Fi 仅剩移动网络时恢复记录，重新启用 Wi‑Fi 后约 2 秒内暂停并撤下 `tun0`。严格模式仍为全局设置，两个网络都加密。
 - [x] **暂停期间状态与退出**：暂停时通知与设置卡片均显示暂停原因；2026-12-20 在设置页关闭开关后 `DomainVpnService`、通知 2004 与 `tun0` 全部退出。2026-12-21 用 `460020c` 在展开的 ColorOS 通知栏实际点按「停止记录」：`DomainVpnService`、通知 2004 与 `tun0` 全部退出，设置页开关回到关闭。
 - [x] **策略解除后自动恢复**：见运行中切换。2026-12-21 用 `460020c` 复测 `refresh()` 重读路径：暂停状态回到应用时向系统重读各网络的 capabilities 与 `LinkProperties`（不重启前台服务，标题保持「域名记录已暂停」，轮询期间无运行文案闪现）；解除严格模式后约 0.7 秒内自动重建 `tun0` 并恢复记录；记录期间把应用加入监测白名单后 VPN 网络由 171 重建为 172、`tun0` 保持、通知保持「正在记录域名」，移出后恢复。
-- [ ] **真机 DNS 抓包**：抓包确认 Private DNS 暂停与策略切换后没有明迹发出的 UDP/TCP 53 明文载荷（本机无 root / tcpdump，待网关侧或 root 环境；已有证据为暂停时 `tun0` 撤下、移动明文备用未回退、严格服务商不可用时不降级及 `upstreamLock` 串行化单测）。
+- [x] **真机 DNS 抓包**：2026-12-21 用 `460020c` release 包、电脑 DNS/DoT 端点抓包确认：Off 下受控查询经 UDP 53 捕获；Automatic 已启用时系统经 853 DoT 透传且 53 无受控域名查询；Strict（`dns.alidns.com`）暂停窗口内 53 记录为 0；切回 Off 后受控查询再次出现在 UDP 53。暂停与切换后无明迹发出的 UDP/TCP 53 明文载荷（切换瞬间系统自身的 `dns.alidns.com` bootstrap 查询已单独列出）。
