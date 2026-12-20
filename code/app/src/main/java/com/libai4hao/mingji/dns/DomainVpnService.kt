@@ -17,6 +17,8 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.OsConstants
@@ -156,11 +158,8 @@ class DomainVpnService : VpnService() {
     @SuppressLint("MissingPermission") // gated by the same check MonitorNotice uses before posting
     private fun updateNotification() {
         if (!_serviceActive.value) return
-        val message = when {
-            _privateDnsPaused.value -> R.string.notification_domains_private_dns_paused
-            _waitingForNetwork.value -> R.string.notification_domains_waiting_network
-            else -> R.string.notification_domains_text
-        }
+        val state = domainNoticeState(_privateDnsPaused.value, _waitingForNetwork.value)
+        val message = DomainNotice.messageRes(state)
         if (message == noticeMessage) return
         val manager = NotificationManagerCompat.from(this)
         val allowed = (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -168,10 +167,10 @@ class DomainVpnService : VpnService() {
             manager.areNotificationsEnabled()
         if (!allowed) return
         noticeMessage = message
-        val notification = when (message) {
-            R.string.notification_domains_private_dns_paused -> DomainNotice.privateDnsPaused(this)
-            R.string.notification_domains_waiting_network -> DomainNotice.waitingForNetwork(this)
-            else -> DomainNotice.running(this)
+        val notification = when (state) {
+            DomainNoticeState.PRIVATE_DNS_PAUSED -> DomainNotice.privateDnsPaused(this)
+            DomainNoticeState.WAITING_NETWORK -> DomainNotice.waitingForNetwork(this)
+            DomainNoticeState.RUNNING -> DomainNotice.running(this)
         }
         runCatching { manager.notify(DomainNotice.RUNNING_ID, notification) }
             .onFailure { Log.w(TAG, "domain notification update failed", it) }
@@ -191,6 +190,7 @@ class DomainVpnService : VpnService() {
                 DomainRecorder.FLUSH_MS, TimeUnit.MILLISECONDS)
             scheduleWithFixedDelay({ tcpEndpoint?.tick() }, 250, 250, TimeUnit.MILLISECONDS)
         }
+        instance = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -449,11 +449,39 @@ class DomainVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         removeForeground()
         shutdown()
         ignoringFailure { connectivity.unregisterNetworkCallback(networkCallback) }
         pool.shutdownNow()
         super.onDestroy()
+    }
+
+    /**
+     * Re-reads each tracked network's capabilities and LinkProperties from the system and applies
+     * the current policy in place. Used when the app returns or exclusions change while the service
+     * is already active: it neither restarts the foreground service nor reposts the running
+     * notification, so a paused notification stays paused. Runs on the main thread.
+     */
+    private fun refreshNow() {
+        synchronized(lifecycleLock) {
+            if (!startRequested || !(application as MingjiApp).domains.enabled.value) return
+            refreshNetworkProperties()
+            requestedExclusions = (application as MingjiApp).monitoring.exclusions.value.active.mapValues { it.value.uid }
+            chooseLocked()
+        }
+    }
+
+    /**
+     * Asks ConnectivityManager for fresh capabilities and LinkProperties of every network already
+     * tracked, as a safety net for systems that delay or omit a callback while recording is paused.
+     */
+    private fun refreshNetworkProperties() {
+        for (network in networks.keys.toList()) {
+            val caps = connectivity.getNetworkCapabilities(network)
+            val link = connectivity.getLinkProperties(network)
+            if (caps == null || link == null) networks.remove(network) else networks[network] = caps to link
+        }
     }
 
     /** Removes only the DNS VPN. The foreground service and network callbacks remain alive so a
@@ -521,6 +549,10 @@ class DomainVpnService : VpnService() {
         /** A stop asked for while the interface was not up yet; applied when it comes up. */
         private val stopRequested = AtomicBoolean(false)
 
+        /** The live service instance in this process, for in-place policy refreshes. */
+        @Volatile private var instance: DomainVpnService? = null
+        private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+
         /** Starts the VPN as a foreground service; false when the system refused to start it. */
         fun start(context: Context): Boolean {
             // A new attempt: a stop kept from a moment when nothing was up belongs to the attempt before it.
@@ -532,8 +564,17 @@ class DomainVpnService : VpnService() {
             return started
         }
 
+        /**
+         * Re-reads the current network state from the system while the service is active, without
+         * restarting the foreground service. Called when the app returns to the screen and when
+         * monitoring exclusions change.
+         */
         fun refresh(context: Context) {
-            if (_serviceActive.value) start(context)
+            if (!_serviceActive.value) return
+            val app = context.applicationContext as? MingjiApp ?: return
+            if (!app.domains.enabled.value) return
+            val service = instance ?: return
+            mainHandler.post { service.refreshNow() }
         }
 
         fun stop(context: Context) {

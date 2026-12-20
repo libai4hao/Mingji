@@ -14,20 +14,37 @@ import androidx.core.content.ContextCompat
 import com.libai4hao.mingji.MainActivity
 import com.libai4hao.mingji.R
 
+/** What the foreground notification of domain recording reports right now. */
+internal enum class DomainNoticeState { RUNNING, PRIVATE_DNS_PAUSED, WAITING_NETWORK }
+
+internal fun domainNoticeState(privateDnsPaused: Boolean, waitingForNetwork: Boolean): DomainNoticeState = when {
+    privateDnsPaused -> DomainNoticeState.PRIVATE_DNS_PAUSED
+    waitingForNetwork -> DomainNoticeState.WAITING_NETWORK
+    else -> DomainNoticeState.RUNNING
+}
+
 /** The foreground notification for the user's domain-recording choice and its current operating state. */
 object DomainNotice {
     const val RUNNING_ID = 2004
     private const val CHANNEL = "domains"
 
-    fun running(context: Context): Notification = build(context, R.string.notification_domains_text)
+    fun running(context: Context): Notification =
+        build(context, R.string.notification_domains, R.string.notification_domains_text)
 
     fun privateDnsPaused(context: Context): Notification =
-        build(context, R.string.notification_domains_private_dns_paused)
+        build(context, R.string.notification_domains_paused, R.string.notification_domains_private_dns_paused)
 
     fun waitingForNetwork(context: Context): Notification =
-        build(context, R.string.notification_domains_waiting_network)
+        build(context, R.string.notification_domains_paused, R.string.notification_domains_waiting_network)
 
-    private fun build(context: Context, message: Int): Notification {
+    /** The message resource shown for [state], also used to skip reposting an unchanged notification. */
+    internal fun messageRes(state: DomainNoticeState): Int = when (state) {
+        DomainNoticeState.PRIVATE_DNS_PAUSED -> R.string.notification_domains_private_dns_paused
+        DomainNoticeState.WAITING_NETWORK -> R.string.notification_domains_waiting_network
+        DomainNoticeState.RUNNING -> R.string.notification_domains_text
+    }
+
+    private fun build(context: Context, title: Int, message: Int): Notification {
         val text = ContextCompat.getContextForLanguage(context)
         val manager = NotificationManagerCompat.from(context)
         manager.createNotificationChannel(
@@ -42,7 +59,7 @@ object DomainNotice {
         val line = text.getString(message)
         return NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_monitoring)
-            .setContentTitle(text.getString(R.string.notification_domains))
+            .setContentTitle(text.getString(title))
             .setContentText(line)
             .setStyle(NotificationCompat.BigTextStyle().bigText(line))
             .addAction(R.drawable.ic_notification_stop, text.getString(R.string.notification_domains_stop), stop)

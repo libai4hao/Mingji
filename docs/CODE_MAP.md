@@ -130,7 +130,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ### 3.4 `dns/`（可选域名记录）
 
-`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；Android 要求加密 DNS 时撤下隧道并保持前台服务与网络监听）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（多网络时上游 DNS 选择与 Private DNS 策略判定）、`DomainNotice.kt`（“正在记录域名”独立通知，含暂停与等待网络状态）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
+`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；Android 要求加密 DNS 时撤下隧道并保持前台服务与网络监听；回到应用或排除项变化时重新读取系统网络状态并原地重判）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（多网络时上游 DNS 选择与 Private DNS 策略判定）、`DomainNotice.kt`（域名记录独立通知，标题区分记录中与已暂停，内容含暂停与等待网络状态；状态选择纯函数）、`DomainRecordingNote.kt`（设置页域名记录说明的状态选择与优先级）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
 
 ### 3.5 `update/`（更新与分发）
 
@@ -210,7 +210,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ## 8. 测试地图
 
-- `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`、`ManageFlowTest`（经控制器驱动 `MonitorManageFlow`：调用、备份失败不触达监控、丢答复回读、审计、无监控不启动、未提供的动作不触达监控）、`ManageHardListTest`（探针硬名单与 `manage.json` 一致）、`MonitorControllerConstructionTest`、`MonitorFlowTest`（假探针 + 内存假存储驱动刷新/会话/实时重建/一次管理动作）；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录与恢复；`update/` 覆盖版本比较、镜像/下载页解析与发布清单，以及注入假网络后的检查→下载→`Range` 续传→校验整条流程（`UpdateFlowTest`）；`ui/OpenedLogsTest`。
+- `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`、`ManageFlowTest`（经控制器驱动 `MonitorManageFlow`：调用、备份失败不触达监控、丢答复回读、审计、无监控不启动、未提供的动作不触达监控）、`ManageHardListTest`（探针硬名单与 `manage.json` 一致）、`MonitorControllerConstructionTest`、`MonitorFlowTest`（假探针 + 内存假存储驱动刷新/会话/实时重建/一次管理动作）；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录、恢复、通知状态与设置页说明选择；`update/` 覆盖版本比较、镜像/下载页解析与发布清单，以及注入假网络后的检查→下载→`Range` 续传→校验整条流程（`UpdateFlowTest`）；`ui/OpenedLogsTest`。
 - `code/core/probe/src/test/.../probe/`：探针启动命令、spool、AppOps 解析（discrete/history/table）、事件日志、连接与包元数据、备份完整性、包 dump/权限/保护、SystemRemoval、包管理命令判定与假 shell 驱动下的回读分支（`PackageCommandChecksTest`）、ProtoCursor 等。
 - `code/core/adb/src/test/.../adb/`：配对状态机、配对决策/报文、信任、搜索规则、mDNS 解析、回环端口、密钥、连接失败策略、ADB shell 回复等。
 

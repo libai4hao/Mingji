@@ -35,6 +35,8 @@ import com.libai4hao.mingji.R
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingState
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingTrustState
 import com.libai4hao.mingji.adb.NetworkAdb
+import com.libai4hao.mingji.dns.DomainRecordingNote
+import com.libai4hao.mingji.dns.domainRecordingNote
 import com.libai4hao.mingji.ui.icons.MingjiIcons
 import com.libai4hao.mingji.ui.theme.StatusWarning
 
@@ -619,15 +621,22 @@ private fun DomainRecordingRow() {
             MingjiSwitch(enabled) { turn(it) }
         }
     }
-    val (note, warning) = when {
-        refused -> stringResource(R.string.settings_domains_refused) to true
-        // Not this app's own VPN: another app's holds the phone's one VPN slot.
-        !running && vpn -> stringResource(R.string.settings_domains_other_vpn) to true
-        enabled && privateDnsPaused -> stringResource(R.string.settings_domains_private_dns_paused) to true
-        enabled && waitingForNetwork -> stringResource(R.string.settings_domains_waiting_network) to true
-        enabled && !running && failed -> stringResource(R.string.settings_domains_failed) to true
-        enabled && !running -> stringResource(R.string.settings_domains_stopped) to true
-        else -> stringResource(R.string.settings_domains_desc) to false
+    val (note, warning) = when (domainRecordingNote(
+        refused = refused,
+        enabled = enabled,
+        running = running,
+        failed = failed,
+        privateDnsPaused = privateDnsPaused,
+        waitingForNetwork = waitingForNetwork,
+        vpnPresent = vpn
+    )) {
+        DomainRecordingNote.REFUSED -> stringResource(R.string.settings_domains_refused) to true
+        DomainRecordingNote.OTHER_VPN -> stringResource(R.string.settings_domains_other_vpn) to true
+        DomainRecordingNote.PRIVATE_DNS_PAUSED -> stringResource(R.string.settings_domains_private_dns_paused) to true
+        DomainRecordingNote.WAITING_NETWORK -> stringResource(R.string.settings_domains_waiting_network) to true
+        DomainRecordingNote.FAILED -> stringResource(R.string.settings_domains_failed) to true
+        DomainRecordingNote.STOPPED -> stringResource(R.string.settings_domains_stopped) to true
+        DomainRecordingNote.DEFAULT -> stringResource(R.string.settings_domains_desc) to false
     }
     GroupFooter(note, warning = warning)
 }

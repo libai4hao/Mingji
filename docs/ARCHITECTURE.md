@@ -9,7 +9,7 @@
 | `code/app` | App 进程，普通应用 UID | 界面、规则判定、记录整理、数据库、导出、更新、应用管理协调 |
 | `code/core/probe` | `mingji_probe` 进程，**shell（UID 2000）** | 读取系统信号、事件缓冲、AppOps／进程／连接／跟踪采集、应用管理的执行与回读 |
 | `code/core/adb` | App 进程内 | 无线调试配对、mDNS 发现、ADB 连接与 shell 通道 |
-| DNS VPN 服务 | App 进程内（前台服务） | 仅接收并转发 DNS 查询，记录域名；不接管其他流量 |
+| DNS VPN 服务 | App 进程内（前台服务） | 仅接收并转发 DNS 查询，记录域名；不接管其他流量。Android 要求加密 DNS（Private DNS active 或严格模式）时撤下隧道并保持前台服务与网络监听，由系统解析（ADR 0007） |
 | 监测通知服务 | App 进程内（前台服务） | 监测期间常驻通知，提供从通知停止监测的入口 |
 
 探针是一个独立进程：由 `app_process` 以 shell 身份启动 `ProbeMain`，不随 App 进程存活或结束。App 与探针之间只有 AIDL 接口（`IProbeService`），没有共享内存；唯一的文件通道是卸载备份目录：App 把安装包写进 `getExternalFilesDir/backups`，恢复时探针以 shell 身份从 `/storage/emulated/<用户>/Android/data/<包名>/files/backups` 读取（`ProbeService.reinstall`）。

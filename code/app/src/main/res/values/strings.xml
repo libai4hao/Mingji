@@ -277,6 +277,7 @@
     <string name="notification_monitoring">Monitoring</string>
     <string name="notification_channel_monitoring">Monitoring</string>
     <string name="notification_domains">Recording domains</string>
+    <string name="notification_domains_paused">Domain recording paused</string>
     <string name="notification_channel_domains">Domain recording</string>
     <string name="notification_domains_text">DNS lookups are being recorded while this is on. Stop here when you no longer need them.</string>
     <string name="notification_domains_private_dns_paused">Paused to respect Android Private DNS encryption. Android is resolving DNS directly; recording resumes when this policy no longer requires encryption.</string>

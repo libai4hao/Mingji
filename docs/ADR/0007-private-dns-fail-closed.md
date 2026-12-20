@@ -29,6 +29,6 @@
 
 ## 验收
 
-- 单元测试覆盖 strict、active opportunistic、inactive opportunistic、网络切换和不回退到低优先级网络。
+- 单元测试覆盖 strict、active opportunistic、inactive opportunistic、同一网络策略状态变化后的重新判定，以及首选网络要求加密时不回退到低优先级网络。
 - 真机抓包验证：Private DNS active/strict 时没有 Mingji 发出的 UDP/TCP 53 DNS payload；Android 系统 DNS 能正常工作；策略解除后 TUN 自动恢复。
 - 真机验证停止通知在暂停期间仍可用，且关闭开关后 service 与 TUN 均退出。

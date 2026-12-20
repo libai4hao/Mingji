@@ -271,6 +271,7 @@
     <string name="notification_monitoring">正在监测</string>
     <string name="notification_channel_monitoring">监测状态</string>
     <string name="notification_domains">正在记录域名</string>
+    <string name="notification_domains_paused">域名记录已暂停</string>
     <string name="notification_channel_domains">域名记录</string>
     <string name="notification_domains_text">开启期间持续记录 DNS 查询。不需要时在这里停止。</string>
     <string name="notification_domains_private_dns_paused">已按 Android「私人 DNS」的加密要求暂停记录，当前由 Android 直接解析；加密要求解除后会自动恢复。</string>

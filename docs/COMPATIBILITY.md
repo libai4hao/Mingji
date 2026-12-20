@@ -174,11 +174,11 @@
 - 前台服务在暂停时保持运行，撤下的是 DNS VPN 隧道；策略解除后自动重新建立隧道。通知栏和设置页显示暂停或等待网络状态。
 - 应用内部 DoH 等加密 DNS 仍不可见。
 
-纯策略测试覆盖严格模式、自动模式已启用、自动模式未启用、网络切换与不回退到低优先级网络（`DomainUpstreamTest`、`DomainResumeTest`）。
+纯 JVM 测试覆盖网络优先级与策略判定（`DomainUpstreamTest`）、自动恢复判定（`DomainResumeTest`）、通知文案状态（`DomainNoticeStateTest`）与设置页说明优先级（`DomainRecordingNoteTest`）。
 
-2026-12-20 在 Android 17（OnePlus PKG110 / ColorOS V17.0.0，USB shell，Wi‑Fi `Wi-Fi-SSID` + 5G 移动网络）用 `bf77d03` 构建的 release 签名包（同证书、versionCode 41、targetSdk 36）覆盖安装官方 0.16.2 走查，结果如下；测后已恢复官方 0.16.2 与原来的 `private_dns_mode`（未设置）并关闭域名记录：
+2026-12-20 在 Android 17（OnePlus PKG110 / ColorOS V17.0.0，USB shell，Wi‑Fi + 5G 移动网络）用 `bf77d03` 构建的 release 签名包（同证书、versionCode 41、targetSdk 36）覆盖安装官方 0.16.2 走查，结果如下；测后已恢复官方 0.16.2 与原来的 `private_dns_mode`（未设置）并关闭域名记录：
 
-- [x] **Private DNS 关闭**：开关打开并同意 VPN 授权后出现 `tun0`，`DomainVpnService` 前台通知文案为「开启期间持续记录 DNS 查询…」，`www.baidu.com` 经 VPN DNS 正常解析（说明查询经明迹转发并记录）。
+- [x] **Private DNS 关闭**：开关打开并同意 VPN 授权后出现 `tun0`，`DomainVpnService` 前台通知文案为「开启期间持续记录 DNS 查询…」，`www.baidu.com` 经 VPN DNS 正常解析（说明查询经明迹 DNS VPN 转发）。
 - [x] **Private DNS 自动且未启用加密**：这台 Wi‑Fi 上自动模式未激活加密（链路未报告加密解析），`tun0` 保持、通知保持记录中，符合「按系统回退策略允许明文」。
 - [ ] **Private DNS 自动且已启用加密**：该 Wi‑Fi 上自动模式没有激活 DoT，无法在本机构造 active=true；仅由 `DomainUpstreamTest` 覆盖。抓包确认无 UDP/TCP 53 载荷仍未做（本机无 root/抓包工具）。
 - [x] **Private DNS 严格模式且服务商可用**（`dns.alidns.com`）：约 2 秒内撤下 `tun0`，`DomainVpnService` 仍为前台服务、通知与设置卡片显示暂停文案；链路 `ValidatedPrivateDnsAddresses` 为阿里 DNS，系统解析正常，Mingji 未回退明文。
@@ -186,4 +186,4 @@
 - [x] **运行中切换**：严格（`dns.alidns.com`）→ 关闭，未操作应用，约 2 秒内同一前台服务自动重建 `tun0`、通知恢复「开启期间持续记录 DNS 查询…」；关闭 → 严格时 `tun0` 与通知状态同样在约 2 秒内切换。抓包级「策略更新后无新明文发送」未做。
 - [ ] **Wi‑Fi／移动网络切换**：严格模式是全局设置，两个网络都加密，无法在本机构造「首选网络要求加密、次选允许明文」的混合场景；仅由 `DomainUpstreamTest` 覆盖。
 - [x] **暂停期间状态与退出**：暂停时通知与设置卡片均显示暂停原因；暂停期间在设置页关闭开关后 `DomainVpnService`、通知 2004 与 `tun0` 全部退出。通知上的「停止记录」按钮未实际点按（ColorOS 分组通知把操作收起），其 PendingIntent 与开关走同一 `ACTION_STOP` 处理分支。
-- [x] **策略解除后自动恢复**：见运行中切换，另在暂停状态回到应用时 `refresh()` 会重读网络策略。
+- [x] **策略解除后自动恢复**：见运行中切换。另在暂停状态回到应用时 `refresh()` 会向系统重新读取各网络的 capabilities 与 `LinkProperties` 并重新判定策略（不重启前台服务、不闪回运行通知；该重读路径为 2026-12-20 后续修正，尚未单独真机复测）。

@@ -73,8 +73,9 @@ class DomainCapture(private val context: Context) {
         if (!_enabled.value) return
         if (serviceActive.value) {
             if (privateDnsPaused.value || waitingForNetwork.value) {
-                // Re-read current LinkProperties when the app returns, as a safety net for OEMs
-                // that delay or omit a policy callback while the foreground service is paused.
+                // Re-read each network's capabilities and LinkProperties from the system when the
+                // app returns, as a safety net for OEMs that delay or omit a policy callback while
+                // the foreground service is paused.
                 DomainVpnService.refresh(context)
             }
         } else if (DomainResume.should(_enabled.value, serviceActive.value, consentIntent() != null)) {
