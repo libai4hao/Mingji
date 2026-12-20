@@ -21,6 +21,7 @@ import com.libai4hao.mingji.adb.AirModePairingManager.PairingState
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingTrustState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.libai4hao.mingji.ui.PairingTilePanel
 import com.libai4hao.mingji.ui.theme.MingjiTheme
@@ -34,10 +35,13 @@ class PairingTileService : TileService() {
     /** While the shade shows the tile, it follows pairing: lit while a code is awaited, then "Paired". */
     override fun onStartListening() {
         super.onStartListening()
-        val controller = (application as MingjiApp).controller
+        val app = application as MingjiApp
         listening?.cancel()
         listening = MainScope().launch {
-            controller.state.collect { state ->
+            // The controller is built only once the local record has been opened.
+            val gate = app.storeState.first { it !is MingjiApp.StoreState.Opening }
+            if (gate !is MingjiApp.StoreState.Ready) return@launch
+            app.controller.state.collect { state ->
                 val localized = ContextCompat.getContextForLanguage(this@PairingTileService)
                 val waiting = state.pairingState in setOf(PairingState.DISCOVERING, PairingState.AWAITING_CODE, PairingState.PAIRING)
                 qsTile?.apply {
@@ -77,6 +81,7 @@ class PairingTileService : TileService() {
         if (panel?.isShowing == true) return
         val localized = ContextCompat.getContextForLanguage(this)
         val app = application as MingjiApp
+        if (app.storeState.value !is MingjiApp.StoreState.Ready) return
         val controller = app.controller
         // The shade can give the tile window its own configuration. Use Mingji's appearance.
         val isDark = when (app.preferences.themeMode.value) {

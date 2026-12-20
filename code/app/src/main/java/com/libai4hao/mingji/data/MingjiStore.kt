@@ -116,20 +116,17 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      * promised never to be pruned — is dropped. The kept file can be read with SQLite or copied off
      * the phone while the app's data directory is accessible.
      *
-     * The helper calls this only when the on-disk version is still newer than [VERSION] after
-     * [preserveNewerDatabase] ran (for example, another helper in this process opened the newer
-     * file between the check and the open); it rebuilds in place as a last resort so reads still
-     * work, and leaves the newer data to the next process start's rename.
+     * The helper's own downgrade path is only reached when the newer file could not be set aside
+     * before the open (see [preserveNewerDatabase]). It never rebuilds in place — dropping the
+     * tables would take the record and the audit with it. It throws [NewerDatabaseException] and
+     * the helper's transaction is rolled back with the file untouched; [getWritableDatabase]
+     * catches that, sets the newer file aside then and opens a fresh database in its place. If the
+     * file still cannot be set aside, initialization stops with [DatabaseUnavailableException] and
+     * the newer file stays as it was.
      */
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        android.util.Log.w(TAG, "database at version $oldVersion, this build reads $newVersion: rebuilding in place")
-        val tables = db.rawQuery(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
-            null
-        ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
-        for (table in tables) db.execSQL("DROP TABLE IF EXISTS `$table`")
-        onCreate(db)
-        recordedIdentities.clear()
+        android.util.Log.w(TAG, "database at version $oldVersion, this build reads $newVersion: keeping it aside, not rebuilding")
+        throw NewerDatabaseException(oldVersion, newVersion)
     }
 
     /**
@@ -137,21 +134,52 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
      * `-wal`, `-shm` and `-journal` companions move with the main file so the kept database stays
      * consistent. Only runs while the helper is about to open for the first time in this object;
      * the file's own `user_version` is read through SQLite so a version change still living in the
-     * write-ahead log counts too.
+     * write-ahead log counts too. Opening and moving are serialized across all helpers in this
+     * process, so two of them cannot move or open the same files at once.
      */
-    override fun getWritableDatabase(): SQLiteDatabase {
+    override fun getWritableDatabase(): SQLiteDatabase = synchronized(databaseOpenLock) {
         preserveNewerDatabase()
-        return super.getWritableDatabase()
+        try {
+            super.getWritableDatabase()
+        } catch (refused: NewerDatabaseException) {
+            openAfterDowngradeRefusal(refused)
+        }
     }
 
-    override fun getReadableDatabase(): SQLiteDatabase {
+    override fun getReadableDatabase(): SQLiteDatabase = synchronized(databaseOpenLock) {
         preserveNewerDatabase()
-        return super.getReadableDatabase()
+        try {
+            super.getReadableDatabase()
+        } catch (refused: NewerDatabaseException) {
+            openAfterDowngradeRefusal(refused)
+        }
+    }
+
+    /**
+     * The helper itself found the file newer than [VERSION] (the upfront check could not isolate it
+     * first, for example because reading its version failed for a moment). Nothing was changed: the
+     * upgrade transaction was rolled back. Set the newer file aside now and open a fresh database
+     * in its place; if that cannot be done, initialization stops rather than touch the file.
+     */
+    private fun openAfterDowngradeRefusal(refused: NewerDatabaseException): SQLiteDatabase {
+        recordedIdentities.clear()
+        checkedForNewerDatabase = false
+        preserveNewerDatabase()
+        return try {
+            super.getWritableDatabase()
+        } catch (again: NewerDatabaseException) {
+            throw DatabaseUnavailableException(
+                "A record written by a newer Mingji (version ${again.oldVersion}) could not be set aside; it was left unchanged.", again
+            )
+        }
     }
 
     @Synchronized
     private fun preserveNewerDatabase() {
         if (checkedForNewerDatabase) return
+        // Finish a move an earlier process was stopped in the middle of before anything opens the
+        // live files: a half-moved set of database and companions is never opened as the record.
+        recoverPendingMove()
         if (!databaseFile.exists()) {
             checkedForNewerDatabase = true
             return
@@ -159,7 +187,8 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         val onDisk = try {
             SQLiteDatabase.openDatabase(databaseFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version }
         } catch (e: SQLiteException) {
-            // Leave a file SQLite itself cannot open to SQLiteOpenHelper's own handling.
+            // Leave a file SQLite itself cannot open to SQLiteOpenHelper's own handling; should the
+            // helper then still find it newer, [onDowngrade] refuses and the refusal is handled above.
             null
         }
         if (onDisk == null || onDisk <= VERSION) {
@@ -167,10 +196,46 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
             return
         }
         val kept = keptDatabaseFile(onDisk)
-        val moves = listOf("", "-wal", "-shm", "-journal").map { File(databaseFile.path + it) }
-            .filter { it.exists() }
-            .map { it to File(kept.path + it.name.removePrefix(databaseFile.name)) }
-        for ((from, to) in moves) {
+        try {
+            // Journal the move first, then move the companions and the main file last: if the
+            // process stops in the middle, the next start finds the journal and finishes the move.
+            writeMoveJournal(kept)
+            moveDatabaseFiles(kept)
+            journalFile.delete()
+        } catch (e: IOException) {
+            throw DatabaseUnavailableException(
+                "A record written by a newer Mingji (version $onDisk) could not be set aside; it was left for the next start.", e
+            )
+        }
+        android.util.Log.w(TAG, "database at version $onDisk, this build reads $VERSION: kept as ${kept.name}, starting the record over")
+        recordedIdentities.clear()
+        checkedForNewerDatabase = true
+    }
+
+    private val journalFile: File get() = File(databaseFile.parentFile, "${databaseFile.name}.move")
+
+    /** Records the target of a move about to start, so an interrupted move can be finished later. */
+    private fun writeMoveJournal(kept: File) {
+        val pending = File(kept.parentFile, "${journalFile.name}.tmp")
+        pending.writeText(kept.name)
+        try {
+            Files.move(pending.toPath(), journalFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+            Files.move(pending.toPath(), journalFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    /**
+     * Moves the database and its companions to [kept], companions first and the main file last so
+     * the live path only loses its database once its WAL moved with it. An existing target is not
+     * overwritten: the move stops with an [IOException] instead.
+     */
+    private fun moveDatabaseFiles(kept: File) {
+        for (suffix in COMPANION_SUFFIXES) {
+            val from = File(databaseFile.path + suffix)
+            if (!from.exists()) continue
+            val to = File(kept.path + suffix)
+            if (to.exists()) throw IOException("${to.name} already exists; not overwriting it")
             try {
                 Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
             } catch (e: IOException) {
@@ -178,8 +243,34 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
                 Files.move(from.toPath(), to.toPath())
             }
         }
-        android.util.Log.w(TAG, "database at version $onDisk, this build reads $VERSION: kept as ${kept.name}, starting the record over")
+    }
+
+    /** Finishes a move that was interrupted between its journal and its last file. */
+    private fun recoverPendingMove() {
+        val journal = journalFile
+        if (!journal.exists()) return
+        val parent = databaseFile.parentFile
+        val name = runCatching { journal.readText().trim() }.getOrNull().orEmpty()
+        val kept = parent?.let { File(it, name) }
+        if (kept == null || name.isEmpty() || kept.parentFile != parent || !name.startsWith(databaseFile.name + ".kept-v")) {
+            throw DatabaseUnavailableException(
+                "A pending move of a newer record cannot be read (${journal.name}); the record was left unchanged."
+            )
+        }
+        try {
+            moveDatabaseFiles(kept)
+            journal.delete()
+        } catch (e: IOException) {
+            throw DatabaseUnavailableException(
+                "A newer record could not be set aside while finishing an earlier move; it was left unchanged.", e
+            )
+        }
+        android.util.Log.w(TAG, "finished moving a newer database aside: ${kept.name}")
         recordedIdentities.clear()
+    }
+
+    /** Test hook: pretends the newer-database check already ran, to reach the helper's downgrade path. */
+    internal fun pretendNewerDatabaseWasChecked() {
         checkedForNewerDatabase = true
     }
 
@@ -808,12 +899,30 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
         const val VERSION = 13
+        /** Held while checking for, setting aside and opening the database: two helpers must not race. */
+        private val databaseOpenLock = Any()
+        /** Companions moved with the main file; the main file itself goes last. */
+        private val COMPANION_SUFFIXES = listOf("-wal", "-shm", "-journal", "")
         /** How much of a phone's output or refusal a management log row keeps. */
         const val MAX_ACTION_DETAIL = 4_000
         /** How far before a range the monitor's rows are read for one that still covers its start. */
         const val LONGEST_MONITOR_ROW_MS = 24 * 60 * 60_000L
     }
 }
+
+/**
+ * The database on disk was written by a newer build than this one. Raised by [MingjiStore.onDowngrade]
+ * so the helper never rebuilds the tables in place (which would drop the record and the audit).
+ */
+internal class NewerDatabaseException(val oldVersion: Int, val newVersion: Int) :
+    IllegalStateException("database at version $oldVersion, this build reads $newVersion")
+
+/**
+ * The local record cannot be opened without changing a database written by a newer build this one
+ * does not understand, and that file could not be set aside either. Initialization stopped; the
+ * file was left as it was.
+ */
+class DatabaseUnavailableException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 /** A hosting component can identify a package even when it runs in a shared or custom process. */
 private fun processStartKey(uid: Int, process: String, component: String): AppKey =

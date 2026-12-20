@@ -24,6 +24,9 @@ import com.libai4hao.mingji.probe.ProbeClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
@@ -38,7 +41,8 @@ class MingjiApp : Application(), AdbPairingHost {
             // A notification reply can recreate this process without opening MainActivity.
             appScope.launch {
                 manager.state.first { it == AirModePairingManager.PairingState.CONNECTED }
-                controller
+                storeState.first { it !is StoreState.Opening }
+                if (storeState.value is StoreState.Ready) controller
             }
         }
     }
@@ -51,6 +55,20 @@ class MingjiApp : Application(), AdbPairingHost {
     val domains by lazy { com.libai4hao.mingji.dns.DomainCapture(this) }
     val access by lazy { com.libai4hao.mingji.access.Access(this) }
     val controller by lazy { MonitorController(this, appScope, pairingManager, networkAdb, probeClient, rules, store, access, monitoring) }
+
+    /**
+     * Whether the local record can be opened. The screen shows no page and the controller is not
+     * built until this is [Ready]; a record that cannot be opened safely is reported instead of
+     * failing on every read, and its file is left as it was.
+     */
+    sealed interface StoreState {
+        data object Opening : StoreState
+        data object Ready : StoreState
+        /** The record could not be opened safely; the database file was left unchanged. */
+        data class Unavailable(val detail: String) : StoreState
+    }
+    private val _storeState = MutableStateFlow<StoreState>(StoreState.Opening)
+    val storeState: StateFlow<StoreState> = _storeState.asStateFlow()
 
     /** How long building the controller took, 0 until it is built; exportable with the diagnostics. */
     @Volatile
@@ -66,6 +84,15 @@ class MingjiApp : Application(), AdbPairingHost {
         // The first screen asks for the controller as soon as it is laid out. Building it here, off the
         // main thread, leaves that to wait only for what is left of the work.
         appScope.launch(Dispatchers.IO) {
+            // Open the local record first: a newer record that cannot be set aside stops
+            // initialization here, before the controller or any page reads from it.
+            val failure = runCatching { store.writableDatabase }.exceptionOrNull()
+            if (failure != null) {
+                android.util.Log.e(TAG, "local record unavailable", failure)
+                _storeState.value = StoreState.Unavailable(failure.message ?: failure.javaClass.simpleName)
+                return@launch
+            }
+            _storeState.value = StoreState.Ready
             // What building it costs, timed where it happens: the first screen can wait at most this
             // long for it, so it is the ceiling any way of readying the controller later could save.
             val started = android.os.SystemClock.elapsedRealtime()
@@ -76,7 +103,10 @@ class MingjiApp : Application(), AdbPairingHost {
         ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.data?.schemeSpecificPart in monitoring.exclusions.value.active) {
-                    controller.refreshMonitoringPackages()
+                    appScope.launch {
+                        storeState.first { it !is StoreState.Opening }
+                        if (storeState.value is StoreState.Ready) controller.refreshMonitoringPackages()
+                    }
                 }
             }
         }, IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }, ContextCompat.RECEIVER_EXPORTED)

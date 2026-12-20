@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingInput
+import com.libai4hao.mingji.adb.AirModePairingManager.PairingTrustState
 import com.libai4hao.mingji.data.AppKey
 import com.libai4hao.mingji.data.LogEntry
 import com.libai4hao.mingji.ui.LogDetailScreen
@@ -65,6 +66,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.libai4hao.mingji.ui.NoticeScreen
+import com.libai4hao.mingji.ui.RecordGateScreen
 import com.libai4hao.mingji.ui.Tab
 import com.libai4hao.mingji.ui.TabScaffold
 import com.libai4hao.mingji.ui.theme.MingjiTheme
@@ -100,19 +102,28 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) requestRoute(intent)
         enableEdgeToEdge()
-        // An install paired before setup existed has nothing left to set up.
-        if (controller.isPaired) preferences.finishSetup()
+        // An install paired before setup existed has nothing left to set up. Pairing is read
+        // directly: the controller is only built once the local record has been opened.
+        val app = application as MingjiApp
+        if (app.pairingManager.pairingTrustState.value == PairingTrustState.PAIRED) preferences.finishSetup()
         // While the app is on screen, every page follows a running session as it records.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
                     delay(LIVE_REFRESH_MS)
-                    controller.refreshLive()
+                    if (app.storeState.value is MingjiApp.StoreState.Ready) controller.refreshLive()
                 }
             }
         }
         setContent {
             MingjiTheme {
+                // No page is shown until the local record could be opened; one that cannot be opened
+                // safely is reported here, with its file left unchanged.
+                val storeState by (application as MingjiApp).storeState.collectAsStateWithLifecycle()
+                if (storeState !is MingjiApp.StoreState.Ready) {
+                    RecordGateScreen(unavailable = storeState is MingjiApp.StoreState.Unavailable)
+                    return@MingjiTheme
+                }
                 // Pages above the tabs: "app:uid|package", "group:id", "attention:id", "log:id", "theme",
                 // "language", "spool", "sessions", "export", "about", "licenses", "notice:index", "pairing".
                 var stack by rememberSaveable { mutableStateOf(listOf<String>()) }

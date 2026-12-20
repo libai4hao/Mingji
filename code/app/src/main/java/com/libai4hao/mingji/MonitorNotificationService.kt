@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Keeps the persistent notification while a monitoring session runs: how long it has run, the
@@ -22,7 +24,15 @@ class MonitorNotificationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (MonitorNotice.isStop(intent)) {
-            (application as MingjiApp).controller.stopMonitor()
+            val app = application as MingjiApp
+            when (app.storeState.value) {
+                is MingjiApp.StoreState.Ready -> app.controller.stopMonitor()
+                MingjiApp.StoreState.Opening -> app.appScope.launch {
+                    val state = app.storeState.first { it !is MingjiApp.StoreState.Opening }
+                    if (state is MingjiApp.StoreState.Ready) app.controller.stopMonitor()
+                }
+                is MingjiApp.StoreState.Unavailable -> Unit
+            }
             stop()
             return START_NOT_STICKY
         }

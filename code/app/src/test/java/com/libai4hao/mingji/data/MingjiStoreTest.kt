@@ -11,6 +11,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,13 +75,105 @@ class MingjiStoreTest {
         assertEquals(NOW + 400, store.accesses(NOW - MINUTE, NOW + MINUTE).single().end)
     }
 
-    @Test fun aDowngradeStartsTheRecordOver() {
+    @Test fun aDowngradeRefusesToRebuildInPlaceAndKeepsTheRecordAndAudit() {
         val db = store.writableDatabase
         store.insertAccess(db, access())
-        // An older build opening a database written by a newer one: 13 is what this build reads.
-        store.onDowngrade(db, 14, 13)
-        assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+        store.insertUserAction(MingjiStore.UserAction(NOW, UID, PKG, "disable"))
+        // The helper reaches its own downgrade path (the upfront check is skipped, as when it could
+        // not read the version): it must not drop the tables.
+        try {
+            store.onDowngrade(db, 14, 13)
+            fail("a downgrade must be refused, not rebuilt in place")
+        } catch (expected: NewerDatabaseException) {
+            assertEquals(13, db.version)
+        }
+        assertEquals(1, store.accesses(NOW - MINUTE, NOW + MINUTE).size)
+        assertEquals(1, store.managementLog(0, NOW + 1).size)
         assertTrue(store.insertAccess(db, access(NOW + 1)))
+        store.close()
+
+        // The same refusal reached through the helper: the newer file is set aside intact and a
+        // fresh database is opened in its place.
+        val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 14 }
+        val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
+        try {
+            reopened.pretendNewerDatabaseWasChecked()
+            assertTrue(reopened.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+            assertTrue(reopened.managementLog(0, NOW + 1).isEmpty())
+            assertTrue(reopened.insertAccess(reopened.writableDatabase, access(NOW + 2)))
+            val kept = File(file.parentFile, "mingji.db.kept-v14")
+            assertTrue(kept.exists())
+            assertFalse(File(file.parentFile, "mingji.db.move").exists())
+            SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
+                assertEquals(14, old.version)
+                old.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals(2, c.getInt(0))
+                }
+                old.rawQuery("SELECT action FROM user_action", null).use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals("disable", c.getString(0))
+                }
+            }
+        } finally {
+            reopened.close()
+        }
+    }
+
+    @Test fun anInterruptedMoveOfANewerDatabaseIsFinishedOnTheNextOpen() {
+        val db = store.writableDatabase
+        store.insertAccess(db, access())
+        store.close()
+        val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 14 }
+        // The previous process stopped after journaling the move and before moving any file.
+        File(file.parentFile, "mingji.db.move").writeText("mingji.db.kept-v14")
+        val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
+        try {
+            assertTrue(reopened.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+            assertFalse(File(file.parentFile, "mingji.db.move").exists())
+            val kept = File(file.parentFile, "mingji.db.kept-v14")
+            assertTrue(kept.exists())
+            SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
+                assertEquals(14, old.version)
+                old.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals(1, c.getInt(0))
+                }
+            }
+            // The live path holds a fresh, writable database.
+            assertTrue(reopened.insertAccess(reopened.writableDatabase, access(NOW + 1)))
+        } finally {
+            reopened.close()
+        }
+    }
+
+    @Test fun anUnreadableMoveJournalStopsInitializationAndLeavesTheRecordAlone() {
+        val db = store.writableDatabase
+        store.insertAccess(db, access())
+        store.close()
+        val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
+        File(file.parentFile, "mingji.db.move").writeText("../not-a-kept-name")
+        val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
+        try {
+            try {
+                reopened.writableDatabase
+                fail("initialization must stop when the pending move cannot be read")
+            } catch (expected: DatabaseUnavailableException) {
+                // Reported to the caller; nothing was moved or dropped.
+            }
+            assertTrue(File(file.parentFile, "mingji.db.move").exists())
+            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { live ->
+                assertEquals(13, live.version)
+                live.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals(1, c.getInt(0))
+                }
+            }
+        } finally {
+            reopened.close()
+        }
     }
 
     @Test fun aDatabaseFromANewerBuildIsKeptAsideInsteadOfDropped() {

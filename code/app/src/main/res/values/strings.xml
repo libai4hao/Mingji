@@ -1162,4 +1162,6 @@
     <string name="log_section_related">Related records around this time</string>
     <string name="log_section_related_note">Other records of this app within 30 seconds, up to 8; tap one to open it.</string>
     <string name="network_limits_note">The connection table is read at an interval (5 seconds by default), so short connections that end between reads may be missed; per-connection traffic needs Android 14 or later with system support. With domain recording on, Android Private DNS encrypting queries or a provider being set pauses the DNS VPN and leaves DNS to the system; an app\'s own encrypted DNS (such as DoH) is still outside the record.</string>
+    <string name="record_unavailable_title">Local record cannot be opened</string>
+    <string name="record_unavailable_body">This record was saved by a newer version of Mingji, and this version could not set it aside safely. The database file has been left unchanged, with nothing deleted. Update Mingji to the newest version, or reinstall the version that wrote it, to read the record again.</string>
 </resources>

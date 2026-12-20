@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -38,7 +39,13 @@ class ResumeReceiver : BroadcastReceiver() {
             delay(BROADCAST_BUDGET_MS)
             finish()
         }
-        app.controller.resumeInterrupted(trigger, finish).invokeOnCompletion { finish() }
+        app.appScope.launch {
+            // The controller is only built once the local record could be opened; a record that
+            // cannot be opened safely is reported in the app, not resumed into.
+            val state = app.storeState.first { it !is MingjiApp.StoreState.Opening }
+            if (state !is MingjiApp.StoreState.Ready) { finish(); return@launch }
+            app.controller.resumeInterrupted(trigger, finish).invokeOnCompletion { finish() }
+        }
     }
 
     private companion object {

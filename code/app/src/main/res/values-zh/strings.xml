@@ -1151,4 +1151,6 @@
     <string name="log_section_related">同一时段的相关记录</string>
     <string name="log_section_related_note">同一应用前后 30 秒内的其他记录，最多 8 条；点按可进入对应记录。</string>
     <string name="network_limits_note">连接表按间隔读取（默认每 5 秒），两次读取之间结束的短连接可能看不到；按连接的流量需要 Android 14 及以上并受系统支持。开启域名记录后，Android「私人 DNS」正在加密解析或指定了服务商时，明迹会暂停 DNS VPN 并交由系统解析；应用自带的 DoH 等加密 DNS 仍不在记录范围。</string>
+    <string name="record_unavailable_title">无法打开本地记录</string>
+    <string name="record_unavailable_body">这份记录由更新版本的明迹保存，当前版本无法将其安全移开。数据库文件保持原样，未删除任何内容。请更新到最新版明迹，或重新安装写入该记录的版本后再查看。</string>
 </resources>
