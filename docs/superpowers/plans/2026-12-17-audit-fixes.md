@@ -1,5 +1,7 @@
 # 审计报告 10 项修复 Implementation Plan
 
+> **历史快照（2026-12-17）**：本文是当时审计修复的执行计划，保留原始任务书与验收记录，不随代码演进维护。文中文件行号、测试文件名（如 `LogExportWriteTest.kt`，现拆分为 `LogExportAtomicTest.kt` 与 `LogExportSummaryTest.kt`）和勾选状态可能已过时；当前架构、测试口径与待办请以 `docs/CODE_MAP.md`、`docs/PRD.md`、`CHANGELOG.md` 为准。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: 使用 superpowers:executing-plans 逐任务执行。步骤用 `- [ ]` 跟踪。
 
 **Goal:** 修复代码审计发现的 10 个问题（备份提交窗口/测试、更新 manifest 选取、断点续传清理、下载校验测试、导出临时文件、CI 摘要校验、篡改备份状态、DNS 快照原子性、requeue rcode），全部由单元测试锁定。

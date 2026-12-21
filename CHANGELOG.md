@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The December 2026 audit-fix plan under `docs/superpowers/plans/` is now marked as a historical snapshot: its file line numbers and test filenames have drifted (for example `LogExportWriteTest.kt` is now split into `LogExportAtomicTest.kt` and `LogExportSummaryTest.kt`), and current architecture and test counts remain authoritative in `docs/CODE_MAP.md` and `docs/PRD.md`.
 - Security, architecture, ADR 0003 and code-map notes now describe the active-token fallback accurately: a binder may prove itself with the current launch token or the last accepted token of a still-running monitor, and the task map points lifecycle changes at `MonitorSessionFlow`/`MonitorLifecycle`/`MonitorNoticeFlow`.
 - The remaining suspend-side `runCatching` sites no longer swallow cancellation: the background notice follower rethrows `CancellationException` so the job ends instead of logging a failed update and looping, and the stop-monitor task rethrows it instead of settling the stop under a cancelled scope. A unit test covers the notice follower ending on cancellation.
 - The monitor launch callback is released exactly once: a start claims the broadcast release and passes an idempotent wrapper into the start path and its `finally`, and a held-broadcast resume shares one atomic release between its wait and the async start. Previously a successful start called the callback twice.
