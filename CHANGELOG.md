@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-22
+
 - Domain recording's pending queue now keeps its 4,096-entry limit on every path: normal observations and a refused batch being put back share one bounded insert, existing names are merged before any capacity check, and a full queue evicts the entry with the oldest observation rather than the first key inserted. Drops are counted separately for new observations and for requeued batches, the later answer decides a merged row's rcode even across a requeue, and the old cross-lock read of the drop counter is gone.
 - A DNS VPN reader that exits unexpectedly (EOF or a read failure) is now noticed instead of leaving the UI saying recording is running with no thread reading the tunnel: the reader reports its exit with the tunnel's generation, and the lifecycle lock closes the old TUN, updates the running state and rebuilds according to the current network policy. Stale exits from a deliberately closed or replaced tunnel are ignored, rebuilds are rate-limited to one per second, and three quick exits in a row mark the service failed instead of looping forever. `chooseLocked()` also treats a non-alive reader as no tunnel.
 - Domain recording counters now separate DNS queries rejected past the 64 in-flight limit (UDP and TCP), DNS forwarding timeouts, recorder drops from new observations and refused batches, database write failures, and unexpected TUN reader exits; the problem report's diagnostics include them under `--- domains`.
