@@ -9,14 +9,13 @@ import android.os.ParcelFileDescriptor;
 interface IProbeService {
     int protocolVersion();
     /**
-     * Proof that this binder is the monitor launched with the app's own config: HMAC-SHA256 over
-     * [nonce] with the random token the app wrote under "authToken" in
-     * /data/local/tmp/<package>/config.json (a shell-only directory). The app calls this before it
-     * attaches; a binder that cannot answer for the app's current token is not treated as the monitor.
+     * The app hands the monitor a fresh token in this one-way call; the monitor answers by calling
+     * the token with ProbeProtocol.TOKEN_HELLO from the shell uid, which is what tells the app this
+     * binder is the monitor rather than a binder offered by another app that holds DUMP. One-way so
+     * the app never waits on a binder it has not adopted. The monitor re-offers after this token
+     * dies and the app process starts again.
      */
-    byte[] challenge(in byte[] nonce);
-    /** The monitor re-offers itself after this token dies and the app process starts again. */
-    void attach(IBinder token);
+    oneway void attach(IBinder token);
     /** JSON {"ops":[...],"calls":{...},"network":{...},"spool":{"limitMb":n}}. Kept across monitor restarts. */
     void configure(String config);
     /**

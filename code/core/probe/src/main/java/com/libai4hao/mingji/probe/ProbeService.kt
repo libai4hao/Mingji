@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
@@ -38,26 +39,9 @@ internal class ProbeService(
     @Volatile private var attachedToken: IBinder? = null
     @Volatile private var watchedOps: Set<String> = emptySet()
 
-    val isAttached: Boolean get() = attachedToken?.isBinderAlive == true
+    val isAttached: Boolean get() = attachedToken != null
 
     override fun protocolVersion(): Int = ProbeProtocol.VERSION
-
-    /**
-     * The answer proves this process read the app's launch config. The token is read from the config
-     * file on every call, so a new launch token reaches a monitor that is already running without a
-     * restart. The caller is still limited to the owning app.
-     */
-    override fun challenge(nonce: ByteArray): ByteArray {
-        enforceOwner()
-        require(nonce.isNotEmpty() && nonce.size <= ProbeAuth.MAX_NONCE_BYTES) { "invalid challenge nonce" }
-        val token = authToken() ?: throw IllegalStateException("monitor has no auth token")
-        return ProbeAuth.answer(token, nonce)
-    }
-
-    private fun authToken(): String? = runCatching {
-        if (!configFile.exists()) return@runCatching null
-        JSONObject(configFile.readText()).optString(ProbeAuth.TOKEN_KEY).takeIf { it.isNotEmpty() }
-    }.getOrNull()
 
     override fun attach(token: IBinder) {
         enforceOwner()
@@ -69,9 +53,23 @@ internal class ProbeService(
                     mainHandler.post(onDetached)
                 }
             }, 0)
+            check(greet(token)) { "greeting not sent" }
         }.onFailure {
             attachedToken = null
             mainHandler.post(onDetached)
+        }
+    }
+
+    /**
+     * A one-way call on the app's token, made from this process: the app reads the calling uid the
+     * kernel attached to it and adopts this binder only if that is the shell's.
+     */
+    private fun greet(token: IBinder): Boolean {
+        val data = Parcel.obtain()
+        return try {
+            token.transact(ProbeProtocol.TOKEN_HELLO, data, null, IBinder.FLAG_ONEWAY)
+        } finally {
+            data.recycle()
         }
     }
 
@@ -83,9 +81,6 @@ internal class ProbeService(
         // configuration for a monitor the supervisor starts.
         if (stopping && !stopFailed) return
         val parsed = JSONObject(config)
-        // The launch command wrote the auth token into this file; a later configure() from the app
-        // does not carry it, so keep the token that is already there for the next supervisor restart.
-        if (!parsed.has(ProbeAuth.TOKEN_KEY)) authToken()?.let { parsed.put(ProbeAuth.TOKEN_KEY, it) }
         val temp = File(configFile.parentFile, ".config.json")
         temp.writeText(parsed.toString())
         java.nio.file.Files.move(temp.toPath(), configFile.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,

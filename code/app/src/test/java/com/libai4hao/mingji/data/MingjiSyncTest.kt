@@ -360,7 +360,6 @@ class MingjiSyncTest {
         override fun readHistoricalOps(sinceTime: Long, skip: Int, max: Int): String = counts(skip)
 
         override fun protocolVersion(): Int = 28
-        override fun challenge(nonce: ByteArray): ByteArray = ByteArray(0)
         override fun attach(token: android.os.IBinder) = Unit
         override fun configure(config: String) = Unit
         override fun footprint(): String = ""
