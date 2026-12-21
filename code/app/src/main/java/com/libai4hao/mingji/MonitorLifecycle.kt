@@ -22,9 +22,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Owns the monitor's lifecycle state: whether a start or stop is under way, how many resumes are
- * waiting for the monitor to offer itself, the last problem, and the network ADB endpoint check.
- * The controller drives the actual start and stop steps; this object keeps their shared state and
- * the jobs that belong to them in one place.
+ * waiting for the monitor to offer itself, the last problem, the network ADB endpoint check and
+ * retry job, and the notice runtime state with its background update job. [MonitorSessionFlow]
+ * drives the start, resume and stop steps; the controller drives notice display; this object keeps
+ * their shared state in one place.
  */
 internal class MonitorLifecycle(private val scope: CoroutineScope) {
     data class State(val busy: Busy? = null, val awaiting: Int = 0, val problem: Problem? = null)

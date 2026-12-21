@@ -5,7 +5,6 @@ package com.libai4hao.mingji
 
 import android.util.Log
 import com.libai4hao.mingji.MonitorController.Busy
-import com.libai4hao.mingji.MonitorController.NetworkCheck
 import com.libai4hao.mingji.MonitorController.Problem
 import com.libai4hao.mingji.access.Access
 import com.libai4hao.mingji.access.AccessMethod

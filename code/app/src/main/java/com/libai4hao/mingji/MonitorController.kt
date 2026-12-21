@@ -1414,10 +1414,6 @@ class MonitorController(
         const val KEY_ALLOW_REMOVE = "allow_remove_preinstalled"
         const val KEY_EXPERT = "expert_mode"
         const val DEFAULT_SPOOL_MB = 256
-        const val CONNECT_TIMEOUT_MS = 30_000L
-        const val RESUME_DELAY_MS = 3_000L
-        const val START_TIMEOUT_MS = 15_000L
-        const val PROBE_SHELL_MS = 30_000L
         /** A background read runs three platform commands, each bounded on the monitor's side; this bounds the page. */
         const val BACKGROUND_READ_TIMEOUT_MS = 60_000L
         /** One package-manager pass over every installed app, on a phone with several hundred of them. */
