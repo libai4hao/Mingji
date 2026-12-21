@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.probe
 
+import com.libai4hao.mingji.util.ignoringFailure
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle

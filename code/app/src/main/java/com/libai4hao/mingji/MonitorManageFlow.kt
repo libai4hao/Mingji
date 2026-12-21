@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji
 
+import com.libai4hao.mingji.util.ignoringFailure
 import android.content.Context
 import android.os.Process
 import androidx.core.graphics.drawable.toBitmap

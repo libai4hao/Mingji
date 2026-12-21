@@ -3,7 +3,7 @@
 
 package com.libai4hao.mingji.ui
 
-import com.libai4hao.mingji.ignoringFailure
+import com.libai4hao.mingji.util.ignoringFailure
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer

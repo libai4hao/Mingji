@@ -93,16 +93,25 @@ class RepositoryContractsTest(unittest.TestCase):
                  "class TwoTest {\n    @Test\n    fun a() {}\n}\n")
         self.put(Path("code/core/adb/src/test/java/com/libai4hao/mingji/adb/ThreeTest.kt"),
                  "class ThreeTest {\n    @Test\n    fun a() {}\n    @Test\n    fun b() {}\n    @Test\n    fun c() {}\n}\n")
-        self.put(Path("docs/CODE_MAP.md"), "测试合计 6 例（`:app` 2 例、`:core:probe` 1 例、`:core:adb` 3 例）\n")
-        self.put(Path("docs/PRD.md"), "当前 6 例单测 0 失败\n")
-        self.assertEqual(list(test_count_errors(self.root)), [])
-        self.put(Path("docs/CODE_MAP.md"), "测试合计 7 例（`:app` 2 例、`:core:probe` 1 例、`:core:adb` 3 例）\n")
-        self.assertIn("says 7 tests", "\n".join(test_count_errors(self.root)))
-        self.put(Path("docs/CODE_MAP.md"), "测试合计 6 例（`:app` 2 例、`:core:probe` 2 例、`:core:adb` 3 例）\n")
+        self.put(Path("code/core/util/src/test/java/com/libai4hao/mingji/util/FourTest.kt"),
+                 "class FourTest {\n    @Test\n    fun a() {}\n}\n")
+        self.put(Path("docs/CODE_MAP.md"),
+                 "测试合计 7 例（`:app` 2 例、`:core:probe` 1 例、`:core:adb` 3 例、`:core:util` 1 例）\n")
         self.put(Path("docs/PRD.md"), "当前 7 例单测 0 失败\n")
+        self.assertEqual(list(test_count_errors(self.root)), [])
+        self.put(Path("docs/CODE_MAP.md"),
+                 "测试合计 8 例（`:app` 2 例、`:core:probe` 1 例、`:core:adb` 3 例、`:core:util` 1 例）\n")
+        self.assertIn("says 8 tests", "\n".join(test_count_errors(self.root)))
+        self.put(Path("docs/CODE_MAP.md"),
+                 "测试合计 7 例（`:app` 2 例、`:core:probe` 2 例、`:core:adb` 3 例、`:core:util` 1 例）\n")
+        self.put(Path("docs/PRD.md"), "当前 8 例单测 0 失败\n")
         errors = "\n".join(test_count_errors(self.root))
         self.assertIn("`:core:probe` says 2 tests", errors)
-        self.assertIn("docs/PRD.md: says 7 tests", errors)
+        self.assertIn("docs/PRD.md: says 8 tests", errors)
+        self.put(Path("docs/CODE_MAP.md"),
+                 "测试合计 9 例（`:app` 2 例、`:core:probe` 2 例、`:core:adb` 3 例、`:core:util` 2 例）\n")
+        self.put(Path("docs/PRD.md"), "当前 9 例单测 0 失败\n")
+        self.assertIn("`:core:util` says 2 tests", "\n".join(test_count_errors(self.root)))
 
     def test_each_locale_needs_names_and_both_forms_of_traced_method_lookup_are_supported(self):
         assets = APP / "src/main/assets/rules/access_categories.json"

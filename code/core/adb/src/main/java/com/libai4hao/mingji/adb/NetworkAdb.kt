@@ -33,6 +33,7 @@ class NetworkAdb(
     }
 
     private val prefs = context.getSharedPreferences("mingji_network_adb", Context.MODE_PRIVATE)
+    private val adbKeyProtector = AndroidKeystoreAdbKeyProtector()
     private val _savedPort = MutableStateFlow(prefs.getInt("port", 0).takeIf { it in 1..65535 })
     val savedPort = _savedPort.asStateFlow()
     private val mutex = Mutex()
@@ -57,7 +58,7 @@ class NetworkAdb(
         mutex.withLock {
             val key = try {
                 AirAdbKey.loadOrCreate(File(context.filesDir, "adb_key"), File(context.filesDir, "adb_key.pub"),
-                    replaceInvalidKey = true) { error ->
+                    adbKeyProtector, replaceInvalidKey = true) { error ->
                     log.event("network ADB rebuilding invalid local key: ${error.diagnostic}")
                 }
             } catch (error: IOException) {

@@ -27,3 +27,4 @@ rootProject.name = "Mingji"
 include(":app")
 include(":core:adb")
 include(":core:probe")
+include(":core:util")

@@ -35,4 +35,4 @@
 - **允许下降**：数量下降时无需保留旧数字，可在本次提交或随后的文档提交中更新本表。
 - **工具链/依赖升级导致漂移**：AGP、Gradle、Kotlin、Compose BOM 或依赖升级后，`NewerVersionAvailable`/`OldTargetApi` 等计数可能变化；在升级同一提交中重跑 lint，并把上表与版本行更新为新基线，写明原因。
 - **不追求清零**：存量风格提示与版本升级提示不阻塞改动；新代码不应引入 `UseKtx`、`ModifierParameter`、`AutoboxingStateCreation` 等可避免的问题。
-- **基线之外**：`lintRelease` 0 error 是发布前硬门槛；`check_repository.py`、三模块单测与真机验证要求见 [PRD](PRD.md) 第 9 节与 [CONTRIBUTING](../CONTRIBUTING.md)。
+- **基线之外**：`lintRelease` 0 error 是发布前硬门槛；`check_repository.py`、四模块单测与真机验证要求见 [PRD](PRD.md) 第 9 节与 [CONTRIBUTING](../CONTRIBUTING.md)。

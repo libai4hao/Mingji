@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.adb
 
+import com.libai4hao.mingji.util.ignoringFailure
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
@@ -215,11 +216,13 @@ class AirModePairingManager(
         }.onFailure { log.event("could not observe Wireless debugging availability: ${it.javaClass.simpleName}") }
     }
 
+    private val adbKeyProtector = AndroidKeystoreAdbKeyProtector()
+
     private fun privateKeyFile(): File = File(context.filesDir, "adb_key")
     private fun publicKeyFile(): File = File(context.filesDir, "adb_key.pub")
 
     private fun loadOrCreateAdbKey(replaceInvalidKey: Boolean = false): AirAdbKey =
-        AirAdbKey.loadOrCreate(privateKeyFile(), publicKeyFile(), replaceInvalidKey) { error ->
+        AirAdbKey.loadOrCreate(privateKeyFile(), publicKeyFile(), adbKeyProtector, replaceInvalidKey) { error ->
             log.event("local ADB key rejected: ${error.diagnostic}")
         }
 

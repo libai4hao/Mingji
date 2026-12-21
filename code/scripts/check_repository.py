@@ -21,6 +21,7 @@ READMES = Path("docs/readme")
 APP = Path("code/app")
 ADB = Path("code/core/adb")
 PROBE = Path("code/core/probe")
+UTIL = Path("code/core/util")
 KOTLIN = Path("src/main/java/com/libai4hao/mingji")
 STORE = APP / KOTLIN / "data/MingjiStore.kt"
 PROTOCOL = PROBE / KOTLIN / "probe/ProbeProtocol.kt"
@@ -220,7 +221,8 @@ def native_provenance_errors(root):
             yield f"{path}: SHA-256 differs from libadb provenance.json"
 
 
-TEST_DIRS = {"app": APP / "src/test", "core:probe": PROBE / "src/test", "core:adb": ADB / "src/test"}
+TEST_DIRS = {"app": APP / "src/test", "core:probe": PROBE / "src/test", "core:adb": ADB / "src/test",
+             "core:util": UTIL / "src/test"}
 TEST_ANNOTATION = re.compile(r"^\s*@Test\b", re.MULTILINE)
 
 

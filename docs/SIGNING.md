@@ -53,7 +53,7 @@ Android 只允许同一签名（或 APK Signature Scheme v3 轮换链）的包�
 
 ### 4.2 明迹自身的约束（轮换前必须先解决）
 
-1. **应用内更新校验会拒绝轮换包**：`Updates` 安装前用 `sameSigners(installed.signingInfo.apkContentsSigners, candidate.signingInfo.apkContentsSigners)` 比较当前 signer。轮换后的候选包当前 signer 是新证书，而设备上已安装的是旧证书 → 现有版本会拒绝把新包交给系统安装器（系统安装器本身认可 lineage，但明迹先挡下了）。
+1. **应用内更新校验会拒绝轮换包**：`Updates` 安装前用 `sameSigners(installed.signingInfo.apkContentsSigners, candidate.signingInfo.apkContentsSigners)` 比较当前 signer。轮换后的候选包当前 signer 是新证书，而设备上已安装的是旧证书 → 现有版本会拒绝把新包交给系统安装器（系统安装器本身认可 lineage，但明迹先挡下了）。具体位置与可用 API 见 4.5。
    - 前置改动：先用旧密钥发布一版「识别 `signingInfo.signingCertificateHistory`（past signing certificates）与 lineage」的校验更新；
    - 只装了更早版本的用户，仍无法通过应用内更新跨到轮换版（需要系统安装器直接安装）；因此轮换前要留出足够时间让用户升到兼容版本。
 2. **发布工具与清单字段**：`release.py verify-apk` 目前要求 `apksigner verify --print-certs` 输出单一 signer 且等于 `SIGNING_CERT_SHA256`；轮换产物在 `apksigner` 中的 signer 展示、`release.json` 的 `signing_certificate_sha256` 字段以及 `check_repository.py` 的契约都要先实测确认并更新。
@@ -75,6 +75,37 @@ Android 只允许同一签名（或 APK Signature Scheme v3 轮换链）的包�
 - lineage 未归档 → 下一次轮换断链；
 - 轮换与包名变更、数据库降级等同时进行 → 用户必然重装且难以定位原因；
 - 轮换期间忘记更新 `SIGNING_CERT_SHA256` → 发布验证失败（可在 CI 阶段拦截，不会发出错包）。
+
+### 4.5 代码级兼容性核对（2026-12-21）
+
+本轮逐处核对了仓库内所有使用 APK 签名身份的地方。**除应用内更新外，其余链路无需修改即可处理 v3 轮换产物；前置改动集中在 `Updates.kt`、发布脚本和发布清单的信任锚上。** 以下为静态核对结果，尚未用带 lineage 的测试 APK 在设备上实测。
+
+| 位置 | 现状 | 轮换影响 | 处理 |
+| --- | --- | --- | --- |
+| `code/app/.../update/Updates.kt`：`isUpgradeOfThisApp` / `sameSigners` | 比较已安装与候选 APK 的 `apkContentsSigners` 指纹集合，要求完全相等且非空；`sameSigners` 目前没有直接单测（`UpdateFlowTest` 注入 `verifyDownloaded` 绕过该判定） | 旧版本拒绝已轮换的新包（轮换后 `apkContentsSigners` 是新证书）；这是 4.2 第 1 条的具体位置 | 轮换前必须发一版兼容校验，规则见 4.5.1；把判定抽成可用 JVM 单测覆盖的纯函数 |
+| `PackageManager.hasSigningCertificate(pkg, cert, CERT_INPUT_SHA256)` | 未使用 | 只能查询**已安装包**的签名历史，不能直接检查下载下来的候选 APK，无法替代候选包判定 | 不用于候选包；可用于安装后回读或诊断「已安装包是否包含旧证书」 |
+| `code/core/probe/.../BackupIntegrity.kt`、`ProbeService.reinstall`、`AppBackups.kt` | 备份清单记录已安装包的 `apkContentsSigners` 指纹；恢复前校验归档 APK 的 `apkContentsSigners` 指纹，安装后回读的也是 `apkContentsSigners`；三处针对同一组 APK 的当前签名者 | v3 轮换 APK 的 `apkContentsSigners` 是当前（最新）证书，三处一致，不会因第三方应用轮换而失配 | 不需要改动；保持只记 `apkContentsSigners`，不要把历史证书混进 `signerSha256` |
+| `code/app/.../data/AppProfile.kt`：`signers()` | 单签名者时读取 `signingCertificateHistory`，多签名者时读取 `apkContentsSigners` | 已展示当前证书与历史证书，轮换后不丢信息 | 不需要改动 |
+| `code/scripts/release.py verify_apk` | `apksigner verify --verbose --print-certs` 后要求 `Signer #N certificate SHA-256 digest` 恰好一条且等于 `SIGNING_CERT_SHA256` | 带 lineage 的 APK 在 `apksigner --print-certs` 中的输出（是否列全部签名者、如何显示 lineage）未实测；按「恰好一条 signer」的现状很可能拒绝轮换包 | 轮换前用 build-tools 37.0.0 的 `apksigner` 对带 `--lineage` 的测试 APK 实测输出，显式校验 lineage 链（旧证书→新证书），并在 `release.json` 记录新证书指纹与 lineage 摘要 |
+| `.github/workflows/release.yml`：签名步骤 | `apksigner sign --ks ... --ks-key-alias ...`，无 `--lineage`；secrets 只有 keystore、alias、两个密码，`SIGNING_CERT_SHA256` 在 repository variable | 没有 lineage 直接用新密钥签名等于丢失密钥；需为轮换引入 lineage 文件 secret 与 `--lineage` 参数 | 轮换前新增 lineage 的 secret（如 `SIGNING_LINEAGE_BASE64`）与签名参数；在此之前继续禁止用新密钥直接发布 |
+| `code/scripts/release.py verify_published` + `.github/workflows/publish-release.yml` | 发布后校验用 main 上已有的 `docs/release.json`（`--trusted`）钉住 `package` 与 `signing_certificate_sha256`；`check_repository.py` 校验清单与 `docs/download-pages.json` | 轮换版 `release.json` 的 `signing_certificate_sha256` 是新证书，与 main 上旧清单不同 → `verify-published` 会拒绝；这是阻止「换签名身份」的锚，也必须在轮换时显式放行一次 | 轮换前设计显式轮换锚（例如在清单或仓库中记录由旧证书签发的新指纹/lineage 摘要，`verify_published` 校验新指纹等于该锚），不能简单删掉 `--trusted` |
+| `Updates.ReleaseManifest.parse` | 只校验 `release.json` 的 tag、版本、包名、APK 名、大小、SHA-256 与两语说明，不校验 `signing_certificate_sha256` 字段 | 清单里的指纹字段仅供发布工具和信任锚使用；应用内真正比对的是 APK 自身签名 | 轮换兼容判定不依赖清单字段；保留字段供发布链与审计 |
+| `docs/ARCHITECTURE.md` / `SECURITY.md` | 更新包校验描述为「包名与签名校验」 | 轮换后需补充「签名身份（含 v3 lineage）」的准确表述 | 与兼容版同批更新 |
+
+#### 4.5.1 若将来做轮换：应用内候选包判定建议
+
+- 已安装侧读取 `installed.signingInfo`，候选侧读取 `candidate.signingInfo`（`getPackageArchiveInfo(..., GET_SIGNING_CERTIFICATES)`）。
+- 维持现有严格路径：`candidate.hasMultipleSigners() == false` 且 `installed.apkContentsSigners` 与 `candidate.apkContentsSigners` 完全相等 → 接受（未轮换时行为不变）。
+- 仅当候选包满足 `candidate.hasPastSigningCertificates() == true`、`!candidate.hasMultipleSigners()`，且 `candidate.signingCertificateHistory`（当前证书在前、历史证书随后）包含已安装的当前签名者时，才接受轮换；版本号仍需单调递增、包名仍需一致。
+- 多签名者组合的 v3.1 lineage、以及 `getPackageArchiveInfo` 对归档 APK 返回的 history 是否已由系统校验证书链，必须先在 Android 15–17 设备上用带 `apksigner --lineage` 的测试包实测确认；未确认前一律按拒绝处理（fail closed）。即使应用内判定偏宽，系统安装器仍会在安装时复核 v3 lineage；应用内校验只是提前拒绝并避免误把不匹配的包交给安装器。
+- 把判定写成不依赖 Android 类的纯函数并补单测（当前 `sameSigners` 没有直接单测），覆盖：未轮换同证书接受、不同证书拒绝、空签名拒绝、候选带合法历史接受、历史不含已安装证书拒绝、多签名者拒绝。
+
+#### 4.5.2 结论与触发条件
+
+- **现在不做轮换实现**：当前 `minSdk 30` 与单一自签密钥下，正常升级不依赖轮换；轮换的收益只在「计划换密钥」或「旧密钥泄露后仍想保住覆盖安装」时才体现，而一旦执行就必须先发兼容版本并守住 lineage，步骤不可逆。
+- **先做（维持现状即可）**：第 3 节离线备份与年度恢复演练；`SIGNING_CERT_SHA256` 只放在 GitHub repository variable，不写进代码或清单模板。
+- **真要轮换时按顺序做**：① 把 4.5.1 的纯函数判定与单测合入，用旧密钥发布至少一个版本并等待用户升级覆盖；② 用 `apksigner rotate` 生成 lineage 文件并离线备份；③ 改造 `release.yml` / `verify_apk` 支持 `--lineage` 与 lineage 显式校验；④ 设计并落地 `verify_published` 的显式轮换锚；⑤ 真机走通「旧版应用内更新 → 轮换版」「系统安装器覆盖安装」「备份恢复回读」三条路径。
+- **不建议做的捷径**：直接删掉 `sameSigners` 或 `verify_published` 的证书固定、只用 `hasSigningCertificate` 替代候选包校验、或未带 lineage 直接换密钥。
 
 ## 5. 相关文件
 

@@ -54,4 +54,4 @@ jobs:
         # ship a release that crashes.
         # lintRelease is the task the lint baseline (docs/LINT_BASELINE.md) is measured with, so CI
         # runs the same variant instead of lintDebug.
-        run: ./gradlew --no-daemon :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease
+        run: ./gradlew --no-daemon :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :core:util:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease

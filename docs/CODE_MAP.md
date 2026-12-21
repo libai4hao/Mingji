@@ -12,6 +12,7 @@ Mingji/
 │   ├── app/                    # 应用：界面、数据库、判定、导出、更新（Android application）
 │   ├── core/probe/             # 以 shell 身份运行的探针（Android library，含 AIDL 与单测）
 │   ├── core/adb/               # 无线调试配对、mDNS 发现与连接（Android library，含 libadb.so）
+│   ├── core/util/              # 跨模块共享的小工具（Android library，含单测）
 │   ├── third_party/libadb/     # libadb 原生库的来源、构建脚本与溯源记录
 │   ├── scripts/                # 仓库契约与发布脚本（Python）
 │   ├── gradle/                 # 版本目录 libs.versions.toml
@@ -30,9 +31,10 @@ Mingji/
 |---|---|---|---|
 | `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，477 例 |
 | `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，180 例 |
-| `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，117 例 |
+| `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，120 例 |
+| `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：尽力而为的 `ignoringFailure`（普通与接收者两种形式） | `src/test`，2 例 |
 
-测试合计 774 例（CI 运行三模块的 `testDebugUnitTest`：`:app` 477 例、`:core:probe` 180 例、`:core:adb` 117 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 779 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 477 例、`:core:probe` 180 例、`:core:adb` 120 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -171,7 +173,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 分组 | 文件与职责 |
 |---|---|
 | 配对编排 | `AirModePairingManager.kt`（约 815 行：配对、发现、通知、重连、持久化与恢复的总编排）；`AdbConnectAttempt.kt`（一次开 shell 尝试：候选端点顺序、密钥、健康/身份校验、回环端口核对，带代际守卫）；`AdbConnectAttempt` 的纯规则在 `AirAdbPortPolicy.kt` / `AirAdbConnectionFailurePolicy.kt` |
-| 协议与密钥 | `AirPairingClient.kt`（ADB 无线配对协议：TLS → keying material → SPAKE2 → PeerInfo）；`AirAdbClient.kt`（ADB 连接/认证/shell 命令与退出码）；`AirAdbKey.kt`（ADB 密钥生成与签名）；`AirAdbKey`/`libadb.so` 与 `third_party/libadb` 溯源对应 |
+| 协议与密钥 | `AirPairingClient.kt`（ADB 无线配对协议：TLS → keying material → SPAKE2 → PeerInfo）；`AirAdbClient.kt`（ADB 连接/认证/shell 命令与退出码）；`AirAdbKey.kt`（ADB 密钥生成与签名）；`AdbKeyProtector.kt` / `AndroidKeystoreAdbKeyProtector.kt`（私钥以 Android Keystore 的 AES-256-GCM 密钥封装存储，旧 PEM 原地迁移）；`AirAdbKey`/`libadb.so` 与 `third_party/libadb` 溯源对应 |
 | 发现 | `AirMdnsDiscovery.kt`（Android 14+ 用 `registerServiceInfoCallback`，11–13 回落 `resolveService`）；`PairingSearch.kt`（配对对话框搜索生命周期：实例、重扫节奏、代际守卫）；`PairingSearchRules`（同文件） |
 | 状态与信任 | `PairingStateMachine.kt`（纯状态机）；`PairingTrust.kt`（配对信任与端口记忆）；`LoopbackRecords.kt`（本机端口记录与 `LoopbackPortRules`、`LoopbackAdbPort.kt`）；`EarlyConnectWatch.kt`（配对期间旁听连接广播，只观察不开 TCP）；`PairingLog.kt` |
 | 网络调试 | `NetworkAdb.kt`（连接本机已开启的经典 ADB 端口，不改 adbd）；`PortOwner.kt`（`ConnectivityManager.getConnectionOwnerUid` 判断对端是否普通应用，`isAnotherApp` 排除自身与 root/shell） |
@@ -204,7 +206,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | `code/scripts/test_release.py` | `release.py` 发布辅助函数的单测 |
 | `code/gradle/libs.versions.toml` | 依赖版本目录（Compose、Kotlin、AGP、Robolectric、Conscrypt/Shizuku 等） |
 | `code/app/build.gradle.kts` | 签名、`abiFilters arm64-v8a`、NDK `28.2.13676358`、CMake `3.22.1`、`BuildConfig.REPOSITORY` 等 |
-| `.github/workflows/ci.yml` | 每次 push/PR：Python 契约单测与 `check_repository.py` → Temurin 17 → `:core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease` |
+| `.github/workflows/ci.yml` | 每次 push/PR：Python 契约单测与 `check_repository.py` → Temurin 17 → `:core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :core:util:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease` |
 | `.github/workflows/release.yml` | 标签发布流水线（release.py 配合的正式发布构建；构建签名 APK、生成 release.json 与说明并上传到 Release 资产） |
 | `.github/workflows/publish-release.yml` | 发布草稿公开后（或手动带 tag）：校验 Release 资产里的 APK 与清单，把 `mingji.apk` 与 `release.json` 放进 `release-assets` 分支同一个提交，提交 `docs/release.json` 并校验契约，清理 jsDelivr 缓存 |
 
@@ -212,7 +214,8 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 - `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`、`ManageFlowTest`（经控制器驱动 `MonitorManageFlow`：调用、备份失败不触达监控、丢答复回读、审计、无监控不启动、未提供的动作不触达监控）、`ManageHardListTest`（探针硬名单与 `manage.json` 一致）、`MonitorControllerConstructionTest`、`MonitorFlowTest`（假探针 + 内存假存储驱动刷新/会话/实时重建/一次管理动作）；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录、恢复、通知状态与设置页说明选择；`update/` 覆盖版本比较、镜像/下载页解析与发布清单，以及注入假网络后的检查→下载→`Range` 续传→校验整条流程（`UpdateFlowTest`）；`ui/OpenedLogsTest`。
 - `code/core/probe/src/test/.../probe/`：探针启动命令、spool、AppOps 解析（discrete/history/table）、事件日志、连接与包元数据、备份完整性、包 dump/权限/保护、SystemRemoval、包管理命令判定与假 shell 驱动下的回读分支（`PackageCommandChecksTest`）、ProtoCursor 等。
-- `code/core/adb/src/test/.../adb/`：配对状态机、配对决策/报文、信任、搜索规则、mDNS 解析、回环端口、密钥、连接失败策略、ADB shell 回复等。
+- `code/core/adb/src/test/.../adb/`：配对状态机、配对决策/报文、信任、搜索规则、mDNS 解析、回环端口、密钥（含 Keystore 封装文件的读写、旧 PEM 迁移与拒绝路径）、连接失败策略、ADB shell 回复等。
+- `code/core/util/src/test/.../util/`：`IgnoringFailureTest`（共享 helper 的普通与接收者形式）。
 
 常用校验命令见 [CONTRIBUTING](../CONTRIBUTING.md)「构建与测试」；Windows 下需显式指定 JDK 17（如 `JAVA_HOME`）并运行 `.\gradlew.bat`。
 

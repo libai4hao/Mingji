@@ -113,6 +113,7 @@ class AirAdbKey private constructor(
         private const val KEY_LENGTH_BYTES = KEY_LENGTH_BITS / 8
         private const val KEY_LENGTH_WORDS = KEY_LENGTH_BYTES / 4
         private const val PUBLIC_KEY_STRUCT_SIZE = 524
+        private const val SEALED_HEADER = "MINGJI-ADB-KEY-V1"
         private val base64MimeEncoder = Base64.getMimeEncoder(64, "\n".toByteArray(Charsets.UTF_8))
 
         private data class KeyMaterial(val privateKey: PrivateKey, val publicKey: RSAPublicKey)
@@ -121,18 +122,19 @@ class AirAdbKey private constructor(
         internal fun loadOrCreate(
             privateKeyFile: File,
             publicKeyFile: File,
+            protector: AdbKeyProtector,
             replaceInvalidKey: Boolean = false,
             onRejectedKey: (InvalidAdbPrivateKeyException) -> Unit = {}
         ): AirAdbKey {
             val keys = if (!privateKeyFile.exists()) {
-                generate(privateKeyFile)
+                generate(privateKeyFile, protector)
             } else {
                 try {
-                    readPrivateKey(privateKeyFile)
+                    readPrivateKey(privateKeyFile, protector)
                 } catch (error: InvalidAdbPrivateKeyException) {
                     onRejectedKey(error)
                     if (!replaceInvalidKey) throw error
-                    generate(privateKeyFile)
+                    generate(privateKeyFile, protector)
                 }
             }
             val publicFileBytes = adbPublicKeyFileBytes(keys.publicKey)
@@ -143,7 +145,7 @@ class AirAdbKey private constructor(
             return AirAdbKey(keys.privateKey, keys.publicKey, publicFileBytes + 0.toByte())
         }
 
-        private fun generate(privateKeyFile: File): KeyMaterial {
+        private fun generate(privateKeyFile: File, protector: AdbKeyProtector): KeyMaterial {
             val bytes = try {
                 KeyPairGenerator.getInstance("RSA").apply { initialize(KEY_LENGTH_BITS) }
                     .generateKeyPair().private.encoded
@@ -154,32 +156,84 @@ class AirAdbKey private constructor(
             } catch (error: IllegalArgumentException) {
                 throw InvalidAdbPrivateKeyException("generate RSA key", error)
             } ?: throw InvalidAdbPrivateKeyException("RSA provider did not export a private key")
-            // Check the exact bytes that future starts will read before replacing the stored key.
-            val keys = decodePrivateKey(bytes)
-            privateKeyFile.parentFile?.mkdirs()
-            val encoded = base64MimeEncoder.encodeToString(bytes)
-            val temporary = File.createTempFile("adb-key-", ".tmp", privateKeyFile.parentFile)
             try {
-                temporary.writeText("-----BEGIN PRIVATE KEY-----\n$encoded\n-----END PRIVATE KEY-----", Charsets.UTF_8)
-                Files.move(temporary.toPath(), privateKeyFile.toPath(),
+                // Check the exact bytes that future starts will read before replacing the stored key.
+                val keys = decodePrivateKey(bytes)
+                writeSealedKey(privateKeyFile, bytes, protector)
+                return keys
+            } finally {
+                Arrays.fill(bytes, 0)
+            }
+        }
+
+        private fun readPrivateKey(file: File, protector: AdbKeyProtector): KeyMaterial {
+            val text = file.readText(Charsets.UTF_8)
+            if (text.startsWith(SEALED_HEADER)) {
+                val encoded = text.substring(SEALED_HEADER.length).filterNot { it.isWhitespace() }
+                val sealed = try {
+                    Base64.getDecoder().decode(encoded)
+                } catch (error: IllegalArgumentException) {
+                    throw InvalidAdbPrivateKeyException("Base64", error)
+                }
+                val plain = try {
+                    protector.unprotect(sealed)
+                } catch (error: Exception) {
+                    throw InvalidAdbPrivateKeyException("unseal", error)
+                }
+                return try {
+                    decodePrivateKey(plain)
+                } finally {
+                    Arrays.fill(plain, 0)
+                }
+            }
+            val bytes = try {
+                Base64.getDecoder().decode(
+                    text.replace("-----BEGIN PRIVATE KEY-----", "")
+                        .replace("-----END PRIVATE KEY-----", "")
+                        .filterNot { it.isWhitespace() }
+                )
+            } catch (error: IllegalArgumentException) {
+                throw InvalidAdbPrivateKeyException("Base64", error)
+            }
+            try {
+                val keys = decodePrivateKey(bytes)
+                // Keys written before sealing existed are sealed in place, keeping the same ADB identity.
+                // A failed seal leaves the old file untouched.
+                writeSealedKey(file, bytes, protector)
+                return keys
+            } finally {
+                Arrays.fill(bytes, 0)
+            }
+        }
+
+        private fun writeSealedKey(file: File, bytes: ByteArray, protector: AdbKeyProtector) {
+            val sealed = try {
+                protector.protect(bytes)
+            } catch (error: Exception) {
+                throw InvalidAdbPrivateKeyException("seal", error)
+            }
+            val roundTrip = try {
+                protector.unprotect(sealed)
+            } catch (error: Exception) {
+                throw InvalidAdbPrivateKeyException("seal", error)
+            }
+            try {
+                if (!roundTrip.contentEquals(bytes)) {
+                    throw InvalidAdbPrivateKeyException("seal: round trip mismatch")
+                }
+            } finally {
+                Arrays.fill(roundTrip, 0)
+            }
+            file.parentFile?.mkdirs()
+            val encoded = base64MimeEncoder.encodeToString(sealed)
+            val temporary = File.createTempFile("adb-key-", ".tmp", file.parentFile)
+            try {
+                temporary.writeText("$SEALED_HEADER\n$encoded\n", Charsets.UTF_8)
+                Files.move(temporary.toPath(), file.toPath(),
                     StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } finally {
                 temporary.delete()
             }
-            return keys
-        }
-
-        private fun readPrivateKey(file: File): KeyMaterial {
-            val encoded = file.readText(Charsets.UTF_8)
-                .replace("-----BEGIN PRIVATE KEY-----", "")
-                .replace("-----END PRIVATE KEY-----", "")
-                .filterNot { it.isWhitespace() }
-            val bytes = try {
-                Base64.getDecoder().decode(encoded)
-            } catch (error: IllegalArgumentException) {
-                throw InvalidAdbPrivateKeyException("Base64", error)
-            }
-            return decodePrivateKey(bytes)
         }
 
         private fun decodePrivateKey(bytes: ByteArray): KeyMaterial {

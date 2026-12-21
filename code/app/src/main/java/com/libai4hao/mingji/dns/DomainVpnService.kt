@@ -3,7 +3,7 @@
 
 package com.libai4hao.mingji.dns
 
-import com.libai4hao.mingji.ignoringFailure
+import com.libai4hao.mingji.util.ignoringFailure
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context

@@ -32,7 +32,7 @@ cd code
 
 ```sh
 cd code
-./gradlew :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease
+./gradlew :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :core:util:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
 
 涉及监测行为的改动请在真机上验证，并在 PR 里写明机型、系统版本和连接方式；构建通过不等于功能可用。
@@ -57,6 +57,7 @@ python3 scripts/check_repository.py --base origin/main
 | `code/app/src/main/assets/rules` | 判定规则：类别（`access_categories.json`）、提醒（`attention.json`）、应用管理的保护名单（`manage.json`） |
 | `code/core/probe` | 以 shell 身份运行的监测服务及其 AIDL 接口 |
 | `code/core/adb` | 无线调试配对与连接 |
+| `code/core/util` | 跨模块共享的小工具（尽力而为的 `ignoringFailure` 等） |
 | `code/third_party/libadb` | 配对所用原生库的来源与构建记录 |
 
 文件级代码地图见 [docs/CODE_MAP.md](docs/CODE_MAP.md)，产品需求见 [docs/PRD.md](docs/PRD.md)，架构与数据口径见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [docs/DATA_MODEL.md](docs/DATA_MODEL.md)。
@@ -135,7 +136,7 @@ Before opening a pull request, run the same checks as CI:
 
 ```sh
 cd code
-./gradlew :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease
+./gradlew :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :core:util:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
 
 Changes to monitoring behaviour should be tried on a real phone; say which model, system version and connection method in the pull request. A passing build alone does not show that a feature works.
@@ -160,6 +161,7 @@ The database and spool-sync tests run on the Android runtime Robolectric provide
 | `code/app/src/main/assets/rules` | Rules: categories (`access_categories.json`), attention items (`attention.json`), apps protected from management (`manage.json`) |
 | `code/core/probe` | The monitor that runs as the shell user, and its AIDL interface |
 | `code/core/adb` | Wireless debugging pairing and connection |
+| `code/core/util` | Small shared helpers (best-effort `ignoringFailure` and the like) |
 | `code/third_party/libadb` | Source and build records for the native pairing library |
 
 The file-by-file code map is [docs/CODE_MAP.md](docs/CODE_MAP.md), the product requirements are in [docs/PRD.md](docs/PRD.md), and the architecture and data model are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DATA_MODEL.md](docs/DATA_MODEL.md).

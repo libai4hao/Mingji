@@ -19,6 +19,7 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    implementation(project(":core:util"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.conscrypt.android)
     implementation(libs.kotlinx.coroutines.android)

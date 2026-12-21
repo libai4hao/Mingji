@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.adb
 
+import com.libai4hao.mingji.util.ignoringFailure
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities

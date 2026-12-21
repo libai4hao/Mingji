@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji
 
+import com.libai4hao.mingji.util.ignoringFailure
 import android.os.SystemClock
 import android.util.AtomicFile
 import com.libai4hao.mingji.data.ShellCatalog

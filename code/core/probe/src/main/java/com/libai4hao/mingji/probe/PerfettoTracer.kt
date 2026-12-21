@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.probe
 
+import com.libai4hao.mingji.util.ignoringFailure
 import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File

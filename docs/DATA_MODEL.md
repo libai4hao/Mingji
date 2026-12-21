@@ -6,7 +6,7 @@
 
 - 数据库：应用私有目录 `mingji.db`，当前版本 **13**（`MingjiStore.VERSION`）。
 - 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件，App 读过即删。
-- 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件。
+- 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件；私钥文件 `adb_key` 存的是由 Android Keystore 内 AES-256-GCM 密钥封装的密文（`MINGJI-ADB-KEY-V1` 头加 Base64），公钥在 `adb_key.pub`，旧版明文 PEM 首次加载时原地迁移。
 - 卸载备份：为「恢复已卸载应用」保留的安装包，写在应用外部文件目录 `getExternalFilesDir/backups/<包名>/`（`AppBackups.kt`），因为恢复时要由 shell 身份的探针读取并安装；权威的恢复清单仍在应用私有目录。
 - 其余数据不写入外部存储，不设云端备份（`allowBackup=false`）。
 

@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.probe
 
+import com.libai4hao.mingji.util.ignoringFailure
 import org.json.JSONObject
 
 /**

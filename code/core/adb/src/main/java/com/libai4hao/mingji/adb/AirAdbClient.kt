@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.adb
 
+import com.libai4hao.mingji.util.ignoringFailure
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException

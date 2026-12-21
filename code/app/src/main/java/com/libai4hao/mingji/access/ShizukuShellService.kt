@@ -3,7 +3,7 @@
 
 package com.libai4hao.mingji.access
 
-import com.libai4hao.mingji.ignoringFailure
+import com.libai4hao.mingji.util.ignoringFailure
 import android.os.Process
 import androidx.annotation.Keep
 import com.libai4hao.mingji.access.IShizukuShellService.ERROR_EXECUTE

@@ -3,7 +3,7 @@
 
 package com.libai4hao.mingji.data
 
-import com.libai4hao.mingji.ignoringFailure
+import com.libai4hao.mingji.util.ignoringFailure
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
