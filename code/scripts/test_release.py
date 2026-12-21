@@ -77,5 +77,25 @@ class PublishedReleaseTest(unittest.TestCase):
             release.verify_published("v1.2.3", path, apk, self.trusted_manifest(path.parent))
 
 
+class SignerDigestTest(unittest.TestCase):
+    def test_old_and_scheme_qualified_signer_lines_both_parse(self):
+        digest = "a" * 64
+        old = f"Signer #1 certificate SHA-256 digest: {digest.upper()}\n"
+        new = (
+            "Number of signers: 1\n"
+            f"V2 Signer: certificate SHA-256 digest: {digest}\n"
+            f"V3.0 Signer: certificate SHA-256 digest: {digest}\n"
+        )
+        self.assertEqual({digest}, release.signer_digests(old))
+        self.assertEqual({digest}, release.signer_digests(new))
+
+    def test_a_second_signer_or_no_sha256_is_not_hidden(self):
+        self.assertEqual({"a" * 64, "b" * 64}, release.signer_digests(
+            f"V3.0 Signer: certificate SHA-256 digest: {'a' * 64}\n"
+            f"V3.0 Signer: certificate SHA-256 digest: {'b' * 64}\n"))
+        self.assertEqual(set(), release.signer_digests(
+            "V3.0 Signer: certificate SHA-1 digest: 93466abf4522246eb5e077d0d837d35e40eda068\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

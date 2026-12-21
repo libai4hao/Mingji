@@ -70,6 +70,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - The interrupted-monitoring card for Wireless debugging now names the usual causes (Wi‑Fi disconnected or switched, Wireless debugging turned off, or the debugging service stopped) and offers one-tap entries to Wireless debugging and, when USB debugging is off, USB debugging. The stop-in-progress message says the wait is at most 30 seconds, and the attention detail page explains that tapping an app leads to its restriction, permission, network, disable and uninstall actions.
 
+- Release verification now reads both the older `Signer #1` certificate lines and the scheme-qualified `V2 Signer:` / `V3.0 Signer:` lines printed by build-tools 37 `apksigner`, so the 0.17.0 release workflow signs and verifies its APK with the new tools.
+
 ## [0.16.2] - 2026-12-17
 
 - Update downloads now try the jsDelivr-hosted `mingji.apk` mirror first and fall back to the GitHub Release asset; a connection that drops keeps the bytes already received so the next attempt resumes with an HTTP `Range` request, and the file still has to match the manifest's size, SHA-256, package name, version code and signing key before reaching the installer. The installer intent also carries the read grant in `ClipData` for OEM installers that hand the file to a second stage.

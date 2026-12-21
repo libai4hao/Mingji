@@ -184,6 +184,14 @@ def file_digest(path):
     return hasher.hexdigest()
 
 
+def signer_digests(report):
+    """Every signer certificate SHA-256 printed by apksigner, old or scheme-qualified form."""
+    pattern = re.compile(
+        r'^(?:Signer #[0-9]+ |V[0-9]+(?:\.[0-9]+)? Signer: )certificate SHA-256 digest: ([0-9a-fA-F]+)$',
+        re.MULTILINE)
+    return {digest.lower() for digest in pattern.findall(report)}
+
+
 def verify_apk(apk, expected, sdk, certificate):
     analyzer = sdk / 'cmdline-tools/latest/bin/apkanalyzer'
     tools = sorted((sdk / 'build-tools').iterdir())[-1]
@@ -195,9 +203,9 @@ def verify_apk(apk, expected, sdk, certificate):
             raise ValueError(f'Final APK {key} does not match the tagged release')
     run(str(tools / 'zipalign'), '-c', '-P', '16', '4', str(apk))
     report = run(str(tools / 'apksigner'), 'verify', '--verbose', '--print-certs', str(apk))
-    signers = re.findall(r'^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+)$', report, re.MULTILINE)
+    signers = signer_digests(report)
     fingerprint = certificate.replace(':', '').lower()
-    if not re.fullmatch('[a-f0-9]{64}', fingerprint) or [s.lower() for s in signers] != [fingerprint]:
+    if not re.fullmatch('[a-f0-9]{64}', fingerprint) or signers != {fingerprint}:
         raise ValueError('Final APK signing certificate does not match the distribution identity')
     digest = file_digest(apk)
     return dict(expected, apk=apk.name, size_bytes=apk.stat().st_size, sha256=digest,
