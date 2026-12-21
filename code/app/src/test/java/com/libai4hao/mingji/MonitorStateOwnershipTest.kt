@@ -139,6 +139,18 @@ class MonitorStateOwnershipTest {
         assertEquals(settled, updates)
     }
 
+    @Test fun noticeFollowerStopsWhenAnUpdateIsCancelled() = runBlocking {
+        val lifecycle = MonitorLifecycle(scope)
+        lifecycle.setNoticeInterval(10)
+        var updates = 0
+        lifecycle.followNotices(true) {
+            updates++
+            throw kotlinx.coroutines.CancellationException("update cancelled")
+        }
+        delay(120)
+        assertEquals(1, updates)
+    }
+
     @Test fun syncStateKeepsPendingLiveUntilARebuildClearsIt() {
         val state = MonitorSyncState()
         state.markLivePulled(true)

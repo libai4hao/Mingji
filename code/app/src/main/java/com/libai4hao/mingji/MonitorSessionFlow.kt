@@ -341,26 +341,26 @@ internal class MonitorSessionFlow(
             // stop for good. Past the limit the stop counts as unconfirmed, and the session can be ended.
             val work = scope.async(Dispatchers.IO) {
                 runCatching {
-                // The lock is waited for only as long as the stop itself may take: a change that holds it
-                // and stopped answering must not leave this stop queued for good. The wait owns the lock:
-                // a cancel that lands once the lock is taken still runs the release in the same block.
-                withTimeoutOrNull(STOP_TIMEOUT_MS) {
-                    manageLock.lock()
-                    try {
-                        val service = probeService() ?: return@withTimeoutOrNull false
-                        val partial = syncState.withLock {
-                            val traceIncomplete = service.finishRecording()
-                            sync.pullEvents(service)
-                            traceIncomplete
+                    // The lock is waited for only as long as the stop itself may take: a change that holds it
+                    // and stopped answering must not leave this stop queued for good. The wait owns the lock:
+                    // a cancel that lands once the lock is taken still runs the release in the same block.
+                    withTimeoutOrNull(STOP_TIMEOUT_MS) {
+                        manageLock.lock()
+                        try {
+                            val service = probeService() ?: return@withTimeoutOrNull false
+                            val partial = syncState.withLock {
+                                val traceIncomplete = service.finishRecording()
+                                sync.pullEvents(service)
+                                traceIncomplete
+                            }
+                            service.shutdown()
+                            check(withTimeoutOrNull(5_000) { probeState.first { it == null }; true } == true)
+                            partial
+                        } finally {
+                            manageLock.unlock()
                         }
-                        service.shutdown()
-                        check(withTimeoutOrNull(5_000) { probeState.first { it == null }; true } == true)
-                        partial
-                    } finally {
-                        manageLock.unlock()
-                    }
-                } ?: throw java.util.concurrent.TimeoutException("another change holds the management lock")
-                }
+                    } ?: throw java.util.concurrent.TimeoutException("another change holds the management lock")
+                }.onFailure { if (it is CancellationException) throw it }
             }
             val stopped = withTimeoutOrNull(STOP_TIMEOUT_MS) { work.await() }
                 ?: Result.failure(java.util.concurrent.TimeoutException("monitor did not finish in ${STOP_TIMEOUT_MS / 1000}s"))

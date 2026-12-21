@@ -164,7 +164,11 @@ internal class MonitorLifecycle(private val scope: CoroutineScope) {
             noticeJob = scope.launch(Dispatchers.IO) {
                 while (true) {
                     delay(noticeIntervalMs)
-                    runCatching { update() }.onFailure { Log.w("MingjiSync", "notice update failed", it) }
+                    runCatching { update() }.onFailure {
+                            // Cancellation ends the follower: never log it as a failed update and keep looping.
+                            if (it is CancellationException) throw it
+                            Log.w("MingjiSync", "notice update failed", it)
+                        }
                 }
             }
         }
