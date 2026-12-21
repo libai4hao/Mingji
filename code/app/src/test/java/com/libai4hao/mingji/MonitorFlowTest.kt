@@ -200,8 +200,10 @@ class MonitorFlowTest {
         storage.startSession(now - 60_000)
         fakeProbe.readEvents = { _, _, _ -> eventPage(listOf(accessEvent(1, now)), last = 1) }
         probeState.value = fakeProbe.service
-        controller.refreshLive()
         await("first access in the report") {
+            // The refresh that cleared the service transition may still hold the sync lock when the
+            // first call lands, which makes it a no-op; keep asking until the access is pulled.
+            controller.refreshLive()
             controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 1
         }
 
