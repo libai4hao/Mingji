@@ -220,6 +220,42 @@ def native_provenance_errors(root):
             yield f"{path}: SHA-256 differs from libadb provenance.json"
 
 
+TEST_DIRS = {"app": APP / "src/test", "core:probe": PROBE / "src/test", "core:adb": ADB / "src/test"}
+TEST_ANNOTATION = re.compile(r"^\s*@Test\b", re.MULTILINE)
+
+
+def test_counts(root):
+    """Number of @Test cases per module, as the docs quote them."""
+    counts = {}
+    for name, directory in TEST_DIRS.items():
+        counts[name] = sum(len(TEST_ANNOTATION.findall(path.read_text(encoding="utf-8")))
+                           for path in sorted((root / directory).rglob("*.kt")))
+    return counts
+
+
+def test_count_errors(root):
+    """The test totals quoted in CODE_MAP and PRD have drifted before; keep them equal to the @Test count."""
+    counts = test_counts(root)
+    total = sum(counts.values())
+    code_map = root / "docs/CODE_MAP.md"
+    if code_map.exists():
+        text = code_map.read_text(encoding="utf-8")
+        stated_total = re.search(r"测试合计\s*(\d+)\s*例", text)
+        if stated_total is None:
+            yield "docs/CODE_MAP.md: state the test total as 测试合计 N 例"
+        elif int(stated_total.group(1)) != total:
+            yield f"docs/CODE_MAP.md: says {stated_total.group(1)} tests, the @Test count is {total}"
+        for name, count in counts.items():
+            stated = re.search(rf"`:?{re.escape(name)}`\s*(\d+)\s*例", text)
+            if stated and int(stated.group(1)) != count:
+                yield f"docs/CODE_MAP.md: `:{name}` says {stated.group(1)} tests, the @Test count is {count}"
+    prd = root / "docs/PRD.md"
+    if prd.exists():
+        for stated in re.findall(r"当前\s*(\d+)\s*例单测", prd.read_text(encoding="utf-8")):
+            if int(stated) != total:
+                yield f"docs/PRD.md: says {stated} tests, the @Test count is {total}"
+
+
 def readme_shape(source):
     """Heading levels and the number of data rows of each table, in document order."""
     headings, tables, rows = [], [], 0
@@ -360,6 +396,7 @@ def main():
         errors = list(localization_errors(ROOT))
         errors.extend(rule_field_errors(ROOT))
         errors.extend(native_provenance_errors(ROOT))
+        errors.extend(test_count_errors(ROOT))
         errors.extend(readme_errors(ROOT))
         errors.extend(readme_download_errors(ROOT))
         generated = json.loads(args.generated.read_text(encoding="utf-8")) if args.generated else None

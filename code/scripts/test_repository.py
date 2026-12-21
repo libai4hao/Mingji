@@ -12,7 +12,7 @@ from pathlib import Path
 from check_repository import (
     APP, BUILD, PROBE, PROTOCOL, ROOT, STORE, localization_errors, manifest_errors, migration_steps,
     native_provenance_errors, readme_download_errors, readme_errors, repository_errors, rule_field_errors,
-    version_errors,
+    test_count_errors, version_errors,
 )
 from release import build_identity, check_release_body, download_notice, load_download_pages
 
@@ -85,6 +85,24 @@ class RepositoryContractsTest(unittest.TestCase):
         self.git("add", str(BUILD))
         self.commit(f"Release {version}")
         self.assertEqual(list(version_errors(self.root, "HEAD^")), [])
+
+    def test_documented_test_totals_follow_the_test_annotations(self):
+        self.put(Path("code/app/src/test/java/com/libai4hao/mingji/OneTest.kt"),
+                 "class OneTest {\n    @Test\n    fun a() {}\n    @Test\n    fun b() {}\n}\n")
+        self.put(Path("code/core/probe/src/test/java/com/libai4hao/mingji/probe/TwoTest.kt"),
+                 "class TwoTest {\n    @Test\n    fun a() {}\n}\n")
+        self.put(Path("code/core/adb/src/test/java/com/libai4hao/mingji/adb/ThreeTest.kt"),
+                 "class ThreeTest {\n    @Test\n    fun a() {}\n    @Test\n    fun b() {}\n    @Test\n    fun c() {}\n}\n")
+        self.put(Path("docs/CODE_MAP.md"), "测试合计 6 例（`:app` 2 例、`:core:probe` 1 例、`:core:adb` 3 例）\n")
+        self.put(Path("docs/PRD.md"), "当前 6 例单测 0 失败\n")
+        self.assertEqual(list(test_count_errors(self.root)), [])
+        self.put(Path("docs/CODE_MAP.md"), "测试合计 7 例（`:app` 2 例、`:core:probe` 1 例、`:core:adb` 3 例）\n")
+        self.assertIn("says 7 tests", "\n".join(test_count_errors(self.root)))
+        self.put(Path("docs/CODE_MAP.md"), "测试合计 6 例（`:app` 2 例、`:core:probe` 2 例、`:core:adb` 3 例）\n")
+        self.put(Path("docs/PRD.md"), "当前 7 例单测 0 失败\n")
+        errors = "\n".join(test_count_errors(self.root))
+        self.assertIn("`:core:probe` says 2 tests", errors)
+        self.assertIn("docs/PRD.md: says 7 tests", errors)
 
     def test_each_locale_needs_names_and_both_forms_of_traced_method_lookup_are_supported(self):
         assets = APP / "src/main/assets/rules/access_categories.json"

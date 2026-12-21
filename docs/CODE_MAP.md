@@ -2,7 +2,7 @@
 
 本文是仓库的导航图：模块怎么分、一件事从系统到界面经过哪些文件、想改某个功能该从哪里入手。设计意图与不变量见 [ARCHITECTURE](ARCHITECTURE.md)，产品需求见 [PRD](PRD.md)，表与事件格式见 [DATA_MODEL](DATA_MODEL.md)，系统差异见 [COMPATIBILITY](COMPATIBILITY.md)，威胁模型见 [SECURITY](../SECURITY.md)，构建与提交约定见 [CONTRIBUTING](../CONTRIBUTING.md)。
 
-当前基线：版本 `0.16.2`（versionCode 41，协议版本 `ProbeProtocol.VERSION = 36`、数据库版本 `MingjiStore.VERSION = 13`）。
+当前基线：版本 `0.16.2`（versionCode 41，协议版本 `ProbeProtocol.VERSION = 38`、数据库版本 `MingjiStore.VERSION = 13`）。
 
 ## 1. 仓库总览
 
@@ -29,10 +29,10 @@ Mingji/
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
 | `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，477 例 |
-| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，173 例 |
+| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，180 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，117 例 |
 
-测试合计 767 例（CI 运行三模块的 `testDebugUnitTest`：`:app` 477 例、`:core:probe` 173 例、`:core:adb` 117 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 774 例（CI 运行三模块的 `testDebugUnitTest`：`:app` 477 例、`:core:probe` 180 例、`:core:adb` 117 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -65,7 +65,7 @@ MingjiApp.onCreate → 预热 MonitorController
 MonitorController.startMonitor / resumeInterrupted
   ├── access/AccessMethod：WIRELESS（核心是 core/adb 的 AirModePairingManager）、NETWORK（NetworkAdb）、SHIZUKU（ShizukuShell/ShizukuShellService）、ROOT（RootShell）
   ├── ProbeLaunch（shell 命令启动 app_process，包名校验）
-  ├── ProbeClient（校验探针 Binder：EXTRA_UID/EXTRA_PACKAGE/EXTRA_SOURCE/EXTRA_UPDATED_AT/协议版本）
+  ├── ProbeClient（生成/保存启动 token 并写入 config；校验探针 Binder：EXTRA_UID/EXTRA_SOURCE/EXTRA_UPDATED_AT/协议版本，再以 HMAC-SHA256 challenge 证明是本次启动的探针）
   └── 会话与状态：ResumeReceiver / ResumeRules、MonitorStartRules、MonitorNoticeRules、MonitorRefreshRules、MonitorWindows
 ```
 
@@ -161,7 +161,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | AppOps 采集 | `AccessWatcher.kt`（约 5 秒轮询 AppOps，观察在其他应用上的权限使用）；`AccessPolls.kt`（无法观察时用前后快照差分推断新访问）；`AppAccess.kt`（应用管理的权限/app-op/防火墙/后台限制读写与回读）；`DiscreteHistory.kt`（Android 11 的 `--include-discrete` 读取）；`AppOpsHistory.kt` / `AppOpsHistoryTable.kt`（分时段历史计数解析与分页） |
 | 跟踪采集 | `PerfettoTracer.kt`（连续 Perfetto 会话、停止时以 SIGTERM 让当前会话提前落盘、失败写 `trace` 通知）；`BinderCalls.kt`（从 trace 提取 AIDL 调用与线程）；`NetworkPackets.kt`（Android 14+ 包元数据聚合为连接字节数） |
 | 连接与进程 | `ConnectionWatcher.kt`（内核 socket 表快照，默认 5 秒，可配 2–60 秒）；`ProcNet.kt`（`/proc/net` 解析）；`ProcessTreeScan.kt`；`EventLogWatcher.kt`（阻塞 logcat 读进程启动与原因）；`UidStates.kt` / `StateHistory.kt`（事件时刻的进程重要性/屏幕状态）；`ObservationBucket.kt`（相同状态下重复观察合并） |
-| 辅助 | `LocationProviders.kt`、`MonitoringExclusions.kt`（白名单共享格式）、`Shell.kt`、`ShellContext.kt`（shell 身份 Context/AttributionSource）、`DumpText.kt`、`ProtoCursor.kt` |
+| 辅助 | `LocationProviders.kt`、`MonitoringExclusions.kt`（白名单共享格式）、`Shell.kt`（输出上限可按调用指定）、`ShellContext.kt`（shell 身份 Context/AttributionSource）、`DumpText.kt`、`ProtoCursor.kt`、`ProbeAuth.kt`（Binder 挑战的 token 与 HMAC）、`ParseFailures.kt`（解析失败计数，进 `diagnostics()` 的 `parseFailures`） |
 | 应用管理与恢复 | `PackageDump.kt`（`dumpsys package` 解析）、`PackageApks.kt`（安装 APK 列表与身份令牌，流式导出备份）、`PackageInventory.kt`、`PackagePermissions.kt`、`PackageProtection.kt`（仅识别 ColorOS 两条拒绝原文）、`PackageEnabledChange.kt`（变更前后身份核对）、`UidStates.kt`、`SystemRemoval.kt`（`IPackageInstaller.uninstall` 反射实现所有用户卸载与移除更新，回落 `pm uninstall`）、`BackupIntegrity.kt`（备份包名/版本/签名/哈希校验） |
 
 ## 5. `code/core/adb` 地图
@@ -240,6 +240,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | [README](../README.md) / `docs/readme/README.*.md` | 是什么、功能清单、怎么下载与开始监测（11 种语言） |
 | [PRD](PRD.md) | 为谁解决什么问题、功能需求与验收口径、边界与限制 |
 | [ARCHITECTURE](ARCHITECTURE.md) | 组件与进程边界、启动链路、监测生命周期、数据流、信任边界、不变量、失败模式、更新链路、模块现状 |
+| [PERF-NOTES](PERF-NOTES.md) | 报告构建的耗时与内存实测记录（仅作对照，不是契约） |
 | [DATA_MODEL](DATA_MODEL.md) | 数据库表、事件格式、系统记录格式、保留清理、证据分级、时间口径 |
 | [COMPATIBILITY](COMPATIBILITY.md) | 支持范围、Android 版本差异、四种连接方式、厂商定制、未在真机验证项 |
 | [SECURITY](../SECURITY.md) | 威胁模型、信任边界、残余风险、漏洞报告方式 |

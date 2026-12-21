@@ -36,7 +36,7 @@ App 侧负责启动的类与入口：
 - `ProbeLaunch`：探针启动参数（包名、协议版本、APK 路径）与启动前的前置检查。
 - 包名形状由 `ProbeProtocol.isPackageName` 一处判定，启动侧与探针侧各查一次：`ProbeLaunch` 拼 shell 命令前查，`ProbeMain` 在把包名拼成 spool 路径、查包之前再查，所以一条不是包名的参数既进不了命令，也说不出探针往哪写。
 
-协议版本 `ProbeProtocol.VERSION` 在连接建立时校验，只允许与 App 同版本的探针接入。
+协议版本 `ProbeProtocol.VERSION` 在连接建立时校验，只允许与 App 同版本的探针接入。`ProbeClient` 每次生成启动命令时都会生成随机 token 写进 `config.json`（与其余配置一起落在 shell 私有的 `/data/local/tmp/<包名>`，目录 0700）；探针的 Binder 广播后，App 先调用 `challenge(nonce)` 要求返回 `HMAC-SHA256(token, nonce)`，答对才 `attach` 并接受这个 Binder。这一步补的是“持有 `DUMP` 权限”不等于“是本次启动的探针”的缺口。
 
 ## 3. 监测生命周期
 
@@ -52,7 +52,7 @@ App 侧负责启动的类与入口：
 - 心跳按墙钟判定：`uptimeMillis` 在设备休眠时不走，只靠延迟任务会让心跳在睡一晚之后迟到数小时。探针用一个短周期检查墙钟，唤醒后写一条带 `slept` 原因的 `alive`；App 把这条之前的间隔计入监测时长，不算中断。
 - 超过间隔的静默算一次中断；同一次 session 内出现新的 `start` 也按同一个间隔判定：距上一条通知没超过 7.5 分钟的 `start` 算重启（APK 被替换时探针自己以 `apk_changed` 收尾、supervisor 把崩溃的探针拉回来），既不打断这段监测也不留空档；超过间隔的 `start` 才算中断。中断时间不计入监测时长，也不在曲线上画出来。
 - 跟踪会话没能产出（启动、读取、收尾、写入任一步失败）时，探针另外写一条 `trace` 通知，`reason` 记下失败的那一步；它只说明那一段的调用没记到，不说明探针没在跑，所以既不算中断也不扣监测时长，App 单独计「调用记录中断」次数。同一步骤 60 秒内的重复只写一条。
-- 探针由 supervisor 负责重启：以退出码 0 退出表示“该停”（用户停止、重复实例、APK 已变），其它退出码由 supervisor 重新拉起。
+- 探针由 supervisor 负责重启：以退出码 0 退出表示“该停”（用户停止、重复实例、APK 已变），其它退出码由 supervisor 重新拉起；连续快速退出按 5 秒 → 30 秒 → 300 秒退避，本次运行超过 60 秒后计数清零。
 - 探针停止时若 Perfetto 跟踪无法收尾，会杀掉该跟踪并把已记录的内容标为不完整，而不是让停止失败。
 - 事件缓冲（spool）以序号连续写入；缓冲被裁剪或探针重启会留下序号缺口，App 读到缺口时写入 `lost` 事件，UI 与导出都会显示丢失条数。
 
@@ -70,11 +70,11 @@ MingjiStore（mingji.db）
         └── Export（CSV + summary.md，zip）
 ```
 
-`Report` 的构建有一处按时间索引：判定“系统的这条记录是不是就在这次调用旁边”（`AccessIndex`，按应用与类别存起始时间与到目前最晚的结束），问一次是二分查找，而不是把该应用的记录逐条扫一遍——30 天窗口里这一步从约 0.7 秒降到 0.2 秒；问答的判定与逐条扫完全相同，单测以随机数据对照两者。
+`Report` 的构建有一处按时间索引：判定“系统的这条记录是不是就在这次调用旁边”（`AccessIndex`，按应用与类别存起始时间与到目前最晚的结束），问一次是二分查找，而不是把该应用的记录逐条扫一遍；问答的判定与逐条扫完全相同，单测以随机数据对照两者。
 
-同一处也不再为每条记录造对象：各类数据的总数、后台占比与最后时间在读到记录时累加（`ReportBuilder.categorySummaries`），不再先铺一张“每条记录一个 Event”的表，也不再为每条记录造 `AppKey to 记录` 的中间列表——30 天窗口约 2.7 万行访问记录与 6.6 万行调用记录（计数合计约 42 万次），这几处原本各复制一遍。
+同一处也不再为每条记录造对象：各类数据的总数、后台占比与最后时间在读到记录时累加（`ReportBuilder.categorySummaries`），不再先铺一张“每条记录一个 Event”的表，也不再为每条记录造 `AppKey to 记录` 的中间列表。
 
-窗口也不再整个读进内存：报告先问窗口里有哪些 uid（`MingjiStore.uids`），一次只查一个 uid 的记录并逐片累加。跨行判定本来只在同一个 uid 内发生（`AccessIndex` 按 `AppKey` 分桶、`Overlap.absorb` 的候选键是调用方自己的 `AppKey`），所以逐片的结果与整窗相同；30 天窗口冷启动后首次构建的系统报告峰值从 129 MB 降到 71 MB，七天的视图也从 105 MB 降到 88 MB。代价是构建慢约 0.15 秒：这一台机器上 30 天窗口有 134 个 uid，原先整窗读两次，现在每个 uid 各读两次。
+窗口也不再整个读进内存：报告先问窗口里有哪些 uid（`MingjiStore.uids`），一次只查一个 uid 的记录并逐片累加。跨行判定本来只在同一个 uid 内发生（`AccessIndex` 按 `AppKey` 分桶、`Overlap.absorb` 的候选键是调用方自己的 `AppKey`），所以逐片的结果与整窗相同；代价是同一窗口每个 uid 各读两次。当时的耗时与内存实测数字只作记录，不写在架构说明里，见 [PERF-NOTES](PERF-NOTES.md)。
 
 另有两条“系统自己的记录”，由 `MingjiSync` 定期读取并写入同一数据库：
 
@@ -89,17 +89,17 @@ MingjiStore（mingji.db）
 
 ## 5. 权限与信任边界
 
-- 探针只观察：不注入其他应用、不拦截或改写调用、不代理普通流量。
-- 探针 Binder 的交付要求调用方持有 `android.permission.DUMP`（即 shell），并通过 `EXTRA_UID` 与协议版本校验；`ProbeService` 的敏感接口另有调用 UID 校验（`enforceOwner`），只接受启动它的 App。应用管理策略仍由 App 判定，但探针侧会再拒绝 `ProbeProtocol.NEVER_CHANGE_PACKAGES` 中的「绝不可动」核心包（与应用 `rules/manage.json` 的 `corePackages` 由测试保证一致），请求即使绕过 App 直接到达探针也不会执行。
+- 监测路径只观察：不注入、不 hook、不改写其他应用的代码或调用路径、不代理普通流量；应用管理动作只在用户主动发起时执行（见 [ADR 0005](ADR/0005-app-management-boundaries.md)）。
+- 探针 Binder 的投递方必须持有 `android.permission.DUMP`（即 shell），并通过来源与协议版本校验；因为 `DUMP` 也能被授予第三方应用，App 在 `attach` 前还用启动配置里的随机 token 做 HMAC-SHA256 挑战（`challenge(nonce)`），只有能读到 shell 私有目录 `config.json` 的探针才能答对。`ProbeService` 除 `protocolVersion` 外的接口（含挑战）另有调用 UID 校验（`enforceOwner`），只接受启动它的 App。应用管理策略仍由 App 判定，但探针侧会再拒绝 `ProbeProtocol.NEVER_CHANGE_PACKAGES` 中的「绝不可动」核心包（与应用 `rules/manage.json` 的 `corePackages` 由测试保证一致），请求即使绕过 App 直接到达探针也不会执行。
 - App 侧只信任“探针读到并报告的系统事实”，不根据返回值推断结果：应用管理操作在命令成功后仍会回读系统状态，回读失败按 `UNVERIFIED` 上报。
-- 配对与连接先向系统确认端口对端的属主（`PortOwner`，`ConnectivityManager.getConnectionOwnerUid`）：属主是 UID ≥ 10000 的应用时拒绝，不把配对码或调试通道交给它。这一步依赖“使用情况访问”（`GET_USAGE_STATS` app op），新装机默认未授予；系统答不出来时按原有逻辑继续，并把答案写进配对日志。**实测边界（Android 17 / OnePlus PKG110，权限已授予）**：本机回环连接一律得不到答案（以已知 UID 的监听为对照、两个参数方向各试一次，均返回无答案），只有经网卡路由的连接才会作答；因此在这类系统上本地端口不会被拒，这一层只是尽力而为，设置 › 连接 ›「端口校验」显示访问状态，文案不再承诺必然拒绝。
+- 配对与连接先向系统确认端口对端的属主（`PortOwner`，`ConnectivityManager.getConnectionOwnerUid`）：属主是 UID ≥ 10000 的应用时拒绝，不把调试或配对通道交给冒充的本地服务（配对本身走 TLS + SPAKE2，配对码不是明文发送的）。这一步依赖“使用情况访问”（`GET_USAGE_STATS` app op），新装机默认未授予；系统答不出来时按原有逻辑继续，并把答案写进配对日志。**实测边界（Android 17 / OnePlus PKG110，权限已授予）**：本机回环连接一律得不到答案（以已知 UID 的监听为对照、两个参数方向各试一次，均返回无答案），只有经网卡路由的连接才会作答；因此在这类系统上本地端口不会被拒，这一层只是尽力而为，设置 › 连接 ›「端口校验」显示访问状态，文案不再承诺必然拒绝。
 - 记录只在本机：数据库随应用卸载删除，`allowBackup=false`；更新包另做大小、SHA-256、包名与签名校验。
 
 - 管理能力分常规/进阶/专家三级，整机卸载仅在专家模式开放，确认框展示影响范围卡片（见 [ADR 0005](ADR/0005-app-management-boundaries.md)）。
 
 ## 6. 关键不变量
 
-1. **只观察，不干预**：任何需要注入、拦截或改写其他应用行为的实现都不接受。
+1. **监测只观察，管理由用户发起**：监测路径不注入、不 hook、不拦截、不改写其他应用的代码或调用路径，不代理普通流量；应用管理动作只在用户主动发起时执行，先备份（或写明为何不备份）、执行后回读、全程可审计（见 [ADR 0005](ADR/0005-app-management-boundaries.md)）。
 2. **宁可漏报，不误报**：短连接、直接文件访问、加密 DNS 等看不到的行为，明确说明看不到，而不是猜测。
 3. **规则写在配置里**：类别、阈值、提醒、受保护应用都在 `code/app/src/main/assets/rules/*.json`，Kotlin 不按具体应用或厂商硬编码判定。
 4. **数据只在本机**：没有账号、没有上报；除默认开启、可关闭、只读取更新清单（`release.json`）且不携带任何监测数据的更新检查（jsDelivr 或 GitHub）外，不发起网络请求。
@@ -119,15 +119,18 @@ MingjiStore（mingji.db）
 | 权限被回收 | 应用管理操作失败 | 按失败类型区分：拒绝、未生效、无法确认 |
 | 安装器接口与系统不一致（「对所有用户卸载」） | 请求未发出 | 解析阶段失败即回落到 shell 的 `pm`；要求移除更新时不回落，直接报无法确认 |
 | 厂商拒绝卸载预装应用 | 失败并附系统日志原文 | 只有命中厂商自己的拒绝语句才算证据（见 COMPATIBILITY 第 8 节），未命中报通用失败 |
+| 厂商改了 dumpsys 输出或回调参数格式 | 对应来源的读取或回调抛异常 | 单条跳过并计入诊断里的 `parseFailures`，不拖垮探针；连续崩溃时 supervisor 按 5 秒 → 30 秒 → 300 秒退避 |
 
 ## 8. 模块现状与拆分方向
 
 当前模块：`app`、`core:probe`、`core:adb`，另有 `third_party/libadb` 的原生库与溯源记录。
 
-`MonitorController`（约 1860 行）与 `core:adb` 的 `AirModePairingManager`（约 815 行）职责仍偏多：前者集中了生命周期、同步、重建与应用管理编排入口、诊断，后者集中了配对、发现与恢复的编排（一次连接尝试已移入 `AdbConnectAttempt`）。其中的纯判定已逐步移出为可单测的文件（`MonitorStartRules`、`MonitorNoticeRules`、`MonitorRefreshRules`、`MonitorWindows`、`ResumeRules`、`ShellCatalogCache`、`ManageAnswers`），应用管理的编排（备份→执行→回读→审计与锁等待）移入 `MonitorManageFlow`，配对侧移出为 `PairingStateMachine`（判定）、`PairingSearch`（发现的生命周期：实例、重扫节奏与代际守卫，规则在同文件的 `PairingSearchRules`）、`PairingTrust`（是否信任这把 key、随它记住的连接端口，旗标与端口分开写）、`EarlyConnectWatch`（配对期间旁听的连接广播，只观察不开 TCP，服务消失或配对窗口结束即停）、`LoopbackRecords`（本机端口记录：哪个端口的记录只在这个开机轮次算数，规则在同文件的 `LoopbackPortRules`）、`AdbConnectAttempt`（一次开 shell 的尝试：候选端点的顺序、交给系统的密钥、健康与身份两道校验、回环端口核对，各带自己的代际）；冻结回读看护的节奏与写入已移入 `FreezeWatch`（自带节流，并在管理锁内读记录与包表）；会话的开合与"改动计数"移入 `SessionBook`（至多一个开启中的会话，结束只动开启中的，每次开或合计一次，报告以计数判断是否已过期）；两处的剩余部分按职责与状态所有权继续拆分（生命周期、同步、应用管理、恢复），不按行数拆文件；配对侧到 `AdbConnectAttempt` 为止——剩下的配对执行与状态机耦合很紧（排队码、超时任务、通知），再拆只会多一层回调动线。
+| 文件 / 模块 | 现状职责 | 已拆出的部分 | 后续方向 |
+|---|---|---|---|
+| `MonitorController` | 生命周期、同步、重建、应用管理编排入口、诊断；职责仍偏多 | `MonitorStartRules`、`MonitorNoticeRules`、`MonitorRefreshRules`、`MonitorWindows`、`ResumeRules`、`ShellCatalogCache`、`ManageAnswers`；应用管理编排（备份→执行→回读→审计与锁等待）在 `MonitorManageFlow`；会话开合与改动计数在 `SessionBook`；冻结回读看护在 `FreezeWatch` | 按状态所有权拆“同步”与“生命周期”（各自持有 StateFlow 与锁），Controller 退化为组合根；不按行数拆 |
+| `core:adb` / `AirModePairingManager` | 配对、发现与恢复的编排；职责偏多 | `PairingStateMachine`（判定）、`PairingSearch`（发现生命周期：实例、重扫节奏、代际守卫；规则在同文件 `PairingSearchRules`）、`PairingTrust`（是否信任 key 与随 key 记住的端口）、`EarlyConnectWatch`（配对期间旁听连接广播，只观察不开 TCP）、`LoopbackRecords`（本机端口记录，规则在 `LoopbackPortRules`）、`AdbConnectAttempt`（一次开 shell 的尝试：候选端点顺序、密钥、健康与身份校验、回环端口核对，各带代际） | 到 `AdbConnectAttempt` 为止：剩余配对执行与状态机耦合紧（排队码、超时任务、通知），再拆只会多一层回调动线 |
 
-界面层已按"一个文件只放一屏的一部分"拆开，交互不变：
-`AppDetailScreen` 与 `AppManagePanel`（动作按钮、确认框、状态说明、风险面板）；`HomeScreen` 与 `HomeMonitorStrip`（状态卡片与会话条）、`HomeCards`（中断卡、服务卡、关注卡）、`AppListRows`（分组行、排行行、应用行）；`SettingsScreen` 与 `SettingsSubScreens`（主题、语言、排序、缓冲大小、会话列表）。
+界面层已按"一个文件只放一屏的一部分"拆开，交互不变：`AppDetailScreen` 与 `AppManagePanel`（动作按钮、确认框、状态说明、风险面板）；`HomeScreen` 与 `HomeMonitorStrip`（状态卡片与会话条）、`HomeCards`（中断卡、服务卡、关注卡）、`AppListRows`（分组行、排行行、应用行）；`SettingsScreen` 与 `SettingsSubScreens`（主题、语言、排序、缓冲大小、会话列表）。
 
 可信度由 `data/Evidence.kt` 的四档给出（REPORTED/INFERRED/PARTIAL/UNOBSERVED），导出写入说明表，界面用 `EvidenceBadge` 在时间线每条记录、记录详情页抬头、应用详情的"系统计数"与"网络活动"分节、排行数值旁标出同一套词。
 

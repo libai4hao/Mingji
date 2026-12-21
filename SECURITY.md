@@ -35,9 +35,9 @@
 
 **边界**：
 
-- 探针的 Binder 需要调用方持有 `DUMP` 权限（shell）并通过包名、UID 与协议版本校验；除协议版本查询外的敏感接口另有调用方 UID 校验。
-- 配对端口与调试端口在连接建立后向系统查询对端套接字的属主 UID：属于普通应用（UID ≥ 10000，且不是明迹自己）时拒绝继续，配对码不会发出。本机地址只说明"连的是这台手机"，不能说明对端是系统的调试服务，所以需要这一步；系统无法回答时不拒绝：首次配对前尚未获得「使用情况访问」权限，且部分系统即使已授权，对回环连接也一律答不出（实测见 `docs/ARCHITECTURE.md`），这一层只是尽力而为。
-- 探针不注入、不 hook、不改写其他应用行为；DNS 走本地 VPN 时只处理 DNS 查询，仅在 Android 允许未加密 DNS 时原样转发给系统当前默认网络的 DNS 服务器；私人 DNS 要求加密、或候选网络的隐私状态冲突而无法确认默认网络时，撤下 DNS VPN，交由系统解析。
+- 探针的 Binder 需要发送方持有 `DUMP` 权限（shell）并匹配来源与协议版本；由于 `DUMP` 也能被授予第三方应用，App 在 attach 前还会用启动配置里的随机 token 做 HMAC-SHA256 挑战（`challenge(nonce)`），只有能读到 shell 私有目录 `config.json` 的探针才能答对。除 `protocolVersion` 外的接口（含挑战）都校验调用方 UID，只接受启动它的明迹。
+- 配对端口与调试端口在连接建立后向系统查询对端套接字的属主 UID：属于普通应用（UID ≥ 10000，且不是明迹自己）时拒绝继续，不把调试或配对通道交给冒充的本地服务（配对本身走 TLS + SPAKE2，配对码从不明文发送）。本机地址只说明"连的是这台手机"，不能说明对端是系统的调试服务，所以需要这一步；系统无法回答时不拒绝：首次配对前尚未获得「使用情况访问」权限，且部分系统即使已授权，对回环连接也一律答不出（实测见 `docs/ARCHITECTURE.md`），这一层只是尽力而为。
+- 监测路径不注入、不 hook、不改写其他应用的代码或调用路径；应用管理动作只在用户主动发起时执行（见 [ADR 0005](docs/ADR/0005-app-management-boundaries.md)）；DNS 走本地 VPN 时只处理 DNS 查询，仅在 Android 允许未加密 DNS 时原样转发给系统当前默认网络的 DNS 服务器；私人 DNS 要求加密、或候选网络的隐私状态冲突而无法确认默认网络时，撤下 DNS VPN，交由系统解析。
 - 记录只在本机：`allowBackup=false`，不上传、无账号、无统计；应用发起的网络请求只有可关闭的更新检查与用户主动触发的更新包下载，均不携带监测记录或统计信息。
 - 导出的 zip 由用户自行保管；诊断文件只含版本、手机型号、启动方式（含配对状态）、报告与控制器构建耗时和日志，不含记录内容。
 - 事件缓冲放在 `/data/local/tmp/<包名>`：启动命令先 `umask 077` 再建目录并 `chmod 700`，缓冲文件因此只有 shell 可读；明迹不直接读磁盘上的这些文件，而是经探针 Binder 分页取走。
@@ -48,6 +48,7 @@
 - Root 或 Shizuku 授权本身带来的风险；
 - Android「私人 DNS」正在加密解析（含自动模式已启用）或指定了服务商（严格模式）时，以及多个候选网络的隐私状态冲突、无法确认默认网络时，域名记录暂停并撤下 DNS VPN，交由系统解析；应用自带的 DoH 等加密 DNS 仍不在记录范围；
 - 更新检查（默认开启、可关闭）与更新包下载会连接 jsDelivr CDN 或 GitHub，这些网络服务可能看到你的 IP 与请求时间（请求不包含监测记录或统计信息）；
+- 更新依赖的 CDN 或 GitHub 被攻破或不可用时，可以阻止或延迟更新，或返回旧清单；安装前的大小、SHA-256、包名、签名一致与版本号递增校验保证不会因此装上恶意包或降级包，App 也会保留缓存中较新的清单，但更新仍可能滞后（GitHub 是兜底来源）；
 - 被导出的文件离开手机后不再受明迹保护。
 
 ## 关注范围
@@ -106,9 +107,9 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 
 **Boundaries**:
 
-- the monitor's binder requires `DUMP` (shell) on the caller, and checks the package, UID and protocol version; sensitive calls beyond the protocol version query check the calling UID as well;
-- once a pairing or debugging connection is open, the UID that owns the socket on the far side is asked of the system: when it is an ordinary app (UID 10000 or more, and not Mingji itself) the connection is refused before the pairing code is sent. A local address only says the connection stays on this phone, not that the other end is the system's debugging service, which is why this step is needed; when the system cannot tell, the connection is not refused: before the first pairing usage access is not granted yet, and on some systems a loopback connection gets no answer even when it is (measurements in `docs/ARCHITECTURE.md`), so this check is best-effort;
-- the monitor does not inject, hook or alter other apps; the local VPN handles DNS queries only, and forwards them unchanged to the active default network's DNS server only when Android permits cleartext DNS; when Private DNS requires encryption, or the candidate networks disagree on Private DNS so the default network cannot be confirmed, it removes the VPN and leaves resolution to the system;
+- the monitor's binder requires the sender to hold `DUMP` (shell) and match the source and protocol version; because `DUMP` can also be granted to third-party apps, before attaching, the app also challenges the offered binder with HMAC-SHA256 under a random token from its launch config (`challenge(nonce)`): only a monitor that can read `config.json` in its shell-only directory can answer. Every call except `protocolVersion` (the challenge included) checks the calling UID and accepts only the Mingji that started the monitor;
+- once a pairing or debugging connection is open, the UID that owns the socket on the far side is asked of the system: when it is an ordinary app (UID 10000 or more, and not Mingji itself) the connection is refused rather than handed the debugging or pairing channel (pairing itself is TLS with SPAKE2, and the pairing code is never sent in plaintext). A local address only says the connection stays on this phone, not that the other end is the system's debugging service, which is why this step is needed; when the system cannot tell, the connection is not refused: before the first pairing usage access is not granted yet, and on some systems a loopback connection gets no answer even when it is (measurements in `docs/ARCHITECTURE.md`), so this check is best-effort;
+- the monitoring path does not inject, hook or alter the code or call path of other apps; app management runs only when the user starts it (see [ADR 0005](docs/ADR/0005-app-management-boundaries.md)); the local VPN handles DNS queries only, and forwards them unchanged to the active default network's DNS server only when Android permits cleartext DNS; when Private DNS requires encryption, or the candidate networks disagree on Private DNS so the default network cannot be confirmed, it removes the VPN and leaves resolution to the system;
 - records stay on the phone: `allowBackup=false`, no account, no upload, no analytics; the app's only network requests are the update check, which can be turned off, and a package download the user asks for, neither of which carries monitoring records or analytics;
 - the exported zip is the user's to keep; the diagnostics file holds the app version, the phone model, how the monitor was started (including pairing state), how long a report and the app's own controller took to build, and the log, never records;
 - the event buffer sits in `/data/local/tmp/<package>`: the start command sets `umask 077` before creating the directory and then `chmod 700`, so the files are readable only by shell; the app never reads them from disk and pages through the monitor's binder instead.
@@ -119,6 +120,7 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 - what root or Shizuku access itself allows;
 - when Android Private DNS is encrypting queries (including Automatic mode active) or a provider is set (Strict mode), and when candidate networks disagree on Private DNS so the default network cannot be confirmed, domain recording pauses and removes its DNS VPN so the system resolver can handle queries; encrypted DNS inside an app (such as DoH) remains outside the recorder;
 - the update check (on by default, can be turned off) and a package download contact the jsDelivr CDN or GitHub, so those services may see your IP address and request time (the requests carry no monitoring records or analytics);
+- if the CDN or GitHub behind updates is compromised or unavailable, it can block or delay updates or serve an older manifest; the size, SHA-256, package, signer-match and version-increase checks before installation mean this cannot cause a malicious or downgraded package to be installed, and the app keeps a newer cached manifest over an older one, but updates may still lag (GitHub is the fallback source);
 - an exported file is outside Mingji's protection once it leaves the phone.
 
 ### Scope
