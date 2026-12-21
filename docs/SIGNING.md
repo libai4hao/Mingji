@@ -96,8 +96,8 @@ Android 只允许同一签名（或 APK Signature Scheme v3 轮换链）的包�
 
 - 已安装侧读取 `installed.signingInfo`，候选侧读取 `candidate.signingInfo`（`getPackageArchiveInfo(..., GET_SIGNING_CERTIFICATES)`）。
 - 维持现有严格路径：`candidate.hasMultipleSigners() == false` 且 `installed.apkContentsSigners` 与 `candidate.apkContentsSigners` 完全相等 → 接受（未轮换时行为不变）。
-- 仅当候选包满足 `candidate.hasPastSigningCertificates() == true`、`!candidate.hasMultipleSigners()`，且 `candidate.signingCertificateHistory`（当前证书在前、历史证书随后）包含已安装的当前签名者时，才接受轮换；版本号仍需单调递增、包名仍需一致。
-- **归档 APK 的 history 实测（2026-12-21，Android 17 / API 37，OnePlus PKG110）**：用临时 JKS（旧→新，`apksigner rotate` 生成 lineage）对测试 APK 以 `apksigner sign`（v2/v3 开启、v1 关闭，提供旧+新 signer 与 `--lineage`）签出轮换包；设备端以 `PackageManager.getPackageArchiveInfo(path, GET_SIGNING_CERTIFICATES)` 读取归档，返回 `hasMultipleSigners=false`、`hasPastSigningCertificates=true`，`apkContentsSigners` 只有新证书，`signingCertificateHistory` 为 `[新证书, 旧证书]`（当前证书在前、历史随后）。因此单签名者 v3 lineage 的归档 history 由系统解析返回且可直接用于候选判定；多签名者组合 v3.1 lineage、伪造/断裂 lineage 的拒绝行为仍未实测，仍按 fail closed 处理。
+- 仅当候选包满足 `candidate.hasPastSigningCertificates() == true`、`!candidate.hasMultipleSigners()`，且 `candidate.signingCertificateHistory`（最旧→最新，最后一个元素为当前证书）包含已安装的当前签名者、最后一个元素等于 `candidate.apkContentsSigners` 时，才接受轮换；版本号仍需单调递增、包名仍需一致。
+- **归档 APK 的 history 实测（2026-12-21，Android 17 / API 37，OnePlus PKG110）**：用临时 JKS（旧→新，`apksigner rotate` 生成 lineage）对测试 APK 以 `apksigner sign`（v2/v3 开启、v1 关闭，提供旧+新 signer 与 `--lineage`）签出轮换包；设备端以 `PackageManager.getPackageArchiveInfo(path, GET_SIGNING_CERTIFICATES)` 读取归档，返回 `hasMultipleSigners=false`、`hasPastSigningCertificates=true`，`apkContentsSigners` 只有新证书，`signingCertificateHistory` 为 `[旧证书, 新证书]`（**最旧→最新，当前证书在末位**）。因此单签名者 v3 lineage 的归档 history 由系统解析返回且可直接用于候选判定：判定应要求 history 包含已安装签名者，且**最后一个元素**等于 `apkContentsSigners`（当前新证书），不要沿用「当前在前」的假设；多签名者组合 v3.1 lineage、伪造或断裂 lineage 的拒绝行为仍未实测，仍按 fail closed 处理。
 - 多签名者组合的 v3.1 lineage、以及伪造或断裂 lineage 的归档拒绝行为，仍须在 Android 15–17 设备上用带 `apksigner --lineage` 的测试包实测确认；未确认前一律按拒绝处理（fail closed）。即使应用内判定偏宽，系统安装器仍会在安装时复核 v3 lineage；应用内校验只是提前拒绝并避免误把不匹配的包交给安装器。
 - 把判定写成不依赖 Android 类的纯函数并补单测（当前 `sameSigners` 没有直接单测），覆盖：未轮换同证书接受、不同证书拒绝、空签名拒绝、候选带合法历史接受、历史不含已安装证书拒绝、多签名者拒绝。
 
