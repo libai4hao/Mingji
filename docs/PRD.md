@@ -201,7 +201,7 @@
 | 编号 | 需求 | 验收口径 |
 |---|---|---|
 | SEC-01（P0） | 本地存储 | 数据库、事件、偏好、备份身份存应用私有目录；`allowBackup=false`；唯一外部文件是卸载备份 APK（供 shell 探针恢复安装） |
-| SEC-02（P0） | 探针调用边界 | 探针 Binder 仅接受启动它的明迹（调用 UID 校验）；启动交付要求调用方持有 `DUMP`（shell），校验包名、UID、APK 路径/更新时间与协议版本；App 仅采用以 shell UID 回调单向 `attach` 交出的一次性令牌 `TOKEN_HELLO` 的 Binder（调用方 UID 由内核记录，仅持 DUMP 的假 Binder 无法伪造），握手不阻塞主线程，已采用且存活的 Binder 不被新 offer 顶替；除协议版本查询外敏感接口均 `enforceOwner` |
+| SEC-02（P0） | 探针调用边界 | 探针 Binder 仅接受启动它的明迹（调用 UID 校验）；启动交付要求调用方持有 `DUMP`（shell），校验包名、UID、APK 路径/更新时间与协议版本；App 仅采用以 shell UID 回调单向 `attach` 交出的一次性令牌 `TOKEN_HELLO` 的 Binder（调用方 UID 由内核记录，仅持 DUMP 的假 Binder 无法伪造），握手不阻塞主线程，已采用且 `linkToDeath` 触发前的 Binder 不被新 offer 顶替；除协议版本查询外敏感接口均 `enforceOwner` |
 | SEC-03（P0） | 事件缓冲权限 | 启动命令先 `umask 077`，创建目录后 `chmod 700`；App 不直接读缓冲文件，只经 Binder 分页读取 |
 | SEC-04（P0） | 端口属主校验 | 见 CON-07；系统无法回答时记录答案但不误拒 |
 | SEC-05（P0） | 诊断与导出 | 诊断不含监测记录；导出文件离开手机后不受明迹保护，界面与文档提示用户自行保管 |

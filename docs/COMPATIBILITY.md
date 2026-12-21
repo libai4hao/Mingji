@@ -76,6 +76,8 @@
 
 2026-12-20 在 Android 17（API 37，OnePlus PKG110 / ColorOS，无线调试连接）上对 `de43c1a` 的本地 release 签名包（targetSdk 36，与线上同证书同 versionCode，`adb install -r` 覆盖安装、数据保留）做了走查：edge-to-edge 避让在监测、应用、应用详情、设置、连接、通知、关于各页正常（状态栏透明、内容不压状态栏，底部导航悬浮于手势条上方）；应用详情用边缘返回手势回到应用列表正常，ColorOS 显示系统侧返回提示，未观察到崩溃；`wm size 1080x1200` 半高窗口下页面可滚动、底部导航不遮挡可滚动内容、无崩溃；打开常驻通知后 `MonitorNotificationService` 以 `isForeground=true`（`FOREGROUND_SERVICE_TYPE_SPECIAL_USE`）运行，通知通道 `monitoring`，标志 `ONGOING|NO_CLEAR|FOREGROUND_SERVICE`，标题“正在监测”；「检查更新」经镜像返回“已是最新版本”；卸载提示新文案（含安装包备份）显示正常。重装两次后旧会话保留（3 天 11 小时），探针自动恢复，界面如实标注“本次会话部分调用记录中断，监测时长不受影响”。该机页大小为 4 KB，16 KB 页、真正分屏/平板或折叠屏、Android 16 本机仍未验；测试后已用 `adb install -r` 恢复官方 `mingji-0.16.2.apk`（数据保留）。
 
+2026-12-21 在 Android 17（API 37，OnePlus PKG110 / ColorOS，USB，发布签名包 0.16.2 / versionCode 41，提交 `1151ea9`）上验证了协议 39 探针握手：正常握手约 2 秒内进入“监测中”；`oneway attach` 实际下发事务码 2、`flags=17`；在线真探针期间 shell 投递假 Binder（立即返回与阻塞两种）均未被采用，原探针不被顶替；杀掉真探针后阻塞型假 Binder 在 3.001 秒被拒绝且主线程无 ANR；非 shell 测试 App 回调 `TOKEN_HELLO` 在 3.000 秒被拒；杀 App 重开、杀探针重启、后台息屏握手、旧协议 38 拒绝均通过；App 内通知输入无线调试配对码后恢复无线连接，点击“停止监测”再点“开始监测”均能拉起协议 39 的 shell 探针并回到“监测中”。
+
 ## 6. 清空 AppOps 历史后的表现（已知限制）
 
 系统没有给应用层“清空历史”的命令：`cmd appops` 只有查询与写入，没有删除历史子命令。清理只能靠重启设备或 root 后直接删库，普通连接方式下都做不到。
