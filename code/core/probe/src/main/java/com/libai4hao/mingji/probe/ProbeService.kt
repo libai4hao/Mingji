@@ -41,6 +41,23 @@ internal class ProbeService(
 
     override fun protocolVersion(): Int = ProbeProtocol.VERSION
 
+    /**
+     * The answer proves this process read the app's launch config. The token is read from the config
+     * file on every call, so a new launch token reaches a monitor that is already running without a
+     * restart. The caller is still limited to the owning app.
+     */
+    override fun challenge(nonce: ByteArray): ByteArray {
+        enforceOwner()
+        require(nonce.isNotEmpty() && nonce.size <= ProbeAuth.MAX_NONCE_BYTES) { "invalid challenge nonce" }
+        val token = authToken() ?: throw IllegalStateException("monitor has no auth token")
+        return ProbeAuth.answer(token, nonce)
+    }
+
+    private fun authToken(): String? = runCatching {
+        if (!configFile.exists()) return@runCatching null
+        JSONObject(configFile.readText()).optString(ProbeAuth.TOKEN_KEY).takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
     override fun attach(token: IBinder) {
         enforceOwner()
         attachedToken = token
@@ -65,6 +82,9 @@ internal class ProbeService(
         // configuration for a monitor the supervisor starts.
         if (stopping && !stopFailed) return
         val parsed = JSONObject(config)
+        // The launch command wrote the auth token into this file; a later configure() from the app
+        // does not carry it, so keep the token that is already there for the next supervisor restart.
+        if (!parsed.has(ProbeAuth.TOKEN_KEY)) authToken()?.let { parsed.put(ProbeAuth.TOKEN_KEY, it) }
         val temp = File(configFile.parentFile, ".config.json")
         temp.writeText(parsed.toString())
         java.nio.file.Files.move(temp.toPath(), configFile.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
@@ -165,6 +185,7 @@ internal class ProbeService(
             // again after a short wait, where an empty page would read as "no records" and hold the
             // next read off for the whole refresh interval.
             synchronized(discreteLock) { discreteSnapshot = null }
+            ParseFailures.record("discreteHistory")
             ProbeMain.log("discrete appops history unavailable: ${error.message}")
             val status = if (offset == 0) DiscreteHistory.STATUS_FAILED else DiscreteHistory.STATUS_INCOMPLETE
             DiscreteHistory.unavailable(status, error.message ?: error.javaClass.simpleName, offset)
@@ -213,6 +234,7 @@ internal class ProbeService(
             // A failed dump is not an empty history: the app replaces the whole window with what a
             // read reaches the end of, so answering with no slots would clear counts it still holds.
             // The failure is reported instead, and the next scheduled read tries again.
+            ParseFailures.record("historicalOps")
             ProbeMain.log("historical appops counts unavailable: ${error.message}")
             throw error
         }
@@ -256,7 +278,11 @@ internal class ProbeService(
     }
 
     private fun runAppOpsDump(args: List<String>, header: (String) -> Boolean): String {
-        val result = shell.run(listOf("dumpsys", "-t", "25", "appops") + args, timeoutMs = 30_000)
+        val result = shell.run(
+            listOf("dumpsys", "-t", "25", "appops") + args,
+            timeoutMs = 30_000,
+            maxOutputChars = APP_OPS_DUMP_CHARS
+        )
         check(result.exitCode == 0 && !result.truncated && !result.output.contains("DUMP TIMEOUT") &&
             result.output.lineSequence().any { header(it.trim()) }) {
             "AppOps history could not be read"
@@ -314,6 +340,7 @@ internal class ProbeService(
             .put("pid", Process.myPid())
             .put("context", ProbeMain.selinuxContext())
             .put("uptimeMs", SystemClock.elapsedRealtime() - startedAt)
+            .put("parseFailures", ParseFailures.snapshot())
             .put("log", text)
             .toString()
     }
@@ -824,6 +851,8 @@ internal class ProbeService(
         const val FIRST_MAKER_OP = 1_000
         const val PER_USER_RANGE = 100_000
         const val MAX_OUTPUT = 2_000
+        /** The AppOps dump on a busy phone can pass the default shell cap; this read is worth more room. */
+        const val APP_OPS_DUMP_CHARS = 16_000_000
         /** One system log line; the vendor's refusal is a single short sentence. */
         const val MAX_VENDOR = 200
         const val DIAGNOSTIC_LOG_BYTES = 48 * 1024L

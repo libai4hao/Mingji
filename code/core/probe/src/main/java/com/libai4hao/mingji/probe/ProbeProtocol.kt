@@ -5,8 +5,11 @@ package com.libai4hao.mingji.probe
 
 /** Contract shared by the app and the shell-identity monitor started from the same APK. */
 object ProbeProtocol {
-    /** 37: readDiscreteHistory reports an explicit status instead of an empty page on failure. */
-    const val VERSION = 37
+    /**
+     * 37: readDiscreteHistory reports an explicit status instead of an empty page on failure.
+     * 38: the app proves the monitor with challenge(nonce) before it attaches or sends anything.
+     */
+    const val VERSION = 38
     const val STOP_PARTIAL_TRACE = "partial_trace"
     /**
      * A note with this state says the tracer failed at the step in its reason ("trace read", "trace
@@ -20,7 +23,7 @@ object ProbeProtocol {
     const val MAIN_CLASS = "com.libai4hao.mingji.probe.ProbeMain"
     const val PROCESS_NAME = "mingji_probe"
     const val ACTION_READY = "com.libai4hao.mingji.action.PROBE_READY"
-    /** Only holders of DUMP (the shell) may deliver the monitor binder. */
+    /** Only holders of DUMP (the shell) may deliver the monitor binder; the challenge proves it is the monitor. */
     const val SENDER_PERMISSION = "android.permission.DUMP"
     const val EXTRA_BINDER = "probe_binder"
     const val EXTRA_UID = "probe_uid"

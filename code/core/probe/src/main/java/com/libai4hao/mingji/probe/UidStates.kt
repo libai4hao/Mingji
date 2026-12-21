@@ -85,10 +85,18 @@ internal class UidStates(context: Context) {
         val listener = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { proxy, method, args ->
             when (method.name) {
                 "onUidImportance" -> {
-                    val uid = args[0] as Int
-                    val state = name(args[1] as Int)
-                    history.record(uid, System.currentTimeMillis(), state)
-                    onChange?.invoke(uid, state)
+                    // A maker changing the callback's argument shape must cost one state update, not
+                    // the monitor: the supervisor would otherwise restart it in a loop.
+                    runCatching {
+                        val uid = args[0] as Int
+                        val state = name(args[1] as Int)
+                        history.record(uid, System.currentTimeMillis(), state)
+                        onChange?.invoke(uid, state)
+                    }.onFailure {
+                        ParseFailures.record("uidImportance")
+                        ProbeMain.log("uid importance callback failed: ${it.javaClass.simpleName}")
+                    }
+                    null
                 }
                 "hashCode" -> System.identityHashCode(proxy)
                 "equals" -> proxy === args?.get(0)

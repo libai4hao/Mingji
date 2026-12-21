@@ -1727,7 +1727,8 @@ class MonitorController(
             val pairingLog = java.io.File(context.filesDir, "logs/adb.log").takeIf { it.isFile }?.readBytes()
             // What the phone says about the app, alongside its records: the two are kept apart in the zip.
             val profile = only?.pkg?.let { AppProfile.read(context.packageManager, it) }
-            context.contentResolver.openOutputStream(uri)!!.use { out ->
+            (context.contentResolver.openOutputStream(uri)
+                ?: throw java.io.IOException("no output stream for export")).use { out ->
                 LogExport(store, label, name).write(out, from, to, builder.report(from, to), sessions, readme,
                     listOfNotNull(pairingLog?.let { "pairing.log" to it }, "monitor.txt" to monitorDiagnostics().toByteArray()).toMap(),
                     only, profile)

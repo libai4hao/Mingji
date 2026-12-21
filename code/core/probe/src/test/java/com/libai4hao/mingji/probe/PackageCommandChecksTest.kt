@@ -23,7 +23,7 @@ class PackageCommandChecksTest {
         val commands = mutableListOf<List<String>>()
         override fun run(
             command: List<String>, stdin: String?, timeoutMs: Long, stdinFile: File?,
-            stdinStream: InputStream?, digest: MessageDigest?
+            stdinStream: InputStream?, digest: MessageDigest?, maxOutputChars: Int
         ): Shell.Result {
             commands += command
             return answer(command)

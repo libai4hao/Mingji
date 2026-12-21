@@ -227,7 +227,10 @@ internal class AccessWatcher(context: Context, private val spool: EventSpool, pr
                 "toString" -> "MingjiWatcher"
                 else -> {
                     if (method.returnType == Void.TYPE && args != null) {
-                        runCatching { onCall(args) }.onFailure { ProbeMain.log("watch callback failed: ${it.javaClass.simpleName}") }
+                        runCatching { onCall(args) }.onFailure {
+                            ParseFailures.record("watchCallback")
+                            ProbeMain.log("watch callback failed: ${it.javaClass.simpleName}")
+                        }
                     }
                     null
                 }

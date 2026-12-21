@@ -118,6 +118,7 @@ internal object AppOpsHistory {
         var op: String? = null
         for (raw in section.lineSequence()) {
             val line = DumpText.normalize(raw)
+            val stampMatch = stamp.find(line)
             when {
                 line.isEmpty() || line.startsWith("mode=") -> Unit
                 line == "snapshot:" -> {
@@ -129,8 +130,8 @@ internal object AppOpsHistory {
                     pkg = null
                     op = null
                 }
-                stamp.find(line) != null -> {
-                    val m = stamp.find(line)!!
+                stampMatch != null -> {
+                    val m = stampMatch
                     val text = m.groupValues[2]
                     // A time that is not the one the dump printed fails the read rather than being
                     // taken for some other time.

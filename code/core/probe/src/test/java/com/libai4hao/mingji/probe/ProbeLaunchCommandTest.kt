@@ -39,9 +39,22 @@ class ProbeLaunchCommandTest {
         val command = command()
         assertTrue(command.contains("app_process /system/bin --nice-name=mingji_probe com.libai4hao.mingji.probe.ProbeMain"))
         assertTrue(command.contains("[ \$rc -eq 0 ] && break;"))
-        assertTrue(command.contains("sleep 5;"))
+        assertTrue(command.contains("sleep \$delay;"))
         // The APK going away ends the supervisor too, so it never spins on a missing class path.
         assertTrue(command.contains("[ -f \"\$CLASSPATH\" ] || break;"))
+    }
+
+    @Test
+    fun rapidExitsBackOffAndASettledRunResetsTheWait() {
+        val command = command()
+        assertTrue(command.contains("t0=\$(date +%s); "))
+        assertTrue(command.contains("elapsed=\$((t1 - t0)); "))
+        assertTrue(command.contains("if [ \$elapsed -ge 60 ]; then fails=0; else fails=\$((fails + 1)); fi; "))
+        assertTrue(command.contains("if [ \$fails -le 1 ]; then delay=5; "))
+        assertTrue(command.contains("elif [ \$fails -eq 2 ]; then delay=30; "))
+        assertTrue(command.contains("else delay=300; fi; "))
+        // Backoff applies after the exit check, so an intentional stop still leaves at once.
+        assertTrue(command.indexOf("[ \$rc -eq 0 ] && break;") < command.indexOf("delay=5;"))
     }
 
     @Test

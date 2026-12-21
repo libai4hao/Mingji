@@ -430,8 +430,9 @@ class Updates(
     }.getOrDefault(false)
 
     /**
-     * Checks the scheme again once the response is in: an HTTP client follows a redirect to http://
-     * as readily as to https://, so checking the URL asked for is not enough to keep the fetch encrypted.
+     * Checks the scheme again once the response is in. HttpURLConnection does not itself follow a
+     * redirect that changes protocol, but an HTTP client is free to (and another implementation or a
+     * test connection may), so the URL asked for is not enough to keep the fetch encrypted.
      */
     private fun requireHttps(connection: UpdateConnection) {
         if (!connection.isHttps) throw IOException("updates are fetched over HTTPS only")

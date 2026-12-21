@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.os.Build
 import android.provider.Settings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -734,7 +735,7 @@ class AirModePairingManager(
         }
         val connection = activeConnection ?: AirAdbClient(LOCAL_ADB_HOST, port, loadOrCreateAdbKey(), allowUserAuthorization = true,
             heldByApp = { PortOwner.heldByApp(context, it) })
-        val closed = runCatching {
+        val attempt = runCatching {
             if (connection !== activeConnection) connection.connect()
             val legacyPort = connection.shell("getprop service.adb.tcp.port")
             if (legacyPort.exitCode != 0) return@runCatching false
@@ -748,7 +749,10 @@ class AirModePairingManager(
                 delay(250)
             }
             false
-        }.getOrDefault(false)
+        }
+        // The polling loop above suspends, so a cancelled close must not be taken for "not closed".
+        attempt.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        val closed = attempt.getOrDefault(false)
         if (connection !== activeConnection) connection.ignoringFailure { close() }
         log.event("local listener close port=$port closed=$closed")
         if (closed) {

@@ -14,7 +14,9 @@ internal interface ShellRunner {
         timeoutMs: Long = 10_000,
         stdinFile: java.io.File? = null,
         stdinStream: java.io.InputStream? = null,
-        digest: MessageDigest? = null
+        digest: MessageDigest? = null,
+        /** Characters kept before setting [Shell.Result.truncated]; a bulk dump may ask for more. */
+        maxOutputChars: Int = Shell.MAX_OUTPUT_CHARS
     ): Shell.Result
 }
 
@@ -35,7 +37,12 @@ internal object Shell : ShellRunner {
     )
     class StartFailed(cause: java.io.IOException) : java.io.IOException(cause)
 
-    private const val MAX_OUTPUT_CHARS = 8_000_000
+    /**
+     * Default output cap in characters. A StringBuilder holds UTF-16, so this is up to 16 MB here,
+     * and the final String copy can double that for a moment. Bulk reads that ask for more say so at
+     * their call site.
+     */
+    const val MAX_OUTPUT_CHARS = 8_000_000
 
     override fun run(
         command: List<String>,
@@ -43,7 +50,8 @@ internal object Shell : ShellRunner {
         timeoutMs: Long,
         stdinFile: java.io.File?,
         stdinStream: java.io.InputStream?,
-        digest: MessageDigest?
+        digest: MessageDigest?,
+        maxOutputChars: Int
     ): Result {
         val process = try {
             ProcessBuilder(command).redirectErrorStream(true).start()
@@ -84,7 +92,7 @@ internal object Shell : ShellRunner {
                     while (true) {
                         val n = r.read(buffer)
                         if (n < 0) break
-                        val available = (MAX_OUTPUT_CHARS - output.length).coerceAtLeast(0)
+                        val available = (maxOutputChars - output.length).coerceAtLeast(0)
                         output.append(buffer, 0, minOf(n, available))
                         if (n > available) truncated = true
                     }

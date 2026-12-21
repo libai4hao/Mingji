@@ -8,6 +8,13 @@ import android.os.ParcelFileDescriptor;
 /** Shell-identity monitor. Every method except protocolVersion accepts only the owning app. */
 interface IProbeService {
     int protocolVersion();
+    /**
+     * Proof that this binder is the monitor launched with the app's own config: HMAC-SHA256 over
+     * [nonce] with the random token the app wrote under "authToken" in
+     * /data/local/tmp/<package>/config.json (a shell-only directory). The app calls this before it
+     * attaches; a binder that cannot answer for the app's current token is not treated as the monitor.
+     */
+    byte[] challenge(in byte[] nonce);
     /** The monitor re-offers itself after this token dies and the app process starts again. */
     void attach(IBinder token);
     /** JSON {"ops":[...],"calls":{...},"network":{...},"spool":{"limitMb":n}}. Kept across monitor restarts. */
@@ -37,8 +44,10 @@ interface IProbeService {
     /** The monitor's own resource use. Returns JSON. */
     String footprint();
     /**
-     * For a problem report: JSON {"uid","pid","context" (its SELinux context),"uptimeMs","log" (the
-     * end of its own log: collectors started or refused, exits)}. Holds no recorded events.
+     * For a problem report: JSON {"uid","pid","context" (its SELinux context),"uptimeMs",
+     * "parseFailures" (per-source counts of system output or callbacks it could not read, omitted
+     * until something failed),"log" (the end of its own log: collectors started or refused, exits)}.
+     * Holds no recorded events.
      */
     String diagnostics();
     /** Stops the collectors, writes their remaining events, and returns true if trace records were lost. */

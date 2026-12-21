@@ -10,13 +10,19 @@ package com.libai4hao.mingji.probe
 object ProbeLaunch {
     private const val LOG_ROTATE_BYTES = 262_144
     private const val RESTART_DELAY_SECONDS = 5
+    private const val SECOND_RESTART_DELAY_SECONDS = 30
+    private const val MAX_RESTART_DELAY_SECONDS = 300
+    /** A monitor that ran at least this long counts as settled; its next exit starts the backoff over. */
+    private const val SETTLED_SECONDS = 60
     /** The ADB shell's SELinux context. */
     private const val SHELL_CONTEXT = "u:r:shell:s0"
 
     /**
      * A small supervisor restarts the monitor after a crash. Exit code 0 means an intentional stop,
      * a duplicate, or a changed APK, and ends the supervisor. It also ends when the APK is gone or
-     * developer options are turned off, so the user's switch always wins.
+     * developer options are turned off, so the user's switch always wins. Rapid exits back off
+     * (5 s, then 30 s, then 300 s) so a crash caused by a maker's changed output does not turn into
+     * a hot restart loop; a monitor that ran for a minute resets the backoff.
      */
     fun startCommand(
         apkPath: String,
@@ -38,12 +44,19 @@ object ProbeLaunch {
         val developerGuard = if (stopWhenDeveloperOff) {
             "[ \"\$(settings get global development_settings_enabled 2>/dev/null)\" != 0 ] || break; "
         } else ""
-        val supervisor = shellContext + "while :; do " +
+        val supervisor = shellContext + "fails=0; while :; do " +
+            "t0=\$(date +%s); " +
             "app_process /system/bin --nice-name=${ProbeProtocol.PROCESS_NAME} ${ProbeProtocol.MAIN_CLASS} " +
             "$packageName ${ProbeProtocol.VERSION} \"\$CLASSPATH\"; " +
-            "rc=\$?; echo \"\$(date +%s) supervisor: monitor exited rc=\$rc\"; " +
+            "rc=\$?; t1=\$(date +%s); elapsed=\$((t1 - t0)); " +
+            "echo \"\$t1 supervisor: monitor exited rc=\$rc after \${elapsed}s\"; " +
             "[ \$rc -eq 0 ] && break; " +
-            "sleep $RESTART_DELAY_SECONDS; " +
+            "if [ \$elapsed -ge $SETTLED_SECONDS ]; then fails=0; else fails=\$((fails + 1)); fi; " +
+            "if [ \$fails -le 1 ]; then delay=$RESTART_DELAY_SECONDS; " +
+            "elif [ \$fails -eq 2 ]; then delay=$SECOND_RESTART_DELAY_SECONDS; " +
+            "else delay=$MAX_RESTART_DELAY_SECONDS; fi; " +
+            "echo \"\$(date +%s) supervisor: restart in \${delay}s (fast exit \$fails)\"; " +
+            "sleep \$delay; " +
             "[ -f \"\$CLASSPATH\" ] || break; " +
             developerGuard +
             "done"
