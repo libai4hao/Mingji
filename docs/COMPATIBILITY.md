@@ -78,6 +78,8 @@
 
 2026-12-21 在 Android 17（API 37，OnePlus PKG110 / ColorOS，USB，发布签名包 0.16.2 / versionCode 41，提交 `1151ea9`）上验证了协议 39 探针握手：正常握手约 2 秒内进入“监测中”；`oneway attach` 实际下发事务码 2、`flags=17`；在线真探针期间 shell 投递假 Binder（立即返回与阻塞两种）均未被采用，原探针不被顶替；杀掉真探针后阻塞型假 Binder 在 3.001 秒被拒绝且主线程无 ANR；非 shell 测试 App 回调 `TOKEN_HELLO` 在 3.000 秒被拒；杀 App 重开、杀探针重启、后台息屏握手、旧协议 38 拒绝均通过；App 内通知输入无线调试配对码后恢复无线连接，点击“停止监测”再点“开始监测”均能拉起协议 39 的 shell 探针并回到“监测中”。
 
+2026-12-22 在 Android 17（API 37，OnePlus PKG110 / ColorOS，无线调试）上对正式发布签名包 0.17.0 / versionCode 42（提交 `4914bb6`，同证书，`mingji-0.17.0.apk` 6,401,518 字节，SHA-256 `6e7a9b5e0b646e8a069f74843bc2f8ccb6070857bcea14086c702d938e65b08b`）做了覆盖升级验收：设备原已安装官方 0.16.2 / versionCode 41 且正在监测（旧探针 pid 24262）；`adb install -r` 覆盖安装成功并保留数据（`lastUpdateTime` 01:04:59）。启动新版本后，旧探针记录 `monitor exit code=0 reason=APK changed or removed`，supervisor 随后以 `ProbeMain com.libai4hao.mingji 39` 拉起协议 39 探针（pid 343）；`com.libai4hao.mingji` 进程存活，`MonitorNotificationService` 保持前台（`isForeground=true`，通知通道 `monitoring`，id 2001），Perfetto 调用追踪进程存在（`calls-2.pftrace`），无需重新配对。
+
 ## 6. 清空 AppOps 历史后的表现（已知限制）
 
 系统没有给应用层“清空历史”的命令：`cmd appops` 只有查询与写入，没有删除历史子命令。清理只能靠重启设备或 root 后直接删库，普通连接方式下都做不到。
