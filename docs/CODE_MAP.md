@@ -67,7 +67,7 @@ MingjiApp.onCreate → 预热 MonitorController
 MonitorController.startMonitor / resumeInterrupted
   ├── access/AccessMethod：WIRELESS（核心是 core/adb 的 AirModePairingManager）、NETWORK（NetworkAdb）、SHIZUKU（ShizukuShell/ShizukuShellService）、ROOT（RootShell）
   ├── ProbeLaunch（shell 命令启动 app_process，包名校验）
-  ├── ProbeClient（生成/保存启动 token 并写入 config；校验探针 Binder：EXTRA_UID/EXTRA_SOURCE/EXTRA_UPDATED_AT/协议版本，再以 HMAC-SHA256 challenge 证明是本次启动的探针）
+  ├── ProbeClient（生成/保存启动 token（current）与最近成功挑战的 active token 并写入 config；校验探针 Binder：EXTRA_UID/EXTRA_SOURCE/EXTRA_UPDATED_AT/协议版本，再以 HMAC-SHA256 challenge（current 优先、active 兜底）证明是本 App 启动的探针）
   └── 会话与状态：ResumeReceiver / ResumeRules、MonitorStartRules、MonitorNoticeRules、MonitorRefreshRules、MonitorWindows
 ```
 
@@ -231,7 +231,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 新增/调整一类权限访问 | `assets/rules/access_categories.json`；`data/AccessRules.kt`；`data/Report.kt`、`data/Activity.kt` | `values/strings.xml` 与 `values-zh/strings.xml` 的 `cat_`/`group_` 文案、`docs/DATA_MODEL.md`、规则字段检查 |
 | 新增关注规则/阈值 | `assets/rules/attention.json`；`data/AttentionRules.kt` | 两语文案；`Report`/`Activity` 的命中计算与单测 |
 | 增加一种应用管理动作 | `data/AppManagement.kt`（`ManageAction`）；`MonitorController.manage/appAccess/background`；`core/probe` 的 `ProbeService` + `AppAccess.kt` 或 `SystemRemoval.kt` | 回读与记账（`OwnedChanges`/`Restrictions`）、两语文案、导出说明、探针协议版本如变更 AIDL |
-| 改监测生命周期/启动恢复 | `MonitorController.kt`、`MonitorStartRules.kt`、`ResumeRules.kt`、`ResumeReceiver.kt`、`MonitorNoticeRules.kt` | 单测 + 真机回归；`docs/ARCHITECTURE.md` 生命周期节 |
+| 改监测生命周期/启动恢复 | `MonitorSessionFlow.kt`、`MonitorLifecycle.kt`、`MonitorController.kt`、`MonitorStartRules.kt`、`ResumeRules.kt`、`ResumeReceiver.kt`、`MonitorNoticeRules.kt`、`MonitorNoticeFlow.kt` | 单测 + 真机回归；`docs/ARCHITECTURE.md` 生命周期节 |
 | 改刷新/保留/清理节奏 | `MonitorRefreshRules.kt`、`MonitorReportFlow.kt`（`KEPT_DAYS`）、`MingjiStore.kt`、`MingjiSync.kt`（`COUNT_DAYS`） | `docs/DATA_MODEL.md` 保留与清理节 |
 | 改数据库表/版本 | `data/MingjiStore.kt`（`VERSION`、`onCreate`/`onUpgrade`） | 同步更新 `docs/DATA_MODEL.md`；契约脚本会检查版本与迁移步骤是否随动 |
 | 改探针 AIDL / 启动参数 | `core/probe/src/main/aidl/.../IProbeService.aidl`、`ProbeProtocol.kt`、`ProbeLaunch.kt`、`ProbeClient.kt`、`ProbeService.kt` | `ProbeProtocol.VERSION + 1`；契约脚本强制 |
