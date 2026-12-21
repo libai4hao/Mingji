@@ -244,6 +244,12 @@ class DomainVpnService : VpnService() {
             scheduleWithFixedDelay({ ignoringFailure { recorder.flush() } }, DomainRecorder.FLUSH_MS,
                 DomainRecorder.FLUSH_MS, TimeUnit.MILLISECONDS)
             scheduleWithFixedDelay({ tcpEndpoint?.tick() }, 250, 250, TimeUnit.MILLISECONDS)
+            // Network callbacks can be delayed or dropped across a default-network handover (for
+            // example while the app is in the background). Re-read the system state regularly so
+            // a paused recording resumes, and a running one notices encryption, without waiting
+            // for the next UI visit.
+            scheduleWithFixedDelay({ ignoringFailure { refreshNow() } }, NETWORK_RECHECK_MS,
+                NETWORK_RECHECK_MS, TimeUnit.MILLISECONDS)
         }
         instance = this
     }
@@ -519,27 +525,17 @@ class DomainVpnService : VpnService() {
     }
 
     /**
-     * Re-reads each tracked network's capabilities and LinkProperties from the system and applies
-     * the current policy in place. Used when the app returns or exclusions change while the service
-     * is already active: it neither restarts the foreground service nor reposts the running
-     * notification, so a paused notification stays paused. Runs on the main thread.
+     * Re-reads current non-VPN networks' capabilities and LinkProperties from the system and applies
+     * the current policy in place. Used when the app returns, exclusions change, and by the periodic
+     * safety net: it neither restarts the foreground service nor reposts the running notification,
+     * so a paused notification stays paused. Serialized by [lifecycleLock].
      */
     private fun refreshNow() {
         synchronized(lifecycleLock) {
             if (!startRequested || !(application as MingjiApp).domains.enabled.value) return
-            refreshNetworkProperties()
+            refreshCurrentNetworksLocked()
             requestedExclusions = (application as MingjiApp).monitoring.exclusions.value.active.mapValues { it.value.uid }
             chooseLocked()
-        }
-    }
-
-    /**
-     * Asks ConnectivityManager for fresh capabilities and LinkProperties of every network already
-     * tracked, as a safety net for systems that delay or omit a callback while recording is paused.
-     */
-    private fun refreshNetworkProperties() = refreshTracked(networks) { network ->
-        connectivity.getNetworkCapabilities(network)?.let { caps ->
-            connectivity.getLinkProperties(network)?.let { link -> caps to link }
         }
     }
 
@@ -584,6 +580,8 @@ class DomainVpnService : VpnService() {
         private const val RESEND_MS = 1_000L
         private const val TCP_TIMEOUT_MS = 3_000
         private const val MAX_IN_FLIGHT = 64
+        /** Safety net when a network callback is delayed or dropped during a default-network handover. */
+        private const val NETWORK_RECHECK_MS = 1_000L
 
         private val _running = MutableStateFlow(false)
         /** The DNS-only VPN tunnel is currently established and forwarding permitted DNS. */
