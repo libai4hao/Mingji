@@ -96,10 +96,12 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 |---|---|
 | `MingjiApp.kt` | Application：装配偏好、数据库、DNS、控制器；`onCreate` 在 IO 线程预热 `controller`，记录 `controllerBuiltMs`（写入诊断） |
 | `MainActivity.kt` | 唯一 Activity：Compose 页面栈与路由（见 3.6）、3 秒前台实时刷新、首次设置门禁、启动时更新检查与弹窗 |
-| `MonitorController.kt` | 核心协调器（约 1500 行）：事件同步、报告重建、会话、配对与连接、通知展示、诊断、导出入口；对外暴露 `state: StateFlow<UiState>` 与动作。同步锁与重建统计由 `MonitorSyncState` 持有；忙/等待/问题、网络端点检查与通知运行时状态由 `MonitorLifecycle` 持有；启动/恢复/停止编排委托给 `MonitorSessionFlow`，应用管理编排委托给 `MonitorManageFlow` |
+| `MonitorController.kt` | 核心协调器（约 1200 行）：事件同步、会话、配对与连接、诊断、导出入口；对外暴露 `state: StateFlow<UiState>` 与动作。同步锁与重建统计由 `MonitorSyncState` 持有；忙/等待/问题、网络端点检查与通知运行时状态由 `MonitorLifecycle` 持有；启动/恢复/停止编排委托给 `MonitorSessionFlow`，报告重建与通知展示委托给 `MonitorReportFlow`/`MonitorNoticeFlow`，应用管理编排委托给 `MonitorManageFlow` |
 | `MonitorSyncState.kt` | 从控制器拆出的同步状态：串行化拉取与重建的 `Mutex`、清理与重建时间/耗时/次数、待实时拉取标记、正在滚动的时间线集合 |
 | `MonitorLifecycle.kt` | 从控制器拆出的生命周期状态：忙/等待恢复计数/最近问题（`StateFlow`）、网络 ADB 端点检查（`StateFlow`）与重试任务、通知运行时状态（开始展示的会话、中断通知标记、应用前台、通知更新间隔）与后台通知更新任务 |
 | `MonitorSessionFlow.kt` | 从控制器拆出的会话生命周期编排：按无线/网络/Root/Shizuku 启动、恢复中断的会话、网络端点检查与重试、停止与强制结束；通过回调把会话开合、通知刷新与报告重建交给控制器 |
+| `MonitorReportFlow.kt` | 从控制器拆出的报告构建：`ReportBuilder`、位置提供方名单、范围/会话选择、窗口与覆盖计算、同步锁内的范围重建与会话切换即时展示、详情与导出报告、通知用会话报告 |
+| `MonitorNoticeFlow.kt` | 从控制器拆出的通知展示：常驻/摘要/提醒开关、`showIndicator`、中断与停止通知、后台通知更新任务、提醒去重与摘要刷新 |
 | `MonitorPackageCatalog.kt` | 从控制器拆出的包目录缓存：监控运行时的包/模块列表读取、`shell_packages.json` 原子写入、旧列表兜底、60 秒新鲜度与 UID 归属重建 |
 | `MonitorManageAnswers.kt` | 从控制器拆出的应用管理判定：管理回复的 output/vendor 保留、丢失回复后的回读判定（`lostFailure`/`lostAnswer`）、root 路径的命令校验与结果核对 |
 | `MonitorManageFlow.kt` | 从控制器拆出的应用管理编排：动作是否可做、卸载前备份、经探针执行（按连接方式选 root/shell）、丢失答复回读与每次尝试审计；管理锁、包状态与刷新回调仍由控制器持有 |
@@ -230,7 +232,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 新增关注规则/阈值 | `assets/rules/attention.json`；`data/AttentionRules.kt` | 两语文案；`Report`/`Activity` 的命中计算与单测 |
 | 增加一种应用管理动作 | `data/AppManagement.kt`（`ManageAction`）；`MonitorController.manage/appAccess/background`；`core/probe` 的 `ProbeService` + `AppAccess.kt` 或 `SystemRemoval.kt` | 回读与记账（`OwnedChanges`/`Restrictions`）、两语文案、导出说明、探针协议版本如变更 AIDL |
 | 改监测生命周期/启动恢复 | `MonitorController.kt`、`MonitorStartRules.kt`、`ResumeRules.kt`、`ResumeReceiver.kt`、`MonitorNoticeRules.kt` | 单测 + 真机回归；`docs/ARCHITECTURE.md` 生命周期节 |
-| 改刷新/保留/清理节奏 | `MonitorRefreshRules.kt`、`MonitorController.kt`（`KEPT_DAYS`）、`MingjiStore.kt`、`MingjiSync.kt`（`COUNT_DAYS`） | `docs/DATA_MODEL.md` 保留与清理节 |
+| 改刷新/保留/清理节奏 | `MonitorRefreshRules.kt`、`MonitorReportFlow.kt`（`KEPT_DAYS`）、`MingjiStore.kt`、`MingjiSync.kt`（`COUNT_DAYS`） | `docs/DATA_MODEL.md` 保留与清理节 |
 | 改数据库表/版本 | `data/MingjiStore.kt`（`VERSION`、`onCreate`/`onUpgrade`） | 同步更新 `docs/DATA_MODEL.md`；契约脚本会检查版本与迁移步骤是否随动 |
 | 改探针 AIDL / 启动参数 | `core/probe/src/main/aidl/.../IProbeService.aidl`、`ProbeProtocol.kt`、`ProbeLaunch.kt`、`ProbeClient.kt`、`ProbeService.kt` | `ProbeProtocol.VERSION + 1`；契约脚本强制 |
 | 改导出内容 | `data/LogExport.kt` | 单测 `LogExportSummaryTest`、导出说明 `README.txt`、`docs/DATA_MODEL.md` |

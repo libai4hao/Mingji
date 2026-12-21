@@ -247,7 +247,7 @@
 
 1. 国内网络自动下载更新：评估 123 云盘直链权益或自建镜像，实现 `pan123` 解析器后再在 `Mirrors.PROVIDERS` 启用（需平台凭证/流量权益，当前阻塞在缺少凭证）。
 2. 真机回归（R12）：2026-12-16 已在 OnePlus PKG110（Android 17 / ColorOS）完成 `a5e2e52` 构建的首页健康行/关注折叠、图表范围、双开关整机卸载入口与确认影响卡片、未监测管理文案（`NO_MONITOR`）回归；真实整机卸载与 HyperOS/三星机型、Android 11 配对、清空历史/分时段计数、工作日/休息日连续监测仍待验证（清单见 COMPATIBILITY §5/§8）。
-3. 持续重构：同步状态、生命周期与通知运行时状态已分别由 `MonitorSyncState`、`MonitorLifecycle` 持有，启动/恢复/停止编排在 `MonitorSessionFlow`；下一步把报告重建与通知展示也拆为独立对象，Controller 退化为组合根（不按行数拆），新增纯判定继续配单测；`AirModePairingManager` 按 ARCHITECTURE 第 8 节已停在 `AdbConnectAttempt` 边界（配对执行与状态机耦合过紧），不再强拆。
+3. 持续重构：同步状态、生命周期与通知运行时状态已分别由 `MonitorSyncState`、`MonitorLifecycle` 持有，启动/恢复/停止编排在 `MonitorSessionFlow`，报告重建与通知展示分别在 `MonitorReportFlow`、`MonitorNoticeFlow`，Controller 已退化为组合根；后续新增纯判定继续配单测；`AirModePairingManager` 按 ARCHITECTURE 第 8 节已停在 `AdbConnectAttempt` 边界（配对执行与状态机耦合过紧），不再强拆。
 4. 长期归档：按第 11 节评估结论，暂不开发；若推进，先做导出 ZIP 的只读查看器。
 
 已决议：旧蓝奏云包（0.15.7/0.15.8 与 `mingji-0.15.7-release.txt`）**保留**，遵循 CONTRIBUTING「旧包不必删，历史版本还能下」；README 手动下载链接与 `docs/download-pages.json` 的同步已由 `check_repository.py` 自动校验，不再依赖发版前人工确认。

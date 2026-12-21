@@ -110,7 +110,7 @@
 
 ## 5. 保留与清理
 
-- 监测记录保留 **30 天**（`MonitorController.KEPT_DAYS`），每小时清理一次：`access`、`call`、`connection`、`dns`、`process_start`、`monitor_event` 删除早于窗口的行；`op_history` 删除整段早于窗口的槽位（`span_to` 不晚于截止时间）；`session` 删除已结束且早于窗口的。
+- 监测记录保留 **30 天**（`MonitorReportFlow.KEPT_DAYS`），每小时清理一次：`access`、`call`、`connection`、`dns`、`process_start`、`monitor_event` 删除早于窗口的行；`op_history` 删除整段早于窗口的槽位（`span_to` 不晚于截止时间）；`session` 删除已结束且早于窗口的。
 - `user_action` 与 `package_event` 不随窗口删除：它们体积小，且构成应用的管理历史。
 - 导出、概览、排行都只覆盖保留窗口内的数据；一次监测超过 30 天时，“本次”概览和通知摘要只统计仍在保留期内的最近 30 天。
 

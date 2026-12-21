@@ -40,7 +40,6 @@ import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiSync
 import com.libai4hao.mingji.data.PackageOwners
 import com.libai4hao.mingji.data.Report
-import com.libai4hao.mingji.data.ReportBuilder
 import com.libai4hao.mingji.data.AppDetail
 import com.libai4hao.mingji.data.Coverage
 import com.libai4hao.mingji.data.Activity
@@ -48,8 +47,6 @@ import com.libai4hao.mingji.data.LogExport
 import com.libai4hao.mingji.data.NetworkUsage
 import com.libai4hao.mingji.data.AppKinds
 import com.libai4hao.mingji.data.AttentionRules
-import com.libai4hao.mingji.data.AttentionAlerts
-import com.libai4hao.mingji.data.NoticeSummary
 import com.libai4hao.mingji.data.Freezes
 import com.libai4hao.mingji.data.FreezeWatch
 import com.libai4hao.mingji.data.recordedAppChangeTime
@@ -179,7 +176,7 @@ class MonitorController(
         val live: Boolean get() = persistent && (summary || alerts)
     }
 
-    private data class Local(
+    internal data class Local(
         val footprint: Footprint? = null,
         val range: Range = Range.SESSION,
         val ledger: Report? = null,
@@ -209,35 +206,25 @@ class MonitorController(
     private val usage = NetworkUsage(context)
     private val appKinds = AppKinds(context.packageManager)
 
-    /** The apps the system has bound as its location providers, as the monitor last read them; kept across restarts. */
-    @Volatile private var locationProviders: Set<String> = emptySet()
-    @Volatile private var providersReadAt = 0L
-
-    /** Reads the location providers again when the last read is old; a read that fails leaves them as they were. */
-    private fun refreshLocationProviders(service: com.libai4hao.mingji.probe.IProbeService) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (providersReadAt != 0L && now - providersReadAt < PROVIDERS_MAX_AGE_MS) return
-        // A failed read is not an empty answer: it is tried again at the next refresh, not waited out.
-        val json = runCatching { service.locationProviders() }.getOrNull() ?: return
-        providersReadAt = now
-        locationProviders = readLocationProviders(json)
-        ignoringFailure { java.io.File(context.filesDir, LOCATION_PROVIDERS_FILE).writeText(json) }
-    }
     private val attentionRules = AttentionRules.load(context)
-    private val builder = ReportBuilder(
-        store, rules, Process.myUid(), owners::ownerOf,
-        traffic = { from, to ->
-            val exclusions = monitoringExclusions.value
-            usage.byUid(from, to) { uid -> !exclusions.hides(uid) && !exclusions.blocks(uid, null, from, to) }
-        },
-        kindOf = appKinds::kindOf,
-        attentionRules = attentionRules,
-        packagesOfUid = { uid -> owners.packagesOf(uid).filterNot { monitoringExclusions.value.hides(uid, it) } },
-        persistentOf = appKinds::persistent,
-        locationProviderOf = { pkg -> pkg != null && pkg in locationProviders }
-    )
     private val syncState = MonitorSyncState()
     private val lifecycle = MonitorLifecycle(scope)
+    private val reportFlow: MonitorReportFlow by lazy {
+        MonitorReportFlow(
+            filesDir = context.filesDir, store = store, rules = rules, owners = owners, usage = usage,
+            appKinds = appKinds, attentionRules = attentionRules, monitoringExclusions = monitoringExclusions,
+            syncState = syncState, sessionBook = sessionBook, local = local,
+            showIndicator = { noticeFlow.showIndicator() }
+        )
+    }
+    private val noticeFlow: MonitorNoticeFlow by lazy {
+        MonitorNoticeFlow(
+            context = context, scope = scope, settings = settings, store = store, attentionRules = attentionRules,
+            lifecycle = lifecycle, syncState = syncState, local = local, sessionBook = sessionBook,
+            reportFlow = reportFlow, networkMethod = { access.method.value == AccessMethod.NETWORK },
+            probeService = probeService, configure = ::configure, pullLiveChanges = ::pullLiveChanges
+        )
+    }
     private val sessionFlow: MonitorSessionFlow by lazy {
         MonitorSessionFlow(
             scope = scope, lifecycle = lifecycle, syncState = syncState, pairing = pairing,
@@ -411,16 +398,12 @@ class MonitorController(
     private fun saveMonitoringExclusions(next: com.libai4hao.mingji.probe.MonitoringExclusions): Boolean {
         if (next === monitoringExclusions.value) return true
         if (!monitoring.save(next)) return false
-        builder.clearGroupCache()
-        local.update { it.copy(ledger = null) }
+        reportFlow.invalidateCache()
         MonitorNotice.cancelAlerts(context)
         probeService()?.let(::configure)
         DomainVpnService.refresh(context)
-        rebuild()
-        lifecycle.shownSince?.let { since ->
-            val summary = noticeSummary(since)
-            MonitorNotificationService.update(context, since) { it.copy(summary = summary) }
-        }
+        reportFlow.rebuild()
+        noticeFlow.refreshSummaryIfShown()
         return true
     }
 
@@ -752,8 +735,7 @@ class MonitorController(
         scope.launch(Dispatchers.IO) {
             // What the last run left of the location providers, read off the main thread; it does not
             // replace a read the monitor has already answered.
-            runCatching { java.io.File(context.filesDir, LOCATION_PROVIDERS_FILE).readText() }.getOrNull()
-                ?.takeIf { providersReadAt == 0L }?.let { locationProviders = readLocationProviders(it) }
+            reportFlow.loadSavedProviders()
         }
         // A fresh pairing connects automatically; continue straight into starting the monitor.
         scope.launch {
@@ -989,161 +971,16 @@ class MonitorController(
      */
     fun endAnyway() = sessionFlow.endAnyway()
 
-    /**
-     * The persistent notification follows the monitor: shown while it runs within an open session and
-     * the user wants it, removed otherwise. Refreshes correct the timer from newly imported monitor
-     * events. When the monitor stops under the open session it was shown for, a notice says so instead.
-     */
-    @Synchronized
-    private fun showIndicator() {
-        val open = sessionBook.openSession()
-        val running = probeService() != null
-        val status = local.value
-        val lifecycleState = lifecycle.current
-        val on = status.notices.persistent
-        val network = access.method.value == AccessMethod.NETWORK
-        if (MonitorNoticeRules.clearsInterruptionFlag(running, open != null, on)) lifecycle.setNetworkInterruptionNotified(false)
-        val session = open?.takeIf { running && on }
-        if (session == null) {
-            val shownSince = lifecycle.shownSince
-            if (shownSince != null) {
-                MonitorNotificationService.hide(context)
-                if (MonitorNoticeRules.postsStopNotice(
-                        network, on, open != null, running, shownSince, open?.start,
-                        stopping = lifecycleState.busy == Busy.STOPPING
-                    )) {
-                    MonitorNotice.postInterrupted(context)
-                }
-                lifecycle.markNoticeShown(null)
-            }
-            // At boot there may be no previous running notification. Only notify once the
-            // unattended recovery has failed, and deduplicate later retries of this interruption.
-            if (MonitorNoticeRules.postsInterruption(
-                    network, on, open != null, running, lifecycleState.busy != null,
-                    lifecycle.networkInterruptionNotified, lifecycleState.problem
-                )) {
-                lifecycle.setNetworkInterruptionNotified(
-                    MonitorNotice.postInterrupted(context, MonitorNoticeRules.interruptionMessage(lifecycleState.problem))
-                )
-            }
-        } else {
-            MonitorNotice.cancelInterrupted(context)
-            val since = session.start
-            val base = noticeChronometerBase(session)
-            if (since == lifecycle.shownSince) {
-                MonitorNotificationService.update(context, since) { it.copy(chronometerBase = base) }
-            } else {
-                // A foreground service may be refused while the app is in the background: the notice is
-                // then shown as a plain one, which keeps the stop button, and is made a foreground
-                // service again the next time the app is in use.
-                val notice = MonitorNotice.Running(since, base, noticeSummary(since))
-                if (!MonitorNotificationService.show(context, notice)) MonitorNotificationService.showPlain(context, notice)
-                lifecycle.markNoticeShown(since)
-            }
-        }
-        if (open == null || !on) MonitorNotice.cancelInterrupted(context)
-        if (open == null) MonitorNotice.cancelAlerts(context)
-        lifecycle.followNotices(lifecycle.shownSince != null && local.value.notices.live) { updateNotices() }
-    }
+    private fun showIndicator() = noticeFlow.showIndicator()
 
     /** Posts the notification again, for when it was posted before notifications were allowed. */
-    fun reshowIndicator() {
-        lifecycle.resetNoticeState()
-        scope.launch(Dispatchers.IO) { showIndicator() }
-    }
+    fun reshowIndicator() = noticeFlow.reshowIndicator()
 
-    fun setNoticePersistent(on: Boolean) = setNotices(local.value.notices.copy(persistent = on))
+    fun setNoticePersistent(on: Boolean) = noticeFlow.setNoticePersistent(on)
 
-    fun setNoticeSummary(on: Boolean) = setNotices(local.value.notices.copy(summary = on))
+    fun setNoticeSummary(on: Boolean) = noticeFlow.setNoticeSummary(on)
 
-    fun setNoticeAlerts(on: Boolean) = setNotices(local.value.notices.copy(alerts = on))
-
-    private fun setNotices(notices: Notices) {
-        val before = local.value.notices
-        settings.edit().putBoolean(KEY_NOTICE_PERSISTENT, notices.persistent).putBoolean(KEY_NOTICE_SUMMARY, notices.summary)
-            .putBoolean(KEY_NOTICE_ALERTS, notices.alerts).apply()
-        local.update { it.copy(notices = notices) }
-        scope.launch(Dispatchers.IO) {
-            // Alerts turned on are for what comes next: everything raised so far counts as seen.
-            if (notices.alerts && !before.alerts) store.sessions().firstOrNull { it.end == null }?.let { open ->
-                markAlerted(open.start, AttentionAlerts.keys(sessionReport(open.start).attention))
-            }
-            if (!notices.alerts) MonitorNotice.cancelAlerts(context)
-            showIndicator()
-            // The summary appears or goes at once, not at the next pull.
-            if (notices.summary != before.summary) lifecycle.shownSince?.let { since ->
-                val summary = noticeSummary(since)
-                MonitorNotificationService.update(context, since) { it.copy(summary = summary) }
-            }
-        }
-    }
-
-    /** The summary for the notification of the session that began at [since], when the user wants one. */
-    private fun noticeSummary(since: Long): NoticeSummary? =
-        if (local.value.notices.summary) NoticeSummary.of(sessionReport(since), System.currentTimeMillis()) else null
-
-    /** The chronometer uses elapsed realtime, seeded with the same covered duration as the session UI. */
-    private fun noticeChronometerBase(session: MingjiStore.Session): Long {
-        val now = System.currentTimeMillis()
-        val elapsed = SystemClock.elapsedRealtime()
-        return elapsed - coverage(session, now).coveredMs
-    }
-
-    /**
-     * The report of the open session that began at [since]: the one on screen when it covers that
-     * session and is fresh, else built for the purpose.
-     */
-    private fun sessionReport(since: Long): Report {
-        val l = local.value
-        val now = System.currentTimeMillis()
-        val ledger = l.ledger
-        if (ledger != null && l.range == Range.SESSION && l.session?.session?.start == since && l.session.latest == true &&
-            now - syncState.rebuiltAt < NOTICE_INTERVAL_MS) return ledger
-        return builder.report(since, now)
-    }
-
-    private val power = context.getSystemService(android.os.PowerManager::class.java)
-
-    private suspend fun updateNotices() {
-        val since = lifecycle.shownSince ?: return
-        if (power?.isInteractive == false) return
-        val service = probeService() ?: return
-        val started = System.currentTimeMillis()
-        syncState.withLock {
-            if (!lifecycle.appVisible) {
-                configure(service)
-                syncState.markLivePulled(pullLiveChanges(service))
-            }
-            val report = sessionReport(since)
-            val notices = local.value.notices
-            if (notices.summary) {
-                val summary = NoticeSummary.of(report, System.currentTimeMillis())
-                MonitorNotificationService.update(context, since) { it.copy(summary = summary) }
-            }
-            if (notices.alerts) alert(since, report)
-        }
-        // A long session costs more to summarize; give the phone a breather in proportion.
-        lifecycle.setNoticeInterval(maxOf(NOTICE_INTERVAL_MS, (System.currentTimeMillis() - started) * 20))
-    }
-
-    /** Alerts the apps newly raised in the session that began at [since], once each per item. */
-    private fun alert(since: Long, report: Report) {
-        val notify = attentionRules.items.filter { it.notify }.map { it.id }.toSet()
-        val fresh = AttentionAlerts.fresh(report.attention, notify, alerted(since))
-        if (fresh.isEmpty()) return
-        fresh.forEach { item ->
-            report.attention.firstOrNull { it.id == item.id }?.let { MonitorNotice.postAlert(context, it, item.apps) }
-        }
-        markAlerted(since, alerted(since) + AttentionAlerts.keys(fresh))
-    }
-
-    /** What was alerted in the session that began at [since]; kept for the latest session only. */
-    private fun alerted(since: Long): Set<String> =
-        if (settings.getLong(KEY_ALERTED_SESSION, 0L) == since) settings.getStringSet(KEY_ALERTED, null).orEmpty() else emptySet()
-
-    private fun markAlerted(since: Long, keys: Set<String>) {
-        settings.edit().putLong(KEY_ALERTED_SESSION, since).putStringSet(KEY_ALERTED, keys).apply()
-    }
+    fun setNoticeAlerts(on: Boolean) = noticeFlow.setNoticeAlerts(on)
 
     /** Starting begins a session; resuming after an interruption continues the open one. */
     private fun openSessionIfNone() {
@@ -1151,7 +988,7 @@ class MonitorController(
         // Shown as running at once: the first sync imports the system's history and can take a while.
         showSessionChange(opened = true)
         scope.launch(Dispatchers.IO) {
-            syncState.withLock { rebuild() }
+            syncState.withLock { reportFlow.rebuild() }
             refresh()
         }
     }
@@ -1159,7 +996,7 @@ class MonitorController(
     /** Every session, newest first, for the monitoring record. */
     suspend fun sessions(): List<SessionView> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        store.sessions().mapIndexed { i, s -> SessionView(s, coverage(s, now), now, latest = i == 0) }
+        store.sessions().mapIndexed { i, s -> SessionView(s, reportFlow.coverage(s, now), now, latest = i == 0) }
     }
 
     fun selectSession(id: Long) {
@@ -1174,9 +1011,9 @@ class MonitorController(
                 probeService()?.let { service ->
                     configure(service)
                     runCatching { sync.sync(service) }.onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
-                    refreshLocationProviders(service)
+                    reportFlow.refreshLocationProviders(service)
                 }
-                rebuild()
+                reportFlow.rebuild()
             }
             checkFreezes()
         }
@@ -1192,12 +1029,12 @@ class MonitorController(
         val ran = syncState.tryWithLock {
             configure(service)
             syncState.markLivePulled(pullLiveChanges(service))
-            refreshLocationProviders(service)
+            reportFlow.refreshLocationProviders(service)
             // A long range costs more to rebuild; give the phone a breather in proportion.
             if (MonitorRefreshRules.rebuildLive(
                     syncState.pendingLive, syncState.isTimelineScrolling,
                     System.currentTimeMillis() - syncState.rebuiltAt, syncState.rebuildCostMs
-                )) rebuild()
+                )) reportFlow.rebuild()
         }
         if (ran) checkFreezes()
     }
@@ -1208,8 +1045,6 @@ class MonitorController(
     /** Collecting and storing keep running while the UI is busy moving through older records. */
     internal fun timelineScrolling(owner: Any, scrolling: Boolean) = syncState.timelineScrolling(owner, scrolling)
 
-    private class Built(val report: Report, val window: Pair<Long, Long>, val spans: List<LongRange>, val activity: Activity)
-
     /**
      * Sessions open and end only here, and it counts both; a report begun before the latest change is not shown.
      */
@@ -1219,87 +1054,7 @@ class MonitorController(
         endSession = { id, t -> store.endSession(id, t) }
     )
 
-    /**
-     * Shows a session just opened or ended at once, before its report: that is rebuilt under the sync lock,
-     * which a sync or another range's rebuild may hold for seconds, and until then the start or stop
-     * seemed to have done nothing.
-     */
-    private fun showSessionChange(opened: Boolean) {
-        val now = System.currentTimeMillis()
-        val latest = chosenSession(now, selected = null)
-        local.update {
-            when {
-                // The opened session's range, empty until its first report: it is shown as running.
-                opened -> it.copy(range = Range.SESSION, selected = null, session = latest, ledger = null,
-                    window = now to now, spans = emptyList(), live = null, liveApps = 0, activity = null,
-                    shownRange = Range.SESSION)
-                it.selected == null -> it.copy(session = latest)
-                // Another session is on show: only the report of the one just ended changes.
-                else -> it
-            }
-        }
-    }
-
-    private fun build(range: Range, session: SessionView?, now: Long): Built {
-        val window = window(session, now, range)
-        val report = builder.report(window.first, window.second, reuseGroups = true)
-        val spans = store.sessions().filter { it.start < window.second && (it.end ?: now) > window.first }
-            .flatMap { coverage(it, now).spans }.sortedBy { it.first }
-        val activity = Activity.of(report.timeline, report.attention, report.apps, window.first, window.second, spans,
-            report.systemSlots, routineKinds = report.routineKinds)
-        return Built(report, window, spans, activity)
-    }
-
-    private fun rebuild() {
-        val now = System.currentTimeMillis()
-        val changes = sessionBook.changesSoFar
-        // Records are kept for the longest range shown, rolling; older ones go once an hour.
-        if (MonitorRefreshRules.pruningDue(now, syncState.prunedAt)) {
-            runCatching { store.prune(daysEndingToday(now, KEPT_DAYS)) }
-                .onFailure { android.util.Log.w(TAG, "old records not removed", it) }
-            syncState.prunedAt = now
-        }
-        val requested = local.value
-        val range = requested.range
-        val selected = requested.selected
-        val session = chosenSession(now, selected)
-        val current = build(range, session, now)
-        val window = current.window
-        // The open session, for the running monitor's card: the same curve as the session range shows.
-        val open = store.sessions().firstOrNull()?.takeIf { it.end == null }
-        val live = when {
-            // Nothing was built apart this time: the figure says so, instead of keeping the last one.
-            open == null -> {
-                syncState.liveCostMs = 0L
-                null
-            }
-            MonitorRefreshRules.liveIsShown(true, range, selected) -> {
-                syncState.liveCostMs = 0L
-                current
-            }
-            // A second, full report of the open session, kept only for the card's two figures and its
-            // curve: timed apart from the range's own report, since it is the one that can be dropped.
-            else -> {
-                val startedAt = System.currentTimeMillis()
-                build(Range.SESSION, SessionView(open, coverage(open, now), now, latest = true), now)
-                    .also { syncState.liveCostMs = System.currentTimeMillis() - startedAt }
-            }
-        }
-        local.update {
-            // A session opened or ended meanwhile: the rebuild that follows it shows the report.
-            if (!MonitorRefreshRules.rebuildStillApplies(
-                    it.range, it.selected, range, selected, changes, sessionBook.changesSoFar
-                )) {
-                it
-            } else {
-                it.copy(ledger = current.report, session = session, window = window, spans = current.spans,
-                    live = live?.activity, liveApps = live?.report?.apps?.count { a -> a.accesses + a.calls > 0 || a.systemTotal > 0 } ?: 0,
-                    activity = current.activity, shownRange = range)
-            }
-        }
-        syncState.markRebuilt(now, System.currentTimeMillis())
-        showIndicator()
-    }
+    private fun showSessionChange(opened: Boolean) = reportFlow.showSessionChange(opened)
 
     /** Most space the monitor's spool may use while the app is not opened; 0 means no limit. */
     fun setSpoolLimit(mb: Int) {
@@ -1327,25 +1082,7 @@ class MonitorController(
         refresh()
     }
 
-    suspend fun detail(key: AppKey): AppDetail = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        val (from, to) = window(chosenSession(now), now)
-        builder.detail(key, from, to)
-    }
-
-    /** The picked session, or else the latest; null before the first session. */
-    private fun chosenSession(now: Long, selected: Long? = local.value.selected): SessionView? {
-        val all = store.sessions()
-        val picked = selected?.let { id -> all.firstOrNull { it.id == id } } ?: all.firstOrNull() ?: return null
-        return SessionView(picked, coverage(picked, now), now, latest = picked.id == all.first().id)
-    }
-
-    private fun coverage(s: MingjiStore.Session, now: Long) =
-        Coverage.compute(s.start, s.end, store.monitorEvents(s.start - Coverage.MAX_GAP_MS, s.end ?: now), now)
-
-    /** The time the report covers: one session, or a span reaching back from now. */
-    private fun window(session: SessionView?, now: Long, range: Range = local.value.range): Pair<Long, Long> =
-        reportWindow(range, session, now, KEPT_DAYS)
+    suspend fun detail(key: AppKey): AppDetail = withContext(Dispatchers.IO) { reportFlow.detail(key) }
 
     /**
      * Writes the record of [range] (null: everything kept) to [uri] as a zip of CSV files; see
@@ -1361,15 +1098,15 @@ class MonitorController(
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val now = System.currentTimeMillis()
-            val (from, to) = if (range == null) 0L to now else window(chosenSession(now), now, range)
+            val (from, to) = reportFlow.exportWindow(range, now)
             val sessions = store.sessions().filter { s -> s.start <= to && (s.end ?: now) >= from }
-                .map { LogExport.SessionRow(it, coverage(it, now)) }
+                .map { LogExport.SessionRow(it, reportFlow.coverage(it, now)) }
             val pairingLog = java.io.File(context.filesDir, "logs/adb.log").takeIf { it.isFile }?.readBytes()
             // What the phone says about the app, alongside its records: the two are kept apart in the zip.
             val profile = only?.pkg?.let { AppProfile.read(context.packageManager, it) }
             (context.contentResolver.openOutputStream(uri)
                 ?: throw java.io.IOException("no output stream for export")).use { out ->
-                LogExport(store, label, name).write(out, from, to, builder.report(from, to), sessions, readme,
+                LogExport(store, label, name).write(out, from, to, reportFlow.report(from, to), sessions, readme,
                     listOfNotNull(pairingLog?.let { "pairing.log" to it }, "monitor.txt" to monitorDiagnostics().toByteArray()).toMap(),
                     only, profile)
             }
@@ -1404,9 +1141,6 @@ class MonitorController(
     private fun definesPermission(name: String) = runCatching { context.packageManager.getPermissionInfo(name, 0) }.isSuccess
 
     private companion object {
-        /** Days of records kept, the longest range shown included. */
-        const val KEPT_DAYS = 30
-        /** How often old records are dropped; the store is opened most days, so this is enough. */
         const val TAG = "MingjiSync"
         const val MONITOR_LOG = "monitor.log"
         const val SHIZUKU_TAG = "MingjiShizuku"
@@ -1422,22 +1156,7 @@ class MonitorController(
         const val OWNED_CHANGES_TIMEOUT_MS = 60_000L
         /** Three app-ops queries per access over the whole phone, plus one package list. */
         const val SPECIAL_ACCESS_TIMEOUT_MS = 30_000L
-        const val LOCATION_PROVIDERS_FILE = "location_providers.json"
-        const val PROVIDERS_MAX_AGE_MS = 10 * 60_000L
-
-        /** The packages of a monitor's location-provider list; empty for none or anything unreadable. */
-        fun readLocationProviders(json: String?): Set<String> = runCatching {
-            val a = org.json.JSONArray(json ?: return emptySet())
-            (0 until a.length()).map { a.getJSONObject(it).getString("pkg") }.toSet()
-        }.getOrDefault(emptySet())
         const val KEY_AUTO_REFREEZE = "auto_refreeze"
-        const val KEY_NOTICE_PERSISTENT = "notice_persistent"
-        const val KEY_NOTICE_SUMMARY = "notice_summary"
-        const val KEY_NOTICE_ALERTS = "notice_alerts"
-        const val KEY_ALERTED_SESSION = "alerted_session"
-        const val KEY_ALERTED = "alerted"
-        /** How often the notifications follow the record in the background, at the least. */
-        const val NOTICE_INTERVAL_MS = 60_000L
         /** The app-list permission some phone makers add; granted where the phone defines it. */
         const val GET_INSTALLED_APPS = "com.android.permission.GET_INSTALLED_APPS"
     }
