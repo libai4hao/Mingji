@@ -27,28 +27,39 @@ class ProbeClient(private val context: Context) {
             val binder = validate(intent) ?: return
             if (_service.value?.asBinder() === binder) return
             val service = IProbeService.Stub.asInterface(binder)
-            runCatching {
+            val matched = runCatching {
                 check(service.protocolVersion() == ProbeProtocol.VERSION)
-                check(authenticates(service)) { "monitor challenge failed" }
+                val saved = authenticates(service) ?: error("monitor challenge failed")
                 service.attach(token)
                 binder.linkToDeath({ if (_service.value?.asBinder() === binder) _service.value = null }, 0)
-            }.onSuccess {
-                _service.value = service
+                saved
             }.onFailure {
                 Log.w(TAG, "monitor binder rejected: ${it.javaClass.simpleName}")
-            }
+            }.getOrNull() ?: return
+            saveTokens(savedTokens().accepted(matched))
+            _service.value = service
         }
     }
 
     /**
-     * A fresh nonce must be answered with the token saved for the current launch. The DUMP broadcast
-     * permission only says a sender could deliver a binder; reading the shell-only launch config is
-     * what proves the sender is the monitor this app started.
+     * A fresh nonce must be answered with a saved token: the one written to the current launch config,
+     * or the one of the still-running monitor when a newer launch command never ran. The DUMP broadcast
+     * permission only says a sender could deliver a binder; reading the shell-only launch config or being
+     * the last monitor this app started is what proves the sender.
      */
-    private fun authenticates(service: IProbeService): Boolean {
-        val saved = prefs.getString(KEY_TOKEN, null) ?: return false
+    private fun authenticates(service: IProbeService): String? {
         val nonce = ProbeAuth.newNonce()
-        return ProbeAuth.matches(ProbeAuth.answer(saved, nonce), service.challenge(nonce))
+        val answer = runCatching { service.challenge(nonce) }.getOrNull() ?: return null
+        return savedTokens().candidates().firstOrNull { saved ->
+            ProbeAuth.matches(ProbeAuth.answer(saved, nonce), answer)
+        }
+    }
+
+    private fun savedTokens(): ProbeTokens =
+        ProbeTokens.from(prefs.getString(KEY_TOKEN, null), prefs.getString(KEY_ACTIVE, null))
+
+    private fun saveTokens(tokens: ProbeTokens) {
+        prefs.edit().putString(KEY_TOKEN, tokens.current).putString(KEY_ACTIVE, tokens.active).apply()
     }
 
     /** Registered once per process; the sender must hold DUMP, which the shell user has. */
@@ -61,7 +72,7 @@ class ProbeClient(private val context: Context) {
 
     fun startCommand(config: String, stopWhenDeveloperOff: Boolean = true): String {
         val fresh = ProbeAuth.newToken()
-        prefs.edit().putString(KEY_TOKEN, fresh).apply()
+        saveTokens(savedTokens().launched(fresh))
         return ProbeLaunch.startCommand(
             context.applicationInfo.sourceDir, context.packageName,
             ProbeAuth.withToken(config, fresh), stopWhenDeveloperOff
@@ -88,5 +99,6 @@ class ProbeClient(private val context: Context) {
         const val TAG = "MingjiProbe"
         const val PREFS = "mingji_settings"
         const val KEY_TOKEN = "probe_auth_token"
+        const val KEY_ACTIVE = "probe_auth_token_active"
     }
 }

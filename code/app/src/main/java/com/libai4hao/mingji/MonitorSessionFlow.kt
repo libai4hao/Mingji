@@ -18,6 +18,7 @@ import com.libai4hao.mingji.data.MingjiSync
 import com.libai4hao.mingji.probe.IProbeService
 import com.libai4hao.mingji.probe.ProbeClient
 import com.libai4hao.mingji.util.ignoringFailure
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +108,12 @@ internal class MonitorSessionFlow(
     ) {
         // Shown as under way from the first moment, not only once a start goes out.
         var waiting = false
+        // A held broadcast may be let go from either this wait or the launched start; release it once.
+        val release: (() -> Unit)? = launched?.let { callback ->
+            val done = AtomicBoolean(false)
+            val once: () -> Unit = { if (done.compareAndSet(false, true)) callback() }
+            once
+        }
         val stopWaiting = {
             if (waiting) {
                 waiting = false
@@ -133,7 +140,7 @@ internal class MonitorSessionFlow(
             if (skip != null) return
             beginMonitorStart(
                 restoreWirelessDebugging = false,
-                launched = launched ?: {},
+                launched = release ?: {},
                 resumeOpenSession = true,
                 requireWirelessTransport = requireWirelessTransport
             )
@@ -143,7 +150,7 @@ internal class MonitorSessionFlow(
             lifecycle.awaitIdle(CONNECT_TIMEOUT_MS + START_TIMEOUT_MS)
         } finally {
             stopWaiting()
-            launched?.invoke()
+            release?.invoke()
         }
     }
 
@@ -162,8 +169,12 @@ internal class MonitorSessionFlow(
         resumeOpenSession: Boolean = false,
         requireWirelessTransport: Boolean = false
     ) {
+        // Each start path releases the broadcast once the launch command went out, and the finally
+        // below covers early returns and failures; [launched] must run only once either way.
+        val done = AtomicBoolean(false)
+        val launchOnce: () -> Unit = { if (done.compareAndSet(false, true)) launched() }
         // Claimed in one step: a resume and a tap arriving together must not both start one.
-        if (!lifecycle.claim(Busy.STARTING)) return launched()
+        if (!lifecycle.claim(Busy.STARTING)) return launchOnce()
         scope.launch(Dispatchers.IO) {
             val method = access.method.value
             var problem: Problem? = null
@@ -181,14 +192,14 @@ internal class MonitorSessionFlow(
                     return@launch
                 }
                 problem = when (method) {
-                    AccessMethod.WIRELESS -> startOverWireless(restoreWirelessDebugging, launched)
-                    AccessMethod.NETWORK -> startOverNetwork(launched)
-                    AccessMethod.ROOT -> startOverRoot(launched)
-                    AccessMethod.SHIZUKU -> startOverShizuku(launched)
+                    AccessMethod.WIRELESS -> startOverWireless(restoreWirelessDebugging, launchOnce)
+                    AccessMethod.NETWORK -> startOverNetwork(launchOnce)
+                    AccessMethod.ROOT -> startOverRoot(launchOnce)
+                    AccessMethod.SHIZUKU -> startOverShizuku(launchOnce)
                 }
                 if (problem == null || probeService() != null) openSessionIfNone()
             } finally {
-                launched()
+                launchOnce()
                 // A monitor that answered after the wait ran out still counts as started.
                 val settled = MonitorStartRules.settledProblem(
                     problem, probeService() != null, access.method.value != method

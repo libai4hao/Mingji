@@ -37,7 +37,7 @@ App 侧负责启动的类与入口：
 - `ProbeLaunch`：探针启动参数（包名、协议版本、APK 路径）与启动前的前置检查。
 - 包名形状由 `ProbeProtocol.isPackageName` 一处判定，启动侧与探针侧各查一次：`ProbeLaunch` 拼 shell 命令前查，`ProbeMain` 在把包名拼成 spool 路径、查包之前再查，所以一条不是包名的参数既进不了命令，也说不出探针往哪写。
 
-协议版本 `ProbeProtocol.VERSION` 在连接建立时校验，只允许与 App 同版本的探针接入。`ProbeClient` 每次生成启动命令时都会生成随机 token 写进 `config.json`（与其余配置一起落在 shell 私有的 `/data/local/tmp/<包名>`，目录 0700）；探针的 Binder 广播后，App 先调用 `challenge(nonce)` 要求返回 `HMAC-SHA256(token, nonce)`，答对才 `attach` 并接受这个 Binder。这一步补的是“持有 `DUMP` 权限”不等于“是本次启动的探针”的缺口。
+协议版本 `ProbeProtocol.VERSION` 在连接建立时校验，只允许与 App 同版本的探针接入。`ProbeClient` 每次生成启动命令时都会生成随机 token 写进 `config.json`（与其余配置一起落在 shell 私有的 `/data/local/tmp/<包名>`，目录 0700）；探针的 Binder 广播后，App 先调用 `challenge(nonce)` 要求返回 `HMAC-SHA256(token, nonce)`，答对才 `attach` 并接受这个 Binder。这一步补的是“持有 `DUMP` 权限”不等于“是本次启动的探针”的缺口。最近一次成功应答的 token 也会保留为 active：若新启动命令生成后探针未真正启动，仍在运行的旧探针仍可用旧 token 通过挑战；新探针应答后旧 token 即被替换。
 
 ## 3. 监测生命周期
 
