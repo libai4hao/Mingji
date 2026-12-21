@@ -64,7 +64,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -74,7 +73,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -185,10 +183,6 @@ class MonitorController(
     }
 
     private data class Local(
-        val busy: Busy? = null,
-        /** Resumes waiting for the monitor to offer itself; several triggers may arrive together. */
-        val awaiting: Int = 0,
-        val problem: Problem? = null,
         val footprint: Footprint? = null,
         val range: Range = Range.SESSION,
         val ledger: Report? = null,
@@ -245,7 +239,8 @@ class MonitorController(
         persistentOf = appKinds::persistent,
         locationProviderOf = { pkg -> pkg != null && pkg in locationProviders }
     )
-    private val syncLock = Mutex()
+    private val syncState = MonitorSyncState()
+    private val lifecycle = MonitorLifecycle(scope)
     /** What went wrong in reaching the monitor, for a problem report; exported with the record. */
     private val monitorLog = com.libai4hao.mingji.adb.PairingLog(java.io.File(context.filesDir, "logs/$MONITOR_LOG"))
     @Volatile private var lastNote: String? = null
@@ -382,7 +377,7 @@ class MonitorController(
     suspend fun setMonitoringExcluded(key: AppKey, excluded: Boolean): Boolean = withContext(Dispatchers.IO) {
         val pkg = key.pkg ?: return@withContext false
         if (!Management.isCatalogPackage(pkg) || key.uid < 0 || pkg == context.packageName) return@withContext false
-        syncLock.withLock {
+        syncState.withLock {
             val uid = installedUid(pkg) ?: key.uid
             saveMonitoringExclusions(monitoringExclusions.value.set(pkg, uid, excluded, System.currentTimeMillis()))
         }
@@ -391,7 +386,7 @@ class MonitorController(
     fun refreshMonitoringPackages() {
         if (monitoringExclusions.value.active.isEmpty()) return
         scope.launch(Dispatchers.IO) {
-            syncLock.withLock {
+            syncState.withLock {
                 val current = monitoringExclusions.value
                 val now = System.currentTimeMillis()
                 val updated = current.active.values.fold(current) { rules, app ->
@@ -404,7 +399,7 @@ class MonitorController(
 
     private fun installedUid(pkg: String): Int? = runCatching { context.packageManager.getPackageUid(pkg, 0) }.getOrNull()
 
-    /** Called under syncLock, so an import cannot commit against an older policy. */
+    /** Called under the sync lock, so an import cannot commit against an older policy. */
     private fun saveMonitoringExclusions(next: com.libai4hao.mingji.probe.MonitoringExclusions): Boolean {
         if (next === monitoringExclusions.value) return true
         if (!monitoring.save(next)) return false
@@ -703,14 +698,10 @@ class MonitorController(
                            val root: RootShell.State, val shizuku: com.libai4hao.mingji.access.ShizukuState)
 
     private val env = combine(access.method, pairing.pairingTrustState, access.root.state, access.shizuku.state, ::Env)
-    private var networkRetry: Job? = null
     data class NetworkCheck(val pending: Boolean = false, val result: NetworkAdb.Result? = null)
-
-    private var networkCheckJob: Job? = null
-    private val _networkCheck = MutableStateFlow(NetworkCheck())
-    val networkCheck = _networkCheck.asStateFlow()
+    val networkCheck: StateFlow<NetworkCheck> get() = lifecycle.networkCheck
     val networkAdbPort: StateFlow<Int?> get() = networkAdb.savedPort
-    private val connectionEnv = combine(env, networkAdb.savedPort, networkCheck, ::Triple)
+    private val connectionEnv = combine(env, networkAdb.savedPort, lifecycle.networkCheck, ::Triple)
 
     fun ensureNetworkAdbChecked() {
         if (networkCheck.value.result == null) checkNetworkAdb()
@@ -718,43 +709,37 @@ class MonitorController(
 
     /** Selecting the method checks the local endpoint without opening an Android authorization prompt. */
     fun checkNetworkAdb(port: Int? = null, authorize: Boolean = false) {
-        if (access.method.value != AccessMethod.NETWORK || networkCheck.value.pending) return
-        _networkCheck.value = NetworkCheck(pending = true)
-        networkCheckJob = scope.launch(Dispatchers.Main.immediate) {
-            val result = try {
-                networkAdb.use(port, allowAuthorization = authorize)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                android.util.Log.w(TAG, "Network ADB check failed", error)
-                NetworkAdb.Result.Unavailable
-            }
+        if (access.method.value != AccessMethod.NETWORK) return
+        lifecycle.checkNetwork({ networkAdb.use(port, allowAuthorization = authorize) }) { result ->
             if (result is NetworkAdb.Result.Ready) {
                 networkAdb.rememberPort(result.port)
-                local.update { if (MonitorNoticeRules.isNetworkProblem(it.problem)) it.copy(problem = null) else it }
+                lifecycle.updateProblem { if (MonitorNoticeRules.isNetworkProblem(it)) null else it }
                 resumeInterrupted("network ADB configured")
             }
-            _networkCheck.value = NetworkCheck(result = result)
         }
     }
 
     /** Retry a briefly unavailable local endpoint while this process remains alive. */
-    @Synchronized
     private fun scheduleNetworkRetry() {
-        if (networkRetry?.isActive == true || store.sessions().none { it.end == null }) return
-        networkRetry = scope.launch(Dispatchers.IO) {
-            for (pause in listOf(5_000L, 15_000L, 30_000L)) {
-                delay(pause)
-                if (probeService() != null || access.method.value != AccessMethod.NETWORK ||
-                    local.value.problem != Problem.NETWORK_UNAVAILABLE) break
-                resumeInterrupted("network ADB retry").join()
-            }
-        }
+        lifecycle.scheduleNetworkRetry(
+            canSchedule = { store.sessions().any { it.end == null } },
+            shouldContinue = {
+                probeService() == null && access.method.value == AccessMethod.NETWORK &&
+                    lifecycle.current.problem == Problem.NETWORK_UNAVAILABLE
+            },
+            retry = { resumeInterrupted("network ADB retry").join() }
+        )
+    }
+
+    private val lifecycleEnv = combine(lifecycle.state, connectionEnv) { lifecycleState, connection ->
+        lifecycleState to connection
     }
 
     val state: StateFlow<UiState> = combine(
-        pairing.state, pairing.failure, probeState, local, connectionEnv
-    ) { pairingState, failure, service, l, (e, networkPort, check) ->
+        pairing.state, pairing.failure, probeState, local, lifecycleEnv
+    ) { pairingState, failure, service, l, lifecycleAndConnection ->
+        val (lifecycleState, connection) = lifecycleAndConnection
+        val (e, networkPort, check) = connection
         val ready = when (e.method) {
             com.libai4hao.mingji.access.AccessMethod.WIRELESS -> e.trust == PairingTrustState.PAIRED
             AccessMethod.NETWORK -> !check.pending &&
@@ -765,8 +750,9 @@ class MonitorController(
                 (e.root == RootShell.State.UNCHECKED && access.root.wasReady)
             com.libai4hao.mingji.access.AccessMethod.SHIZUKU -> e.shizuku.ready
         }
-        val problem = l.problem?.takeUnless { e.shizuku.ready && it.isShizukuReadiness }
-        UiState(pairingState, e.trust, failure, service != null, l.busy, l.awaiting > 0 && service == null, problem, l.footprint, l.range,
+        val problem = lifecycleState.problem?.takeUnless { e.shizuku.ready && it.isShizukuReadiness }
+        UiState(pairingState, e.trust, failure, service != null, lifecycleState.busy,
+            lifecycleState.awaiting > 0 && service == null, problem, l.footprint, l.range,
             l.ledger, l.callTracing, l.session, l.spoolLimitMb, l.window, l.spans, l.live, l.liveApps, l.activity, l.shownRange, l.allowRemovePreinstalled, l.expertMode,
             l.autoRefreeze, l.notices, e.method, ready, e.shizuku, e.root)
     }.stateIn(scope, SharingStarted.Eagerly, UiState())
@@ -786,7 +772,7 @@ class MonitorController(
         // A fresh pairing connects automatically; continue straight into starting the monitor.
         scope.launch {
             pairing.state.collect { s ->
-                if (s != PairingState.CONNECTED || local.value.busy != null) return@collect
+                if (s != PairingState.CONNECTED || lifecycle.current.busy != null) return@collect
                 if (probeService() == null && access.method.value == AccessMethod.WIRELESS) {
                     startMonitor()
                 } else {
@@ -800,7 +786,7 @@ class MonitorController(
                 if (!ready || access.method.value != AccessMethod.WIRELESS || !isPaired ||
                     probeService() != null) return@collectLatest
                 // A previous attempt may still be settling after the network was lost.
-                local.first { it.busy == null }
+                lifecycle.awaitIdle()
                 withContext(Dispatchers.IO) {
                     resumeInterruptedNow("wireless debugging available", requireWirelessTransport = true)
                 }
@@ -816,15 +802,12 @@ class MonitorController(
                     if (access.method.value == AccessMethod.NETWORK) networkInterruptionNotified = false
                     showIndicator()
                     // Lost without being stopped from here: try to pick the session up again.
-                    if (hadMonitor && local.value.busy != Busy.STOPPING) resumeInterrupted("monitor lost")
+                    if (hadMonitor && lifecycle.current.busy != Busy.STOPPING) resumeInterrupted("monitor lost")
                 } else {
                     // A start that gave up waiting is answered all the same; it did not fail.
-                    local.update { l ->
-                        if (MonitorNoticeRules.isProbeStartProblem(l.problem) || MonitorNoticeRules.isNetworkProblem(l.problem) ||
-                l.problem?.isShizuku == true
-            ) {
-                            l.copy(problem = null)
-                        } else l
+                    lifecycle.updateProblem { p ->
+                        if (MonitorNoticeRules.isProbeStartProblem(p) || MonitorNoticeRules.isNetworkProblem(p) ||
+                            p?.isShizuku == true) null else p
                     }
                     configure(service)
                     scope.launch { networkManagement.onConnected(service) }
@@ -851,7 +834,7 @@ class MonitorController(
     val isPaired: Boolean get() = pairing.pairingTrustState.value == PairingTrustState.PAIRED
 
     fun startPairing(input: PairingInput): Boolean {
-        local.update { it.copy(problem = null) }
+        lifecycle.clearProblem()
         return pairing.startRequiredPairing(input)
     }
 
@@ -876,9 +859,8 @@ class MonitorController(
         appendLine("Mingji ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), monitor protocol ${com.libai4hao.mingji.probe.ProbeProtocol.VERSION}")
         appendLine("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} " +
             "(API ${android.os.Build.VERSION.SDK_INT}), ${android.os.Build.DISPLAY}")
-        val status = local.value
         appendLine("method=${access.method.value} root=${access.root.state.value} shizuku=${access.shizuku.state.value}")
-        appendLine("busy=${status.busy} problem=${status.problem} session open=${store.hasOpenSession()}")
+        appendLine("busy=${lifecycle.current.busy} problem=${lifecycle.current.problem} session open=${store.hasOpenSession()}")
         val service = probeService()
         if (service == null) appendLine("monitor: not connected")
         else {
@@ -900,8 +882,8 @@ class MonitorController(
         val shown = local.value
         appendLine("range=${shown.range} shown=${shown.shownRange} " +
             "window=${(shown.window.second - shown.window.first) / 60_000} min " +
-            "rebuild=${if (rebuilds == 0) "none" else "${rebuildCostMs}ms"} live=${liveCostMs}ms rebuilds=$rebuilds " +
-            "sinceRebuild=${if (rebuiltAt == 0L) "none" else "${(System.currentTimeMillis() - rebuiltAt) / 1000}s"}")
+            "rebuild=${if (syncState.rebuilds == 0) "none" else "${syncState.rebuildCostMs}ms"} live=${syncState.liveCostMs}ms rebuilds=${syncState.rebuilds} " +
+            "sinceRebuild=${if (syncState.rebuiltAt == 0L) "none" else "${(System.currentTimeMillis() - syncState.rebuiltAt) / 1000}s"}")
         // A build that has not finished says so, rather than reading as a fast one.
         val built = (context.applicationContext as? MingjiApp)?.controllerBuiltMs ?: 0L
         appendLine(if (built > 0L) "controller built in $built ms" else "controller not built yet")
@@ -941,20 +923,19 @@ class MonitorController(
         val stopWaiting = {
             if (waiting) {
                 waiting = false
-                local.update { it.copy(awaiting = it.awaiting - 1) }
+                lifecycle.endAwaiting()
             }
         }
         try {
             if (probeService() != null || !store.hasOpenSession()) return
-            waiting = local.value.busy == null
-            if (waiting) local.update { it.copy(awaiting = it.awaiting + 1) }
+            waiting = lifecycle.beginAwaiting()
             // A monitor restarted by its supervisor, or still offering itself, gets there first. Not while
             // a broadcast is held ([launched]): until it is let go no offer reaches this process, so the
             // start goes out at once and lets it go.
             if (launched == null) withTimeoutOrNull(RESUME_DELAY_MS) { probeState.first { it != null } }
             val skip = ResumeRules.skipReason(
                 running = probeService() != null,
-                busy = local.value.busy?.name,
+                busy = lifecycle.current.busy?.name,
                 openSession = store.hasOpenSession(),
                 requireWirelessTransport = requireWirelessTransport,
                 wirelessTransportReady = pairing.wirelessTransportReady.value,
@@ -972,7 +953,7 @@ class MonitorController(
             // The start shows itself from here on.
             stopWaiting()
             // Held until the start is settled, so the process is not let go halfway.
-            withTimeoutOrNull(CONNECT_TIMEOUT_MS + START_TIMEOUT_MS) { local.first { it.busy == null } }
+            lifecycle.awaitIdle(CONNECT_TIMEOUT_MS + START_TIMEOUT_MS)
         } finally {
             stopWaiting()
             launched?.invoke()
@@ -995,9 +976,7 @@ class MonitorController(
         requireWirelessTransport: Boolean = false
     ) {
         // Claimed in one step: a resume and a tap arriving together must not both start one.
-        var claimed = false
-        local.update { l -> (l.busy == null).also { claimed = it }.let { if (it) l.copy(busy = Busy.STARTING, problem = null) else l } }
-        if (!claimed) return launched()
+        if (!lifecycle.claim(Busy.STARTING)) return launched()
         scope.launch(Dispatchers.IO) {
             val method = access.method.value
             var problem: Problem? = null
@@ -1027,7 +1006,7 @@ class MonitorController(
                 val settled = MonitorStartRules.settledProblem(
                     problem, probeService() != null, access.method.value != method
                 )
-                local.update { it.copy(busy = null, problem = settled) }
+                lifecycle.finish(settled)
                 when (MonitorStartRules.afterStart(access.method.value, settled)) {
                     MonitorStartRules.Indicator.NONE -> Unit
                     MonitorStartRules.Indicator.SHOW -> showIndicator()
@@ -1084,7 +1063,7 @@ class MonitorController(
             return Problem.START
         }
         if (!previousCheck.pending && access.method.value == AccessMethod.NETWORK) {
-            _networkCheck.compareAndSet(previousCheck, NetworkCheck(result = result))
+            lifecycle.recordNetworkResult(previousCheck, result)
         }
         // A ready connection is remembered before the launch result is judged, as before.
         if (result is NetworkAdb.Result.Ready) networkAdb.rememberPort(result.port)
@@ -1156,8 +1135,8 @@ class MonitorController(
 
     /** Asks the root manager for root (its own dialog, where supported), or checks whether root was granted. */
     fun authorizeRoot() {
-        if (local.value.busy != null || !checkGate.beginRoot()) return
-        local.update { it.copy(problem = null) }
+        if (lifecycle.current.busy != null || !checkGate.beginRoot()) return
+        lifecycle.clearProblem()
         scope.launch(Dispatchers.IO) {
             try {
                 access.root.authorize()
@@ -1175,8 +1154,8 @@ class MonitorController(
                 val ok = access.shizuku.requestAuthorization()
                 if (access.method.value != AccessMethod.SHIZUKU) return@launch
                 val problem = if (ok) null else access.shizuku.refresh().unavailable?.startProblem()
-                local.update {
-                    if (problem != null || it.problem?.isShizukuReadiness == true) it.copy(problem = problem) else it
+                lifecycle.updateProblem { p ->
+                    if (problem != null || p?.isShizukuReadiness == true) problem else p
                 }
             } finally {
                 checkGate.endShizuku()
@@ -1187,11 +1166,8 @@ class MonitorController(
     fun selectAccess(method: com.libai4hao.mingji.access.AccessMethod) {
         val changed = access.method.value != method
         access.select(method)
-        if (changed && method != AccessMethod.NETWORK) {
-            networkCheckJob?.cancel()
-            _networkCheck.value = NetworkCheck()
-        }
-        local.update { it.copy(problem = null) }
+        if (changed && method != AccessMethod.NETWORK) lifecycle.resetNetworkCheck()
+        lifecycle.clearProblem()
         when (method) {
             com.libai4hao.mingji.access.AccessMethod.WIRELESS -> Unit
             AccessMethod.NETWORK -> checkNetworkAdb()
@@ -1223,7 +1199,7 @@ class MonitorController(
                 val s = access.shizuku.refresh()
                 val shouldAsk = checkGate.onResumeShizuku(s)
                 if (s.ready) {
-                    local.update { if (it.problem?.isShizukuReadiness == true) it.copy(problem = null) else it }
+                    lifecycle.updateProblem { if (it?.isShizukuReadiness == true) null else it }
                 } else if (shouldAsk) {
                     authorizeShizuku()
                 }
@@ -1237,7 +1213,7 @@ class MonitorController(
 
     /** Ends the session; the monitor stops if it runs (after an interruption it may not). */
     fun stopMonitor() {
-        if (local.getAndUpdate { if (it.busy == null) it.copy(busy = Busy.STOPPING, problem = null) else it }.busy != null) return
+        if (!lifecycle.claim(Busy.STOPPING)) return
         scope.launch(Dispatchers.IO) {
             // Not a child of this wait: a monitor that hangs instead of failing would otherwise hold the
             // stop for good. Past the limit the stop counts as unconfirmed, and the session can be ended.
@@ -1250,7 +1226,7 @@ class MonitorController(
                     manageLock.lock()
                     try {
                         val service = probeService() ?: return@withTimeoutOrNull false
-                        val partial = syncLock.withLock {
+                        val partial = syncState.withLock {
                             val traceIncomplete = service.finishRecording()
                             sync.pullEvents(service)
                             traceIncomplete
@@ -1270,14 +1246,14 @@ class MonitorController(
             if (stopped.isFailure) {
                 android.util.Log.w(TAG, "Could not finish monitoring", stopped.exceptionOrNull())
                 note("stop not confirmed", stopped.exceptionOrNull())
-                local.update { it.copy(busy = null, problem = problem) }
+                lifecycle.finish(problem)
                 return@launch
             }
             val now = System.currentTimeMillis()
             sessionBook.endAll(now)
             showSessionChange(opened = false)
             showIndicator()
-            local.update { it.copy(busy = null, problem = problem) }
+            lifecycle.finish(problem)
             refresh()
             // Closing a legacy listener can restart adbd, so wait until the session is finished.
             if (probeService() == null) ignoringFailure { pairing.closePendingLocalListener() }
@@ -1290,7 +1266,7 @@ class MonitorController(
      * a monitor that no longer answers as it should leaves a session that can never be ended.
      */
     fun endAnyway() {
-        if (local.getAndUpdate { if (it.busy == null) it.copy(busy = Busy.STOPPING, problem = null) else it }.busy != null) return
+        if (!lifecycle.claim(Busy.STOPPING)) return
         scope.launch(Dispatchers.IO) {
             // Not awaited: the monitor this is for may not answer at all.
             probeService()?.let { service ->
@@ -1301,7 +1277,7 @@ class MonitorController(
             sessionBook.endAll(now)
             showSessionChange(opened = false)
             showIndicator()
-            local.update { it.copy(busy = null, problem = Problem.ENDED_UNCONFIRMED) }
+            lifecycle.finish(Problem.ENDED_UNCONFIRMED)
             refresh()
         }
     }
@@ -1316,6 +1292,7 @@ class MonitorController(
         val open = sessionBook.openSession()
         val running = probeService() != null
         val status = local.value
+        val lifecycleState = lifecycle.current
         val on = status.notices.persistent
         val network = access.method.value == AccessMethod.NETWORK
         if (MonitorNoticeRules.clearsInterruptionFlag(running, open != null, on)) networkInterruptionNotified = false
@@ -1325,7 +1302,7 @@ class MonitorController(
                 MonitorNotificationService.hide(context)
                 if (MonitorNoticeRules.postsStopNotice(
                         network, on, open != null, running, shownSince, open?.start,
-                        stopping = status.busy == Busy.STOPPING
+                        stopping = lifecycleState.busy == Busy.STOPPING
                     )) {
                     MonitorNotice.postInterrupted(context)
                 }
@@ -1334,11 +1311,11 @@ class MonitorController(
             // At boot there may be no previous running notification. Only notify once the
             // unattended recovery has failed, and deduplicate later retries of this interruption.
             if (MonitorNoticeRules.postsInterruption(
-                    network, on, open != null, running, status.busy != null,
-                    networkInterruptionNotified, status.problem
+                    network, on, open != null, running, lifecycleState.busy != null,
+                    networkInterruptionNotified, lifecycleState.problem
                 )) {
                 networkInterruptionNotified =
-                    MonitorNotice.postInterrupted(context, MonitorNoticeRules.interruptionMessage(status.problem))
+                    MonitorNotice.postInterrupted(context, MonitorNoticeRules.interruptionMessage(lifecycleState.problem))
             }
         } else {
             MonitorNotice.cancelInterrupted(context)
@@ -1416,7 +1393,7 @@ class MonitorController(
         val now = System.currentTimeMillis()
         val ledger = l.ledger
         if (ledger != null && l.range == Range.SESSION && l.session?.session?.start == since && l.session.latest == true &&
-            now - rebuiltAt < NOTICE_INTERVAL_MS) return ledger
+            now - syncState.rebuiltAt < NOTICE_INTERVAL_MS) return ledger
         return builder.report(since, now)
     }
 
@@ -1452,10 +1429,10 @@ class MonitorController(
         if (power?.isInteractive == false) return
         val service = probeService() ?: return
         val started = System.currentTimeMillis()
-        syncLock.withLock {
+        syncState.withLock {
             if (!appVisible) {
                 configure(service)
-                pendingLive = pullLiveChanges(service) || pendingLive
+                syncState.markLivePulled(pullLiveChanges(service))
             }
             val report = sessionReport(since)
             val notices = local.value.notices
@@ -1494,7 +1471,7 @@ class MonitorController(
         // Shown as running at once: the first sync imports the system's history and can take a while.
         showSessionChange(opened = true)
         scope.launch(Dispatchers.IO) {
-            syncLock.withLock { rebuild() }
+            syncState.withLock { rebuild() }
             refresh()
         }
     }
@@ -1513,7 +1490,7 @@ class MonitorController(
     /** Pulls what the monitor recorded (when it runs) and rebuilds the report from the store. */
     fun refresh() {
         scope.launch(Dispatchers.IO) {
-            syncLock.withLock {
+            syncState.withLock {
                 probeService()?.let { service ->
                     configure(service)
                     runCatching { sync.sync(service) }.onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
@@ -1532,31 +1509,24 @@ class MonitorController(
      */
     suspend fun refreshLive() = withContext(Dispatchers.IO) {
         val service = probeService() ?: return@withContext
-        if (!syncLock.tryLock()) return@withContext
-        try {
+        val ran = syncState.tryWithLock {
             configure(service)
-            pendingLive = pullLiveChanges(service) || pendingLive
+            syncState.markLivePulled(pullLiveChanges(service))
             refreshLocationProviders(service)
             // A long range costs more to rebuild; give the phone a breather in proportion.
             if (MonitorRefreshRules.rebuildLive(
-                    pendingLive, scrollingTimelines.isNotEmpty(),
-                    System.currentTimeMillis() - rebuiltAt, rebuildCostMs
+                    syncState.pendingLive, syncState.isTimelineScrolling,
+                    System.currentTimeMillis() - syncState.rebuiltAt, syncState.rebuildCostMs
                 )) rebuild()
-        } finally {
-            syncLock.unlock()
         }
-        checkFreezes()
+        if (ran) checkFreezes()
     }
 
     private fun pullLiveChanges(service: com.libai4hao.mingji.probe.IProbeService): Boolean =
         runCatching { sync.sync(service) }.onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }.getOrDefault(false)
 
-    private val scrollingTimelines = java.util.concurrent.ConcurrentHashMap.newKeySet<Any>()
-
     /** Collecting and storing keep running while the UI is busy moving through older records. */
-    internal fun timelineScrolling(owner: Any, scrolling: Boolean) {
-        if (scrolling) scrollingTimelines.add(owner) else scrollingTimelines.remove(owner)
-    }
+    internal fun timelineScrolling(owner: Any, scrolling: Boolean) = syncState.timelineScrolling(owner, scrolling)
 
     private class Built(val report: Report, val window: Pair<Long, Long>, val spans: List<LongRange>, val activity: Activity)
 
@@ -1570,7 +1540,7 @@ class MonitorController(
     )
 
     /**
-     * Shows a session just opened or ended at once, before its report: that is rebuilt under syncLock,
+     * Shows a session just opened or ended at once, before its report: that is rebuilt under the sync lock,
      * which a sync or another range's rebuild may hold for seconds, and until then the start or stop
      * seemed to have done nothing.
      */
@@ -1604,10 +1574,10 @@ class MonitorController(
         val now = System.currentTimeMillis()
         val changes = sessionBook.changesSoFar
         // Records are kept for the longest range shown, rolling; older ones go once an hour.
-        if (MonitorRefreshRules.pruningDue(now, prunedAt)) {
+        if (MonitorRefreshRules.pruningDue(now, syncState.prunedAt)) {
             runCatching { store.prune(daysEndingToday(now, KEPT_DAYS)) }
                 .onFailure { android.util.Log.w(TAG, "old records not removed", it) }
-            prunedAt = now
+            syncState.prunedAt = now
         }
         val requested = local.value
         val range = requested.range
@@ -1620,11 +1590,11 @@ class MonitorController(
         val live = when {
             // Nothing was built apart this time: the figure says so, instead of keeping the last one.
             open == null -> {
-                liveCostMs = 0L
+                syncState.liveCostMs = 0L
                 null
             }
             MonitorRefreshRules.liveIsShown(true, range, selected) -> {
-                liveCostMs = 0L
+                syncState.liveCostMs = 0L
                 current
             }
             // A second, full report of the open session, kept only for the card's two figures and its
@@ -1632,7 +1602,7 @@ class MonitorController(
             else -> {
                 val startedAt = System.currentTimeMillis()
                 build(Range.SESSION, SessionView(open, coverage(open, now), now, latest = true), now)
-                    .also { liveCostMs = System.currentTimeMillis() - startedAt }
+                    .also { syncState.liveCostMs = System.currentTimeMillis() - startedAt }
             }
         }
         local.update {
@@ -1647,20 +1617,9 @@ class MonitorController(
                     activity = current.activity, shownRange = range)
             }
         }
-        rebuiltAt = System.currentTimeMillis()
-        rebuildCostMs = rebuiltAt - now
-        rebuilds++
-        pendingLive = false
+        syncState.markRebuilt(now, System.currentTimeMillis())
         showIndicator()
     }
-
-    // Kept under syncLock.
-    private var prunedAt = 0L
-    private var rebuiltAt = 0L
-    private var rebuildCostMs = 0L
-    private var liveCostMs = 0L
-    private var rebuilds = 0
-    private var pendingLive = false
 
     /** Most space the monitor's spool may use while the app is not opened; 0 means no limit. */
     fun setSpoolLimit(mb: Int) {
@@ -1739,7 +1698,7 @@ class MonitorController(
 
     fun unpair() {
         pairing.resetPairing()
-        local.update { it.copy(problem = null) }
+        lifecycle.clearProblem()
     }
 
     private fun refreshFootprint() {

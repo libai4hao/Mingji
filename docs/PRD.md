@@ -223,7 +223,7 @@
 | 可靠性 | 探针崩溃由 supervisor 拉起；spool 裁剪/丢失可追踪；同步失败保留未写入批次并按退避重试；管理动作超时与结果不明如实上报 |
 | 兼容性 | 覆盖 Android 11–15 的已知差异（AppOps 历史、通知权限、前台服务类型、mDNS 解析 API、连接流量、API 33 安装器 flags 等）；未真机验证项列在 COMPATIBILITY 并不得在发布说明中当作已验收 |
 | 本地化 | 所有用户可见文字进字符串资源，英文（`values`）与中文（`values-zh`）成对完整；规则类别名称与说明同步维护 |
-| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 779 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)） |
+| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 785 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
 | 可维护性 | 纯判定与状态机尽量独立成可单测文件（见 ARCHITECTURE 第 8 节与 CODE_MAP）；规则与数据版本受契约脚本约束 |
 
 ## 8. 范围外与已知限制
@@ -247,7 +247,7 @@
 
 1. 国内网络自动下载更新：评估 123 云盘直链权益或自建镜像，实现 `pan123` 解析器后再在 `Mirrors.PROVIDERS` 启用（需平台凭证/流量权益，当前阻塞在缺少凭证）。
 2. 真机回归（R12）：2026-12-16 已在 OnePlus PKG110（Android 17 / ColorOS）完成 `a5e2e52` 构建的首页健康行/关注折叠、图表范围、双开关整机卸载入口与确认影响卡片、未监测管理文案（`NO_MONITOR`）回归；真实整机卸载与 HyperOS/三星机型、Android 11 配对、清空历史/分时段计数、工作日/休息日连续监测仍待验证（清单见 COMPATIBILITY §5/§8）。
-3. 持续重构：`MonitorController` 继续按生命周期、同步、应用管理、恢复的职责与状态所有权拆分（不按行数拆），新增纯判定继续配单测；`AirModePairingManager` 按 ARCHITECTURE 第 8 节已停在 `AdbConnectAttempt` 边界（配对执行与状态机耦合过紧），不再强拆。
+3. 持续重构：`MonitorController` 的同步状态（锁、重建统计）与生命周期状态（忙/等待/问题、网络端点检查）已分别由 `MonitorSyncState`、`MonitorLifecycle` 持有；下一步把启动/恢复/停止编排与通知运行时状态也移入生命周期对象，Controller 退化为组合根（不按行数拆），新增纯判定继续配单测；`AirModePairingManager` 按 ARCHITECTURE 第 8 节已停在 `AdbConnectAttempt` 边界（配对执行与状态机耦合过紧），不再强拆。
 4. 长期归档：按第 11 节评估结论，暂不开发；若推进，先做导出 ZIP 的只读查看器。
 
 已决议：旧蓝奏云包（0.15.7/0.15.8 与 `mingji-0.15.7-release.txt`）**保留**，遵循 CONTRIBUTING「旧包不必删，历史版本还能下」；README 手动下载链接与 `docs/download-pages.json` 的同步已由 `check_repository.py` 自动校验，不再依赖发版前人工确认。

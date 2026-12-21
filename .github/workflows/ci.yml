@@ -49,6 +49,10 @@ jobs:
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses >/dev/null
           "$sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"
+      - name: Swallowed-exception rules
+        # Only SwallowedException and TooGenericExceptionCaught (config/detekt-swallowed.yml, with the
+        # checked-in baseline); see docs/LINT_BASELINE.md.
+        run: ./gradlew --no-daemon detekt
       - name: Unit tests, lint and builds
         # assembleRelease matters: R8 and shrinking only run there, so a green debug build can still
         # ship a release that crashes.

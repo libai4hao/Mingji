@@ -1,0 +1,32 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>SwallowedException:MingjiStore.kt$MingjiStore$e: IOException</ID>
+    <ID>SwallowedException:MingjiStore.kt$MingjiStore$e: SQLiteException</ID>
+    <ID>SwallowedException:MingjiStore.kt$MingjiStore$e: java.nio.file.AtomicMoveNotSupportedException</ID>
+    <ID>SwallowedException:NetworkAdb.kt$NetworkAdb$error: AirAdbAuthorizationException</ID>
+    <ID>SwallowedException:Updates.kt$Updates$e: ManifestMissing</ID>
+    <ID>TooGenericExceptionCaught:AdbConnectAttempt.kt$AdbConnectAttempt$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:AirAdbKey.kt$AirAdbKey.Companion$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:AirMdnsDiscovery.kt$AirMdnsDiscovery$error: Throwable</ID>
+    <ID>TooGenericExceptionCaught:AirMdnsDiscovery.kt$AirMdnsDiscovery.Discovery$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:AirMdnsDiscovery.kt$AirNsdResolver$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:AirModePairingManager.kt$AirModePairingManager$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:AppAccess.kt$AppAccess$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:ConnectionWatcher.kt$ConnectionWatcher$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:MonitorController.kt$MonitorController$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:MonitorLifecycle.kt$MonitorLifecycle$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:MonitorPackageCatalog.kt$ShellCatalogCache$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:NetworkAdb.kt$NetworkAdb$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:PackageEnabledChange.kt$PackageEnabledBinder$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:PerfettoTracer.kt$PerfettoTracer$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:ProbeClient.kt$ProbeClient$error: RuntimeException</ID>
+    <ID>TooGenericExceptionCaught:ProbeMain.kt$ProbeMain$error: Throwable</ID>
+    <ID>TooGenericExceptionCaught:ProbeService.kt$ProbeService$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:ProbeService.kt$ProbeService$error: RuntimeException</ID>
+    <ID>TooGenericExceptionCaught:RootShell.kt$RootShell$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:ShizukuShell.kt$ShizukuShell$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:Updates.kt$Updates$e: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

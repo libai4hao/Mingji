@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.libai4hao.mingji
+
+import android.util.Log
+import com.libai4hao.mingji.MonitorController.Busy
+import com.libai4hao.mingji.MonitorController.Problem
+import com.libai4hao.mingji.adb.NetworkAdb
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Owns the monitor's lifecycle state: whether a start or stop is under way, how many resumes are
+ * waiting for the monitor to offer itself, the last problem, and the network ADB endpoint check.
+ * The controller drives the actual start and stop steps; this object keeps their shared state and
+ * the jobs that belong to them in one place.
+ */
+internal class MonitorLifecycle(private val scope: CoroutineScope) {
+    data class State(val busy: Busy? = null, val awaiting: Int = 0, val problem: Problem? = null)
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+    val current: State get() = _state.value
+
+    private var networkCheckJob: Job? = null
+    private val _networkCheck = MutableStateFlow(MonitorController.NetworkCheck())
+    val networkCheck: StateFlow<MonitorController.NetworkCheck> = _networkCheck.asStateFlow()
+    private var networkRetry: Job? = null
+
+    fun update(transform: (State) -> State) {
+        _state.update(transform)
+    }
+
+    fun clearProblem() {
+        _state.update { it.copy(problem = null) }
+    }
+
+    fun updateProblem(transform: (Problem?) -> Problem?) {
+        _state.update { it.copy(problem = transform(it.problem)) }
+    }
+
+    /** Claims the single busy slot for [busy], clearing the last problem; false when work is already under way. */
+    fun claim(busy: Busy): Boolean {
+        var claimed = false
+        _state.update { s ->
+            (s.busy == null).also { claimed = it }.let { if (it) s.copy(busy = busy, problem = null) else s }
+        }
+        return claimed
+    }
+
+    /** Releases the busy slot and records how the work ended. */
+    fun finish(problem: Problem?) {
+        _state.update { it.copy(busy = null, problem = problem) }
+    }
+
+    /** Registers one resume waiting for the monitor, unless a start or stop is under way. */
+    fun beginAwaiting(): Boolean {
+        var began = false
+        _state.update { s ->
+            (s.busy == null).also { began = it }.let { if (it) s.copy(awaiting = s.awaiting + 1) else s }
+        }
+        return began
+    }
+
+    fun endAwaiting() {
+        _state.update { if (it.awaiting > 0) it.copy(awaiting = it.awaiting - 1) else it }
+    }
+
+    suspend fun awaitIdle() {
+        state.first { it.busy == null }
+    }
+
+    suspend fun awaitIdle(timeoutMs: Long): Boolean =
+        withTimeoutOrNull(timeoutMs) { awaitIdle() } != null
+
+    /**
+     * Runs the network endpoint check on the main thread so its result reaches the UI without a
+     * detour. A cancelled check stays cancelled; a failing one is reported as unavailable.
+     */
+    fun checkNetwork(task: suspend () -> NetworkAdb.Result, onResult: suspend (NetworkAdb.Result) -> Unit) {
+        if (_networkCheck.value.pending) return
+        _networkCheck.value = MonitorController.NetworkCheck(pending = true)
+        networkCheckJob = scope.launch(Dispatchers.Main.immediate) {
+            val result = try {
+                task()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("MingjiSync", "Network ADB check failed", error)
+                NetworkAdb.Result.Unavailable
+            }
+            onResult(result)
+            _networkCheck.value = MonitorController.NetworkCheck(result = result)
+        }
+    }
+
+    fun resetNetworkCheck() {
+        networkCheckJob?.cancel()
+        _networkCheck.value = MonitorController.NetworkCheck()
+    }
+
+    /** Records a result from a start attempt unless a newer check replaced the snapshot it began with. */
+    fun recordNetworkResult(previous: MonitorController.NetworkCheck, result: NetworkAdb.Result) {
+        _networkCheck.compareAndSet(previous, MonitorController.NetworkCheck(result = result))
+    }
+
+    /** Retries a briefly unavailable local endpoint while [shouldContinue] holds, with growing pauses. */
+    @Synchronized
+    fun scheduleNetworkRetry(canSchedule: () -> Boolean, shouldContinue: () -> Boolean, retry: suspend () -> Unit) {
+        if (networkRetry?.isActive == true || !canSchedule()) return
+        networkRetry = scope.launch(Dispatchers.IO) {
+            for (pause in RETRY_PAUSES_MS) {
+                delay(pause)
+                if (!shouldContinue()) break
+                retry()
+            }
+        }
+    }
+
+    private companion object {
+        val RETRY_PAUSES_MS = listOf(5_000L, 15_000L, 30_000L)
+    }
+}

@@ -33,7 +33,10 @@ cd code
 ```sh
 cd code
 ./gradlew :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :core:util:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease
+./gradlew detekt
 ```
+
+`detekt` 只跑吞异常与过宽捕获两个规则（配置与基线见 [docs/LINT_BASELINE.md](docs/LINT_BASELINE.md)）；新代码不要新增基线条目。
 
 涉及监测行为的改动请在真机上验证，并在 PR 里写明机型、系统版本和连接方式；构建通过不等于功能可用。
 
@@ -137,7 +140,10 @@ Before opening a pull request, run the same checks as CI:
 ```sh
 cd code
 ./gradlew :core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :core:util:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease
+./gradlew detekt
 ```
+
+`detekt` runs only the swallowed-exception and overly-generic-catch rules (configuration and baseline in [docs/LINT_BASELINE.md](docs/LINT_BASELINE.md)); new code must not add baseline entries.
 
 Changes to monitoring behaviour should be tried on a real phone; say which model, system version and connection method in the pull request. A passing build alone does not show that a feature works.
 
