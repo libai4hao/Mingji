@@ -142,12 +142,15 @@ class MonitorStateOwnershipTest {
     @Test fun noticeFollowerStopsWhenAnUpdateIsCancelled() = runBlocking {
         val lifecycle = MonitorLifecycle(scope)
         lifecycle.setNoticeInterval(10)
+        val first = CompletableDeferred<Unit>()
         var updates = 0
         lifecycle.followNotices(true) {
             updates++
+            first.complete(Unit)
             throw kotlinx.coroutines.CancellationException("update cancelled")
         }
-        delay(120)
+        withTimeout(5_000) { first.await() }
+        delay(80)
         assertEquals(1, updates)
     }
 
