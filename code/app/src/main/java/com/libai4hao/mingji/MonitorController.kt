@@ -15,10 +15,8 @@ import com.libai4hao.mingji.adb.AirModePairingManager.PairingTrustState
 import com.libai4hao.mingji.adb.AirPairingFailure
 import com.libai4hao.mingji.adb.NetworkAdb
 import com.libai4hao.mingji.access.AccessMethod
-import kotlinx.coroutines.CancellationException
 import com.libai4hao.mingji.access.RootShell
 import com.libai4hao.mingji.access.ShizukuFailure
-import com.libai4hao.mingji.access.ShizukuShell
 import com.libai4hao.mingji.access.unavailable
 import com.libai4hao.mingji.data.AppBackups
 import com.libai4hao.mingji.data.AppProfile
@@ -72,7 +70,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -241,6 +238,17 @@ class MonitorController(
     )
     private val syncState = MonitorSyncState()
     private val lifecycle = MonitorLifecycle(scope)
+    private val sessionFlow: MonitorSessionFlow by lazy {
+        MonitorSessionFlow(
+            scope = scope, lifecycle = lifecycle, syncState = syncState, pairing = pairing,
+            networkAdb = networkAdb, probe = probe, access = access, store = store, sync = sync,
+            manageLock = manageLock, probeState = probeState, probeService = probeService,
+            probeConfiguration = ::probeConfiguration, ownPermissionsCommand = ::ownPermissionsCommand,
+            openSessionIfNone = ::openSessionIfNone, showIndicator = ::showIndicator,
+            endSession = { now -> sessionBook.endAll(now) }, showSessionChanged = ::showSessionChange,
+            refresh = ::refresh, note = ::note
+        )
+    }
     /** What went wrong in reaching the monitor, for a problem report; exported with the record. */
     private val monitorLog = com.libai4hao.mingji.adb.PairingLog(java.io.File(context.filesDir, "logs/$MONITOR_LOG"))
     @Volatile private var lastNote: String? = null
@@ -409,7 +417,7 @@ class MonitorController(
         probeService()?.let(::configure)
         DomainVpnService.refresh(context)
         rebuild()
-        shownSince?.let { since ->
+        lifecycle.shownSince?.let { since ->
             val summary = noticeSummary(since)
             MonitorNotificationService.update(context, since) { it.copy(summary = summary) }
         }
@@ -703,33 +711,11 @@ class MonitorController(
     val networkAdbPort: StateFlow<Int?> get() = networkAdb.savedPort
     private val connectionEnv = combine(env, networkAdb.savedPort, lifecycle.networkCheck, ::Triple)
 
-    fun ensureNetworkAdbChecked() {
-        if (networkCheck.value.result == null) checkNetworkAdb()
-    }
+    fun ensureNetworkAdbChecked() = sessionFlow.ensureNetworkAdbChecked()
 
     /** Selecting the method checks the local endpoint without opening an Android authorization prompt. */
-    fun checkNetworkAdb(port: Int? = null, authorize: Boolean = false) {
-        if (access.method.value != AccessMethod.NETWORK) return
-        lifecycle.checkNetwork({ networkAdb.use(port, allowAuthorization = authorize) }) { result ->
-            if (result is NetworkAdb.Result.Ready) {
-                networkAdb.rememberPort(result.port)
-                lifecycle.updateProblem { if (MonitorNoticeRules.isNetworkProblem(it)) null else it }
-                resumeInterrupted("network ADB configured")
-            }
-        }
-    }
-
-    /** Retry a briefly unavailable local endpoint while this process remains alive. */
-    private fun scheduleNetworkRetry() {
-        lifecycle.scheduleNetworkRetry(
-            canSchedule = { store.sessions().any { it.end == null } },
-            shouldContinue = {
-                probeService() == null && access.method.value == AccessMethod.NETWORK &&
-                    lifecycle.current.problem == Problem.NETWORK_UNAVAILABLE
-            },
-            retry = { resumeInterrupted("network ADB retry").join() }
-        )
-    }
+    fun checkNetworkAdb(port: Int? = null, authorize: Boolean = false) =
+        sessionFlow.checkNetworkAdb(port, authorize)
 
     private val lifecycleEnv = combine(lifecycle.state, connectionEnv) { lifecycleState, connection ->
         lifecycleState to connection
@@ -788,7 +774,7 @@ class MonitorController(
                 // A previous attempt may still be settling after the network was lost.
                 lifecycle.awaitIdle()
                 withContext(Dispatchers.IO) {
-                    resumeInterruptedNow("wireless debugging available", requireWirelessTransport = true)
+                    sessionFlow.resumeInterruptedNow("wireless debugging available", requireWirelessTransport = true)
                 }
             }
         }
@@ -799,7 +785,7 @@ class MonitorController(
             probeState.collect { service ->
                 if (service == null) {
                     local.update { l -> l.copy(footprint = null) }
-                    if (access.method.value == AccessMethod.NETWORK) networkInterruptionNotified = false
+                    if (access.method.value == AccessMethod.NETWORK) lifecycle.setNetworkInterruptionNotified(false)
                     showIndicator()
                     // Lost without being stopped from here: try to pick the session up again.
                     if (hadMonitor && lifecycle.current.busy != Busy.STOPPING) resumeInterrupted("monitor lost")
@@ -901,64 +887,8 @@ class MonitorController(
         append(pairing.pairingDiagnostics())
     }.trimEnd()
 
-    /**
-     * When a session is still open but no monitor is connected (after an app update, a restart of the
-     * phone, or a monitor that was ended), starts it again the way it was started, so an interruption
-     * does not silently end monitoring. A monitor that only lost touch with the app offers itself
-     * again within seconds, so this waits a moment first. Only a channel that needs nobody is used:
-     * Wireless debugging is not turned on unasked, and a root or Shizuku prompt is not opened.
-     * [launched] is given by a receiver holding its broadcast open, and runs once that may be let go.
-     */
-    fun resumeInterrupted(trigger: String, launched: (() -> Unit)? = null): Job = scope.launch(Dispatchers.IO) {
-        resumeInterruptedNow(trigger, launched)
-    }
-
-    private suspend fun resumeInterruptedNow(
-        trigger: String,
-        launched: (() -> Unit)? = null,
-        requireWirelessTransport: Boolean = false
-    ) {
-        // Shown as under way from the first moment, not only once a start goes out.
-        var waiting = false
-        val stopWaiting = {
-            if (waiting) {
-                waiting = false
-                lifecycle.endAwaiting()
-            }
-        }
-        try {
-            if (probeService() != null || !store.hasOpenSession()) return
-            waiting = lifecycle.beginAwaiting()
-            // A monitor restarted by its supervisor, or still offering itself, gets there first. Not while
-            // a broadcast is held ([launched]): until it is let go no offer reaches this process, so the
-            // start goes out at once and lets it go.
-            if (launched == null) withTimeoutOrNull(RESUME_DELAY_MS) { probeState.first { it != null } }
-            val skip = ResumeRules.skipReason(
-                running = probeService() != null,
-                busy = lifecycle.current.busy?.name,
-                openSession = store.hasOpenSession(),
-                requireWirelessTransport = requireWirelessTransport,
-                wirelessTransportReady = pairing.wirelessTransportReady.value,
-                method = access.method.value,
-                unattended = canStartUnattended()
-            )
-            android.util.Log.i(TAG, "resume ($trigger): ${skip ?: "starting"}")
-            if (skip != null) return
-            beginMonitorStart(
-                restoreWirelessDebugging = false,
-                launched = launched ?: {},
-                resumeOpenSession = true,
-                requireWirelessTransport = requireWirelessTransport
-            )
-            // The start shows itself from here on.
-            stopWaiting()
-            // Held until the start is settled, so the process is not let go halfway.
-            lifecycle.awaitIdle(CONNECT_TIMEOUT_MS + START_TIMEOUT_MS)
-        } finally {
-            stopWaiting()
-            launched?.invoke()
-        }
-    }
+    fun resumeInterrupted(trigger: String, launched: (() -> Unit)? = null): Job =
+        sessionFlow.resumeInterrupted(trigger, launched)
 
     /**
      * Starts the monitor the chosen way. [launched] runs once the start command has gone out, before
@@ -967,169 +897,7 @@ class MonitorController(
      * the system delivers to this process only after the one held.
      */
     fun startMonitor(restoreWirelessDebugging: Boolean = true, launched: () -> Unit = {}) =
-        beginMonitorStart(restoreWirelessDebugging, launched)
-
-    private fun beginMonitorStart(
-        restoreWirelessDebugging: Boolean,
-        launched: () -> Unit,
-        resumeOpenSession: Boolean = false,
-        requireWirelessTransport: Boolean = false
-    ) {
-        // Claimed in one step: a resume and a tap arriving together must not both start one.
-        if (!lifecycle.claim(Busy.STARTING)) return launched()
-        scope.launch(Dispatchers.IO) {
-            val method = access.method.value
-            var problem: Problem? = null
-            try {
-                // Recheck after claiming Busy.STARTING so a finished session cannot be reopened.
-                if (resumeOpenSession && !MonitorStartRules.resumeAllowed(
-                        hasOpenSession = store.hasOpenSession(),
-                        unattended = canStartUnattended(method),
-                        method = method,
-                        wirelessTransportReady = pairing.wirelessTransportReady.value,
-                        requireWirelessTransport = requireWirelessTransport
-                    )) return@launch
-                if (probeService() != null) {
-                    openSessionIfNone()
-                    return@launch
-                }
-                problem = when (method) {
-                    com.libai4hao.mingji.access.AccessMethod.WIRELESS -> startOverWireless(restoreWirelessDebugging, launched)
-                    AccessMethod.NETWORK -> startOverNetwork(launched)
-                    com.libai4hao.mingji.access.AccessMethod.ROOT -> startOverRoot(launched)
-                    com.libai4hao.mingji.access.AccessMethod.SHIZUKU -> startOverShizuku(launched)
-                }
-                if (problem == null || probeService() != null) openSessionIfNone()
-            } finally {
-                launched()
-                // A monitor that answered after the wait ran out still counts as started.
-                val settled = MonitorStartRules.settledProblem(
-                    problem, probeService() != null, access.method.value != method
-                )
-                lifecycle.finish(settled)
-                when (MonitorStartRules.afterStart(access.method.value, settled)) {
-                    MonitorStartRules.Indicator.NONE -> Unit
-                    MonitorStartRules.Indicator.SHOW -> showIndicator()
-                    MonitorStartRules.Indicator.SHOW_AND_RETRY -> {
-                        showIndicator()
-                        scheduleNetworkRetry()
-                    }
-                }
-            }
-        }
-    }
-
-    /** Over Wireless debugging (or its local channel): connect, start, and let ADB go again. */
-    private suspend fun startOverWireless(restoreWirelessDebugging: Boolean, launched: () -> Unit): Problem? {
-        try {
-            if (!pairing.isShellReady) {
-                // Not set off (Wi-Fi gone, pairing under way): nothing will connect, so do not wait for it.
-                if (!pairing.reconnect(restoreWirelessDebugging = restoreWirelessDebugging)) return Problem.CONNECT
-                withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
-                    combine(pairing.state, pairing.failure) { state, failure ->
-                        state == PairingState.CONNECTED || failure != null
-                    }.first { it }
-                }
-                if (!pairing.isShellReady) return Problem.CONNECT
-            }
-            val grants = pairing.shell(ownPermissionsCommand()) ?: return Problem.CONNECT
-            if (grants.exitCode != 0) android.util.Log.w(TAG, "Wireless ADB optional grants not all applied (exit ${grants.exitCode})")
-            val start = pairing.shell(probe.startCommand(probeConfiguration())) ?: return Problem.CONNECT
-            if (start.exitCode != 0) {
-                android.util.Log.w(TAG, "Wireless ADB probe launch exited with ${start.exitCode}")
-                return Problem.START_COMMAND
-            }
-            launched()
-            return waitForProbe()
-        } finally {
-            // The monitor does not depend on ADB; never keep the session open.
-            pairing.disconnect(keepPairingInProgress = true)
-        }
-    }
-
-    private suspend fun startOverNetwork(launched: () -> Unit): Problem? {
-        val previousCheck = networkCheck.value
-        var launchExitCode = 0
-        val result = try {
-            networkAdb.use { shell ->
-                val grants = shell.shell(ownPermissionsCommand())
-                if (grants.exitCode != 0) android.util.Log.w(TAG, "Network ADB optional grants not all applied (exit ${grants.exitCode})")
-                launchExitCode = shell.shell(probe.startCommand(probeConfiguration())).exitCode
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            android.util.Log.w(TAG, "Network ADB could not start the monitor", error)
-            return Problem.START
-        }
-        if (!previousCheck.pending && access.method.value == AccessMethod.NETWORK) {
-            lifecycle.recordNetworkResult(previousCheck, result)
-        }
-        // A ready connection is remembered before the launch result is judged, as before.
-        if (result is NetworkAdb.Result.Ready) networkAdb.rememberPort(result.port)
-        val failure = MonitorStartRules.networkProblem(result, launchExitCode)
-        if (failure != null) {
-            if (failure == Problem.START_COMMAND) {
-                android.util.Log.w(TAG, "Network ADB probe launch exited with $launchExitCode")
-            }
-            return failure
-        }
-        launched()
-        return waitForProbe()
-    }
-
-    private suspend fun startOverRoot(launched: () -> Unit): Problem? {
-        val command = ownPermissionsCommand() + "\n" + probe.startCommand(probeConfiguration(), stopWhenDeveloperOff = false)
-        if (!access.root.shell(command, PROBE_SHELL_MS)) return Problem.START
-        launched()
-        return waitForProbe()
-    }
-
-    private suspend fun startOverShizuku(launched: () -> Unit): Problem? {
-        val shizuku = access.shizuku
-        return manageLock.withLock {
-            try {
-                when (val identity = shizuku.shell("id -u", PROBE_SHELL_MS)) {
-                    is ShizukuShell.Result.Failed -> return@withLock identity.reason.startProblem(Problem.SHIZUKU_SHELL)
-                    is ShizukuShell.Result.Completed -> if (identity.exitCode != 0 || identity.output.trim() != "2000") {
-                        android.util.Log.w(SHIZUKU_TAG, "Shell identity check failed (exit=${identity.exitCode})")
-                        return@withLock Problem.SHIZUKU_SHELL
-                    }
-                }
-                // These optional grants can be refused even when the shell can start the monitor.
-                when (val grants = shizuku.shell(ownPermissionsCommand(), PROBE_SHELL_MS)) {
-                    is ShizukuShell.Result.Failed -> android.util.Log.w(SHIZUKU_TAG, "Optional grants failed: ${grants.reason}")
-                    is ShizukuShell.Result.Completed -> if (grants.exitCode != 0) {
-                        android.util.Log.w(SHIZUKU_TAG, "Optional grants exited with ${grants.exitCode}")
-                    }
-                }
-                // Started with root, the monitor keeps running when developer options are off.
-                val stopWhenDeveloperOff = !shizuku.refresh().root
-                when (val start = shizuku.shell(probe.startCommand(probeConfiguration(), stopWhenDeveloperOff), START_TIMEOUT_MS)) {
-                    is ShizukuShell.Result.Failed -> return@withLock start.reason.startProblem(Problem.START_COMMAND)
-                    is ShizukuShell.Result.Completed -> if (start.exitCode != 0) {
-                        android.util.Log.w(SHIZUKU_TAG, "Probe launch exited with ${start.exitCode}")
-                        return@withLock Problem.START_COMMAND
-                    }
-                }
-                launched()
-                waitForProbe().also {
-                    if (it != null) android.util.Log.w(SHIZUKU_TAG, "Probe did not reply within ${START_TIMEOUT_MS}ms")
-                }
-            } finally {
-                shizuku.release()
-            }
-        }
-    }
-
-    private suspend fun waitForProbe(): Problem? =
-        if (withTimeoutOrNull(START_TIMEOUT_MS) { probeState.first { it != null } } == null) Problem.START_NO_REPLY else null
-
-    /** Whether the chosen way can start the monitor without asking the user anything. */
-    private fun canStartUnattended(method: AccessMethod = access.method.value): Boolean =
-        MonitorStartRules.canStartUnattended(
-            method, isPaired, networkAdb.savedPort.value, access.root.wasReady, access.shizuku.refresh().ready
-        )
+        sessionFlow.startMonitor(restoreWirelessDebugging, launched)
 
     private val checkGate = com.libai4hao.mingji.access.AccessCheckGate()
 
@@ -1182,13 +950,13 @@ class MonitorController(
 
     /** Records that the user left Mingji (including via a floating window) while no prompt of ours was running. */
     fun onAppPaused() {
-        appVisible = false
+        lifecycle.setAppVisible(false)
         checkGate.onPaused()
     }
 
     /** Updates Root or Shizuku readiness when returning from a root manager or Shizuku without restarting. */
     fun onAppResumed() {
-        appVisible = true
+        lifecycle.setAppVisible(true)
         refreshMonitoringPackages()
         when (access.method.value) {
             com.libai4hao.mingji.access.AccessMethod.WIRELESS, AccessMethod.NETWORK -> checkGate.onResumeWireless()
@@ -1208,79 +976,18 @@ class MonitorController(
         // An open session whose monitor was lost while the app was away is picked up on return.
         resumeInterrupted("app returned")
         // A notice shown as a plain one while the app was in the background can be a foreground service again.
-        if (shownSince != null && !MonitorNotificationService.isForeground()) scope.launch(Dispatchers.IO) { reshowIndicator() }
+        if (lifecycle.shownSince != null && !MonitorNotificationService.isForeground()) scope.launch(Dispatchers.IO) { reshowIndicator() }
     }
 
     /** Ends the session; the monitor stops if it runs (after an interruption it may not). */
-    fun stopMonitor() {
-        if (!lifecycle.claim(Busy.STOPPING)) return
-        scope.launch(Dispatchers.IO) {
-            // Not a child of this wait: a monitor that hangs instead of failing would otherwise hold the
-            // stop for good. Past the limit the stop counts as unconfirmed, and the session can be ended.
-            val work = scope.async(Dispatchers.IO) {
-                runCatching {
-                // The lock is waited for only as long as the stop itself may take: a change that holds it
-                // and stopped answering must not leave this stop queued for good. The wait owns the lock:
-                // a cancel that lands once the lock is taken still runs the release in the same block.
-                withTimeoutOrNull(STOP_TIMEOUT_MS) {
-                    manageLock.lock()
-                    try {
-                        val service = probeService() ?: return@withTimeoutOrNull false
-                        val partial = syncState.withLock {
-                            val traceIncomplete = service.finishRecording()
-                            sync.pullEvents(service)
-                            traceIncomplete
-                        }
-                        service.shutdown()
-                        check(withTimeoutOrNull(5_000) { probeState.first { it == null }; true } == true)
-                        partial
-                    } finally {
-                        manageLock.unlock()
-                    }
-                } ?: throw java.util.concurrent.TimeoutException("another change holds the management lock")
-                }
-            }
-            val stopped = withTimeoutOrNull(STOP_TIMEOUT_MS) { work.await() }
-                ?: Result.failure(java.util.concurrent.TimeoutException("monitor did not finish in ${STOP_TIMEOUT_MS / 1000}s"))
-            val problem = stopProblem(answered = stopped.isSuccess, traceIncomplete = stopped.getOrNull() == true)
-            if (stopped.isFailure) {
-                android.util.Log.w(TAG, "Could not finish monitoring", stopped.exceptionOrNull())
-                note("stop not confirmed", stopped.exceptionOrNull())
-                lifecycle.finish(problem)
-                return@launch
-            }
-            val now = System.currentTimeMillis()
-            sessionBook.endAll(now)
-            showSessionChange(opened = false)
-            showIndicator()
-            lifecycle.finish(problem)
-            refresh()
-            // Closing a legacy listener can restart adbd, so wait until the session is finished.
-            if (probeService() == null) ignoringFailure { pairing.closePendingLocalListener() }
-        }
-    }
+    fun stopMonitor() = sessionFlow.stopMonitor()
 
     /**
      * After a stop that could not confirm the last records were saved, ends the session all the same:
      * the monitor is asked to stop without waiting for it, and what was saved before is kept. Otherwise
      * a monitor that no longer answers as it should leaves a session that can never be ended.
      */
-    fun endAnyway() {
-        if (!lifecycle.claim(Busy.STOPPING)) return
-        scope.launch(Dispatchers.IO) {
-            // Not awaited: the monitor this is for may not answer at all.
-            probeService()?.let { service ->
-                scope.launch(Dispatchers.IO) { runCatching { service.shutdown() }.onFailure { note("shutdown not accepted", it) } }
-            }
-            note("session ended without confirming the last records")
-            val now = System.currentTimeMillis()
-            sessionBook.endAll(now)
-            showSessionChange(opened = false)
-            showIndicator()
-            lifecycle.finish(Problem.ENDED_UNCONFIRMED)
-            refresh()
-        }
-    }
+    fun endAnyway() = sessionFlow.endAnyway()
 
     /**
      * The persistent notification follows the monitor: shown while it runs within an open session and
@@ -1295,9 +1002,10 @@ class MonitorController(
         val lifecycleState = lifecycle.current
         val on = status.notices.persistent
         val network = access.method.value == AccessMethod.NETWORK
-        if (MonitorNoticeRules.clearsInterruptionFlag(running, open != null, on)) networkInterruptionNotified = false
+        if (MonitorNoticeRules.clearsInterruptionFlag(running, open != null, on)) lifecycle.setNetworkInterruptionNotified(false)
         val session = open?.takeIf { running && on }
         if (session == null) {
+            val shownSince = lifecycle.shownSince
             if (shownSince != null) {
                 MonitorNotificationService.hide(context)
                 if (MonitorNoticeRules.postsStopNotice(
@@ -1306,22 +1014,23 @@ class MonitorController(
                     )) {
                     MonitorNotice.postInterrupted(context)
                 }
-                shownSince = null
+                lifecycle.markNoticeShown(null)
             }
             // At boot there may be no previous running notification. Only notify once the
             // unattended recovery has failed, and deduplicate later retries of this interruption.
             if (MonitorNoticeRules.postsInterruption(
                     network, on, open != null, running, lifecycleState.busy != null,
-                    networkInterruptionNotified, lifecycleState.problem
+                    lifecycle.networkInterruptionNotified, lifecycleState.problem
                 )) {
-                networkInterruptionNotified =
+                lifecycle.setNetworkInterruptionNotified(
                     MonitorNotice.postInterrupted(context, MonitorNoticeRules.interruptionMessage(lifecycleState.problem))
+                )
             }
         } else {
             MonitorNotice.cancelInterrupted(context)
             val since = session.start
             val base = noticeChronometerBase(session)
-            if (since == shownSince) {
+            if (since == lifecycle.shownSince) {
                 MonitorNotificationService.update(context, since) { it.copy(chronometerBase = base) }
             } else {
                 // A foreground service may be refused while the app is in the background: the notice is
@@ -1329,21 +1038,17 @@ class MonitorController(
                 // service again the next time the app is in use.
                 val notice = MonitorNotice.Running(since, base, noticeSummary(since))
                 if (!MonitorNotificationService.show(context, notice)) MonitorNotificationService.showPlain(context, notice)
-                shownSince = since
+                lifecycle.markNoticeShown(since)
             }
         }
         if (open == null || !on) MonitorNotice.cancelInterrupted(context)
         if (open == null) MonitorNotice.cancelAlerts(context)
-        followNotices()
+        lifecycle.followNotices(lifecycle.shownSince != null && local.value.notices.live) { updateNotices() }
     }
-
-    @Volatile private var shownSince: Long? = null
-    @Volatile private var networkInterruptionNotified = false
 
     /** Posts the notification again, for when it was posted before notifications were allowed. */
     fun reshowIndicator() {
-        shownSince = null
-        networkInterruptionNotified = false
+        lifecycle.resetNoticeState()
         scope.launch(Dispatchers.IO) { showIndicator() }
     }
 
@@ -1366,7 +1071,7 @@ class MonitorController(
             if (!notices.alerts) MonitorNotice.cancelAlerts(context)
             showIndicator()
             // The summary appears or goes at once, not at the next pull.
-            if (notices.summary != before.summary) shownSince?.let { since ->
+            if (notices.summary != before.summary) lifecycle.shownSince?.let { since ->
                 val summary = noticeSummary(since)
                 MonitorNotificationService.update(context, since) { it.copy(summary = summary) }
             }
@@ -1397,40 +1102,15 @@ class MonitorController(
         return builder.report(since, now)
     }
 
-    @Volatile private var appVisible = false
-    private var noticeJob: kotlinx.coroutines.Job? = null
-
-    /**
-     * While the persistent notification is shown and its summary or alerts are wanted, the record is
-     * pulled about once a minute when the screen is on (the app's own pages pull it while open), and
-     * the notifications follow it. Nothing is pulled while the screen is off.
-     */
-    @Synchronized
-    private fun followNotices() {
-        val wanted = shownSince != null && local.value.notices.live
-        if (!wanted) {
-            noticeJob?.cancel()
-            noticeJob = null
-        } else if (noticeJob?.isActive != true) {
-            noticeJob = scope.launch(Dispatchers.IO) {
-                while (true) {
-                    kotlinx.coroutines.delay(noticeIntervalMs)
-                    runCatching { updateNotices() }.onFailure { android.util.Log.w(TAG, "notice update failed", it) }
-                }
-            }
-        }
-    }
-
     private val power = context.getSystemService(android.os.PowerManager::class.java)
-    @Volatile private var noticeIntervalMs = NOTICE_INTERVAL_MS
 
     private suspend fun updateNotices() {
-        val since = shownSince ?: return
+        val since = lifecycle.shownSince ?: return
         if (power?.isInteractive == false) return
         val service = probeService() ?: return
         val started = System.currentTimeMillis()
         syncState.withLock {
-            if (!appVisible) {
+            if (!lifecycle.appVisible) {
                 configure(service)
                 syncState.markLivePulled(pullLiveChanges(service))
             }
@@ -1443,7 +1123,7 @@ class MonitorController(
             if (notices.alerts) alert(since, report)
         }
         // A long session costs more to summarize; give the phone a breather in proportion.
-        noticeIntervalMs = maxOf(NOTICE_INTERVAL_MS, (System.currentTimeMillis() - started) * 20)
+        lifecycle.setNoticeInterval(maxOf(NOTICE_INTERVAL_MS, (System.currentTimeMillis() - started) * 20))
     }
 
     /** Alerts the apps newly raised in the session that began at [since], once each per item. */

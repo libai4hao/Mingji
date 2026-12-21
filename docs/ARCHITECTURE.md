@@ -28,7 +28,7 @@
 
 App 侧负责启动的类与入口：
 
-- `MonitorController`：协调启动、恢复、停止、刷新与应用管理，对上层界面只暴露状态流与动作。同步锁与重建统计由 `MonitorSyncState` 持有；忙/等待/问题状态、网络 ADB 端点检查及重试任务由 `MonitorLifecycle` 持有，控制器仍是启动、恢复、停止与重建步骤的编排者。`MingjiApp.onCreate` 把它交给 IO 线程预热（构造末尾才 `startCollectors()`）；`state` 是 `stateIn(Eagerly, UiState())`，默认值先出，首屏只在预热没赶上时等剩下的构造时间，这段构造耗时写进诊断的 `controller built in N ms`。
+- `MonitorController`：协调刷新、会话、通知、应用管理与诊断，对上层界面只暴露状态流与动作。同步锁与重建统计由 `MonitorSyncState` 持有；忙/等待/问题状态、网络 ADB 端点检查与重试、通知运行时状态与后台更新任务由 `MonitorLifecycle` 持有；启动、恢复、停止与强制结束的编排在 `MonitorSessionFlow`，控制器仍负责会话开合、通知展示与报告重建等应用侧簿记。`MingjiApp.onCreate` 把它交给 IO 线程预热（构造末尾才 `startCollectors()`）；`state` 是 `stateIn(Eagerly, UiState())`，默认值先出，首屏只在预热没赶上时等剩下的构造时间，这段构造耗时写进诊断的 `controller built in N ms`。
 - `MonitorStartRules`：启动阶段的判定（能否后台恢复、结束后留下哪个问题、网络启动失败的原因、启动后的提示与自愈重试），纯函数，由 `MonitorController` 调用。
 - `MonitorNoticeRules`：常驻通知的判定（何时清掉"已通知过"标记、何时报中断、何时改报停止、每种问题用哪句话），纯函数，由 `MonitorController.showIndicator` 调用。
 - `MonitorRefreshRules`：刷新节奏的判定（何时清理旧记录、实时拉取何时值得重建、会话范围是否已直接显示当前会话、建好的报告是否仍属于当前视图），纯函数，由 `MonitorController.refresh`/`rebuild` 调用。
@@ -128,7 +128,7 @@ MingjiStore（mingji.db）
 
 | 文件 / 模块 | 现状职责 | 已拆出的部分 | 后续方向 |
 |---|---|---|---|
-| `MonitorController` | 生命周期编排、同步与重建步骤、应用管理编排入口、诊断；职责仍偏多 | `MonitorSyncState`（同步锁、清理/重建统计与滚动时间线）、`MonitorLifecycle`（忙/等待/问题状态、网络端点检查与重试任务）、`MonitorStartRules`、`MonitorNoticeRules`、`MonitorRefreshRules`、`MonitorWindows`、`ResumeRules`、`ShellCatalogCache`、`ManageAnswers`；应用管理编排（备份→执行→回读→审计与锁等待）在 `MonitorManageFlow`；会话开合与改动计数在 `SessionBook`；冻结回读看护在 `FreezeWatch` | 继续把启动/恢复/停止编排与通知运行时状态移入生命周期对象，Controller 进一步退化为组合根；不按行数拆 |
+| `MonitorController` | 刷新、会话、通知展示、配对与连接、应用管理编排入口、诊断；仍含报告重建与通知细节 | `MonitorSyncState`（同步锁、清理/重建统计与滚动时间线）、`MonitorLifecycle`（忙/等待/问题状态、网络端点检查、通知运行时状态与后台更新任务）、`MonitorSessionFlow`（启动/恢复/停止/强制结束编排）、`MonitorStartRules`、`MonitorNoticeRules`、`MonitorRefreshRules`、`MonitorWindows`、`ResumeRules`、`ShellCatalogCache`、`ManageAnswers`；应用管理编排（备份→执行→回读→审计与锁等待）在 `MonitorManageFlow`；会话开合与改动计数在 `SessionBook`；冻结回读看护在 `FreezeWatch` | 继续把报告重建与通知展示拆为独立对象，Controller 进一步退化为组合根；不按行数拆 |
 | `core:adb` / `AirModePairingManager` | 配对、发现与恢复的编排；职责偏多 | `PairingStateMachine`（判定）、`PairingSearch`（发现生命周期：实例、重扫节奏、代际守卫；规则在同文件 `PairingSearchRules`）、`PairingTrust`（是否信任 key 与随 key 记住的端口）、`EarlyConnectWatch`（配对期间旁听连接广播，只观察不开 TCP）、`LoopbackRecords`（本机端口记录，规则在 `LoopbackPortRules`）、`AdbConnectAttempt`（一次开 shell 的尝试：候选端点顺序、密钥、健康与身份校验、回环端口核对，各带代际） | 到 `AdbConnectAttempt` 为止：剩余配对执行与状态机耦合紧（排队码、超时任务、通知），再拆只会多一层回调动线 |
 
 界面层已按"一个文件只放一屏的一部分"拆开，交互不变：`AppDetailScreen` 与 `AppManagePanel`（动作按钮、确认框、状态说明、风险面板）；`HomeScreen` 与 `HomeMonitorStrip`（状态卡片与会话条）、`HomeCards`（中断卡、服务卡、关注卡）、`AppListRows`（分组行、排行行、应用行）；`SettingsScreen` 与 `SettingsSubScreens`（主题、语言、排序、缓冲大小、会话列表）。

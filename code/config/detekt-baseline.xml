@@ -17,6 +17,7 @@
     <ID>TooGenericExceptionCaught:ConnectionWatcher.kt$ConnectionWatcher$error: Exception</ID>
     <ID>TooGenericExceptionCaught:MonitorController.kt$MonitorController$error: Exception</ID>
     <ID>TooGenericExceptionCaught:MonitorLifecycle.kt$MonitorLifecycle$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:MonitorSessionFlow.kt$MonitorSessionFlow$error: Exception</ID>
     <ID>TooGenericExceptionCaught:MonitorPackageCatalog.kt$ShellCatalogCache$error: Exception</ID>
     <ID>TooGenericExceptionCaught:NetworkAdb.kt$NetworkAdb$error: Exception</ID>
     <ID>TooGenericExceptionCaught:PackageEnabledChange.kt$PackageEnabledBinder$error: Exception</ID>

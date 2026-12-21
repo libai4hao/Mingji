@@ -38,6 +38,20 @@ internal class MonitorLifecycle(private val scope: CoroutineScope) {
     val networkCheck: StateFlow<MonitorController.NetworkCheck> = _networkCheck.asStateFlow()
     private var networkRetry: Job? = null
 
+    /** The session start the running notice was shown for; null while no running notice is posted. */
+    @Volatile var shownSince: Long? = null
+        private set
+    /** Whether the interruption notice was already posted, so a later retry does not repeat it. */
+    @Volatile var networkInterruptionNotified = false
+        private set
+    /** Whether the app is currently in front; background notice updates pull only when it is not. */
+    @Volatile var appVisible = false
+        private set
+    /** Minimum delay between background notice updates, stretched when summarizing is expensive. */
+    @Volatile var noticeIntervalMs = 60_000L
+        private set
+    private var noticeJob: Job? = null
+
     fun update(transform: (State) -> State) {
         _state.update(transform)
     }
@@ -113,6 +127,46 @@ internal class MonitorLifecycle(private val scope: CoroutineScope) {
     /** Records a result from a start attempt unless a newer check replaced the snapshot it began with. */
     fun recordNetworkResult(previous: MonitorController.NetworkCheck, result: NetworkAdb.Result) {
         _networkCheck.compareAndSet(previous, MonitorController.NetworkCheck(result = result))
+    }
+
+    fun markNoticeShown(since: Long?) {
+        shownSince = since
+    }
+
+    fun resetNoticeState() {
+        shownSince = null
+        networkInterruptionNotified = false
+    }
+
+    fun setNetworkInterruptionNotified(value: Boolean) {
+        networkInterruptionNotified = value
+    }
+
+    fun setAppVisible(visible: Boolean) {
+        appVisible = visible
+    }
+
+    fun setNoticeInterval(ms: Long) {
+        noticeIntervalMs = ms
+    }
+
+    /**
+     * While the persistent notification is shown and its summary or alerts are wanted, the record is
+     * pulled about once a minute when the screen is on, and the notifications follow it.
+     */
+    @Synchronized
+    fun followNotices(wanted: Boolean, update: suspend () -> Unit) {
+        if (!wanted) {
+            noticeJob?.cancel()
+            noticeJob = null
+        } else if (noticeJob?.isActive != true) {
+            noticeJob = scope.launch(Dispatchers.IO) {
+                while (true) {
+                    delay(noticeIntervalMs)
+                    runCatching { update() }.onFailure { Log.w("MingjiSync", "notice update failed", it) }
+                }
+            }
+        }
     }
 
     /** Retries a briefly unavailable local endpoint while [shouldContinue] holds, with growing pauses. */

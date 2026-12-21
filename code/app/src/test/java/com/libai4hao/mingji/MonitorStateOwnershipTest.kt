@@ -108,6 +108,37 @@ class MonitorStateOwnershipTest {
         assertFalse(state.isTimelineScrolling)
     }
 
+    @Test fun noticeRuntimeStateTracksShownAndInterruptionFlags() {
+        val lifecycle = MonitorLifecycle(scope)
+        assertFalse(lifecycle.appVisible)
+        lifecycle.setAppVisible(true)
+        assertTrue(lifecycle.appVisible)
+        lifecycle.markNoticeShown(1234L)
+        lifecycle.setNetworkInterruptionNotified(true)
+        assertEquals(1234L, lifecycle.shownSince)
+        assertTrue(lifecycle.networkInterruptionNotified)
+        lifecycle.resetNoticeState()
+        assertEquals(null, lifecycle.shownSince)
+        assertFalse(lifecycle.networkInterruptionNotified)
+    }
+
+    @Test fun noticeFollowerRunsWhileWantedAndStopsWhenNot() = runBlocking {
+        val lifecycle = MonitorLifecycle(scope)
+        lifecycle.setNoticeInterval(10)
+        val first = CompletableDeferred<Unit>()
+        var updates = 0
+        lifecycle.followNotices(true) {
+            updates++
+            if (updates == 1) first.complete(Unit)
+        }
+        withTimeout(5_000) { first.await() }
+        lifecycle.followNotices(false) {}
+        delay(60)
+        val settled = updates
+        delay(80)
+        assertEquals(settled, updates)
+    }
+
     @Test fun syncStateKeepsPendingLiveUntilARebuildClearsIt() {
         val state = MonitorSyncState()
         state.markLivePulled(true)

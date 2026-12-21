@@ -38,7 +38,7 @@
 | 工具 | detekt CLI `1.23.8`（由 `code/build.gradle.kts` 的 `detektCli` 配置解析；不使用 Gradle 插件，避免插件支持的 Gradle 版本滞后于本项目的 Gradle 9.9.4 / AGP 9.5.3） |
 | 规则 | 仅 `exceptions` 下的 `SwallowedException` 与 `TooGenericExceptionCaught`，其余规则集全部关闭（配置：`code/config/detekt-swallowed.yml`） |
 | 命令 | `cd code && ./gradlew detekt`（Windows：`.\gradlew.bat detekt`） |
-| 基线 | `code/config/detekt-baseline.xml`，26 条签名（按 `规则:文件:类:异常变量` 去重，覆盖 39 处既有捕获，均为边界处的尽力而为或系统调用防御） |
+| 基线 | `code/config/detekt-baseline.xml`，27 条签名（按 `规则:文件:类:异常变量` 去重，覆盖 40 处既有捕获，均为边界处的尽力而为或系统调用防御） |
 | 结果 | 当前构建成功，0 条新增问题；报告写入 `code/build/reports/detekt/swallowed.xml`（不入库） |
 
 规则使用方式：

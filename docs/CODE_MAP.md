@@ -29,12 +29,12 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，483 例 |
+| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，485 例 |
 | `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，180 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，120 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：尽力而为的 `ignoringFailure`（普通与接收者两种形式） | `src/test`，2 例 |
 
-测试合计 785 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 483 例、`:core:probe` 180 例、`:core:adb` 120 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 787 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 485 例、`:core:probe` 180 例、`:core:adb` 120 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -96,9 +96,10 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 |---|---|
 | `MingjiApp.kt` | Application：装配偏好、数据库、DNS、控制器；`onCreate` 在 IO 线程预热 `controller`，记录 `controllerBuiltMs`（写入诊断） |
 | `MainActivity.kt` | 唯一 Activity：Compose 页面栈与路由（见 3.6）、3 秒前台实时刷新、首次设置门禁、启动时更新检查与弹窗 |
-| `MonitorController.kt` | 核心协调器（约 1820 行）：监测生命周期、启动/停止/恢复、事件同步、报告重建、会话、配对与连接、诊断、导出入口；对外暴露 `state: StateFlow<UiState>` 与动作。同步锁与重建统计由 `MonitorSyncState` 持有，忙/等待/问题与网络端点检查由 `MonitorLifecycle` 持有；应用管理编排委托给 `MonitorManageFlow` |
+| `MonitorController.kt` | 核心协调器（约 1500 行）：事件同步、报告重建、会话、配对与连接、通知展示、诊断、导出入口；对外暴露 `state: StateFlow<UiState>` 与动作。同步锁与重建统计由 `MonitorSyncState` 持有；忙/等待/问题、网络端点检查与通知运行时状态由 `MonitorLifecycle` 持有；启动/恢复/停止编排委托给 `MonitorSessionFlow`，应用管理编排委托给 `MonitorManageFlow` |
 | `MonitorSyncState.kt` | 从控制器拆出的同步状态：串行化拉取与重建的 `Mutex`、清理与重建时间/耗时/次数、待实时拉取标记、正在滚动的时间线集合 |
-| `MonitorLifecycle.kt` | 从控制器拆出的生命周期状态：忙/等待恢复计数/最近问题（`StateFlow`）、网络 ADB 端点检查（`StateFlow`）与重试任务；控制器仍编排具体的启动、恢复与停止步骤 |
+| `MonitorLifecycle.kt` | 从控制器拆出的生命周期状态：忙/等待恢复计数/最近问题（`StateFlow`）、网络 ADB 端点检查（`StateFlow`）与重试任务、通知运行时状态（开始展示的会话、中断通知标记、应用前台、通知更新间隔）与后台通知更新任务 |
+| `MonitorSessionFlow.kt` | 从控制器拆出的会话生命周期编排：按无线/网络/Root/Shizuku 启动、恢复中断的会话、网络端点检查与重试、停止与强制结束；通过回调把会话开合、通知刷新与报告重建交给控制器 |
 | `MonitorPackageCatalog.kt` | 从控制器拆出的包目录缓存：监控运行时的包/模块列表读取、`shell_packages.json` 原子写入、旧列表兜底、60 秒新鲜度与 UID 归属重建 |
 | `MonitorManageAnswers.kt` | 从控制器拆出的应用管理判定：管理回复的 output/vendor 保留、丢失回复后的回读判定（`lostFailure`/`lostAnswer`）、root 路径的命令校验与结果核对 |
 | `MonitorManageFlow.kt` | 从控制器拆出的应用管理编排：动作是否可做、卸载前备份、经探针执行（按连接方式选 root/shell）、丢失答复回读与每次尝试审计；管理锁、包状态与刷新回调仍由控制器持有 |
@@ -214,7 +215,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ## 8. 测试地图
 
-- `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`、`ManageFlowTest`（经控制器驱动 `MonitorManageFlow`：调用、备份失败不触达监控、丢答复回读、审计、无监控不启动、未提供的动作不触达监控）、`ManageHardListTest`（探针硬名单与 `manage.json` 一致）、`MonitorControllerConstructionTest`、`MonitorFlowTest`（假探针 + 内存假存储驱动刷新/会话/实时重建/一次管理动作）、`MonitorStateOwnershipTest`（拆出的同步状态与生命周期状态各自的不变量）；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录、恢复、通知状态与设置页说明选择；`update/` 覆盖版本比较、镜像/下载页解析与发布清单，以及注入假网络后的检查→下载→`Range` 续传→校验整条流程（`UpdateFlowTest`）；`ui/OpenedLogsTest`。
+- `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`、`ManageFlowTest`（经控制器驱动 `MonitorManageFlow`：调用、备份失败不触达监控、丢答复回读、审计、无监控不启动、未提供的动作不触达监控）、`ManageHardListTest`（探针硬名单与 `manage.json` 一致）、`MonitorControllerConstructionTest`、`MonitorFlowTest`（假探针 + 内存假存储驱动刷新/会话/实时重建/一次管理动作）、`MonitorStateOwnershipTest`（拆出的同步状态、生命周期状态与通知运行时状态的不变量）；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录、恢复、通知状态与设置页说明选择；`update/` 覆盖版本比较、镜像/下载页解析与发布清单，以及注入假网络后的检查→下载→`Range` 续传→校验整条流程（`UpdateFlowTest`）；`ui/OpenedLogsTest`。
 - `code/core/probe/src/test/.../probe/`：探针启动命令、spool、AppOps 解析（discrete/history/table）、事件日志、连接与包元数据、备份完整性、包 dump/权限/保护、SystemRemoval、包管理命令判定与假 shell 驱动下的回读分支（`PackageCommandChecksTest`）、ProtoCursor 等。
 - `code/core/adb/src/test/.../adb/`：配对状态机、配对决策/报文、信任、搜索规则、mDNS 解析、回环端口、密钥（含 Keystore 封装文件的读写、旧 PEM 迁移与拒绝路径）、连接失败策略、ADB shell 回复等。
 - `code/core/util/src/test/.../util/`：`IgnoringFailureTest`（共享 helper 的普通与接收者形式）。
