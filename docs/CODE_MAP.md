@@ -29,12 +29,12 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，486 例 |
+| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，495 例 |
 | `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，183 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，120 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：尽力而为的 `ignoringFailure`（普通与接收者两种形式） | `src/test`，2 例 |
 
-测试合计 787 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 486 例、`:core:probe` 179 例、`:core:adb` 120 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 796 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 495 例、`:core:probe` 179 例、`:core:adb` 120 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -137,7 +137,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ### 3.4 `dns/`（可选域名记录）
 
-`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；上游与策略跟随系统默认网络并监听默认网络变化；Android 要求加密 DNS 或候选网络隐私状态冲突时撤下隧道并保持前台服务与网络监听；回到应用或排除项变化时重新读取系统网络状态并原地重判）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（上游 DNS 选择与 Private DNS 策略判定：默认网络优先，无默认网络时按 validated/Wi‑Fi 顺序兜底，候选网络隐私状态冲突时暂停，返回 `Decision`）、`DomainNotice.kt`（域名记录独立通知，标题区分记录中与已暂停，内容含暂停与等待网络状态；状态选择纯函数）、`DomainRecordingNote.kt`（设置页域名记录说明的状态选择与优先级）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
+`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；上游与策略跟随系统默认网络并监听默认网络变化；Android 要求加密 DNS 或候选网络隐私状态冲突时撤下隧道并保持前台服务与网络监听；回到应用或排除项变化时重新读取系统网络状态并原地重判；读取线程带 generation 上报退出，由生命周期锁统一关闭/限速重建，累计计数进诊断）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（上游 DNS 选择与 Private DNS 策略判定：默认网络优先，无默认网络时按 validated/Wi‑Fi 顺序兜底，候选网络隐私状态冲突时暂停，返回 `Decision`）、`DomainNotice.kt`（域名记录独立通知，标题区分记录中与已暂停，内容含暂停与等待网络状态；状态选择纯函数）、`DomainRecordingNote.kt`（设置页域名记录说明的状态选择与优先级）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
 
 ### 3.5 `update/`（更新与分发）
 

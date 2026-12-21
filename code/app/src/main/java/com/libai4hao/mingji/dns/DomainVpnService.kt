@@ -47,6 +47,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Records which app looks up which domain. The VPN it sets up carries nothing but DNS: its only
@@ -88,6 +89,12 @@ class DomainVpnService : VpnService() {
     private var requestedExclusions: Map<String, Int> = emptyMap()
     /** The message the foreground notification currently shows, so repeated callbacks do not repost it. */
     @Volatile private var noticeMessage: Int = -1
+    /** Identifies the tunnel now owned; a reader exit reported with an older value is ignored. */
+    private var tunnelGeneration = 0L
+    /** Elapsed time when the current TUN was established, for rate-limiting recovery. */
+    private var lastEstablishAt = 0L
+    /** Reader exits shortly after establishment; a long-lived tunnel resets the streak. */
+    private var rapidReaderExits = 0
 
     private data class NetworkSnapshot(
         val network: Network?,
@@ -150,7 +157,8 @@ class DomainVpnService : VpnService() {
         if (!hasUpstream) {
             closeTunnel()
         } else if (startRequested) {
-            if (tun != null && excludedPackages != requestedExclusions) closeTunnel()
+            // A TUN whose reader is gone is no tunnel: close it before deciding whether to rebuild.
+            if (tun != null && (reader?.isAlive != true || excludedPackages != requestedExclusions)) closeTunnel()
             if (tun == null && !establish(requestedExclusions)) {
                 _failed.value = true
                 removeForeground()
@@ -241,7 +249,7 @@ class DomainVpnService : VpnService() {
         // Keep the recorder flusher alive while capture is paused for Private DNS or a network
         // transition: already-observed lookups must still be committed.
         flusher = Executors.newSingleThreadScheduledExecutor().apply {
-            scheduleWithFixedDelay({ ignoringFailure { recorder.flush() } }, DomainRecorder.FLUSH_MS,
+            scheduleWithFixedDelay({ ignoringFailure { recorder.flush(); recorderCounters = recorder.counters() } }, DomainRecorder.FLUSH_MS,
                 DomainRecorder.FLUSH_MS, TimeUnit.MILLISECONDS)
             scheduleWithFixedDelay({ tcpEndpoint?.tick() }, 250, 250, TimeUnit.MILLISECONDS)
             // Network callbacks can be delayed or dropped across a default-network handover (for
@@ -343,27 +351,68 @@ class DomainVpnService : VpnService() {
                 .establish()
         }.getOrNull() ?: return false
         excludedPackages = exclusions
+        val generation = ++tunnelGeneration
+        lastEstablishAt = SystemClock.elapsedRealtime()
         tun = fd
         output = FileOutputStream(fd.fileDescriptor)
         val input = FileInputStream(fd.fileDescriptor)
         val tcp = DnsTcp(SystemClock::elapsedRealtime, ::writePacket, ::answerTcp)
         tcpEndpoint = tcp
-        reader = Thread({ readLoop(input, tcp) }, "dns-vpn").apply { start() }
+        reader = Thread({ readLoop(input, tcp, generation) }, "dns-vpn").apply { start() }
         _running.value = true
         return true
     }
 
-    private fun readLoop(input: FileInputStream, tcp: DnsTcp) {
+    private fun readLoop(input: FileInputStream, tcp: DnsTcp, generation: Long) {
         val buffer = ByteArray(MAX_PACKET)
-        while (!Thread.currentThread().isInterrupted) {
-            val n = runCatching { input.read(buffer) }.getOrElse { return }
-            if (n < 0) return // end of the interface: looping on it would spin until the thread is interrupted
-            if (n == 0) continue
-            val datagram = DnsPacket.readUdp4(buffer, n)
-            if (datagram != null) {
-                if (datagram.dstPort == 53 && datagram.dst.contentEquals(DNS_IP_BYTES)) submit { answerUdp(datagram) }
-            } else {
-                DnsPacket.readTcp4(buffer, n)?.takeIf { it.dstPort == 53 && it.dst == DNS_IP }?.let(tcp::receive)
+        var cause: Throwable? = null
+        runCatching {
+            while (!Thread.currentThread().isInterrupted) {
+                val n = input.read(buffer)
+                if (n < 0) return@runCatching // end of the interface: looping on it would spin until the thread is interrupted
+                if (n == 0) continue
+                val datagram = DnsPacket.readUdp4(buffer, n)
+                if (datagram != null) {
+                    if (datagram.dstPort == 53 && datagram.dst.contentEquals(DNS_IP_BYTES)) {
+                        if (!submit { answerUdp(datagram) }) {
+                            dnsRejectedInFlight.incrementAndGet()
+                            Log.w(TAG, "dns over udp dropped: more than $MAX_IN_FLIGHT queries in flight")
+                        }
+                    }
+                } else {
+                    DnsPacket.readTcp4(buffer, n)?.takeIf { it.dstPort == 53 && it.dst == DNS_IP }?.let(tcp::receive)
+                }
+            }
+        }.onFailure { cause = it }
+        // The reader thread only reports; closing and rebuilding stay under the lifecycle lock.
+        reportReaderExit(generation, cause)
+    }
+
+    private fun reportReaderExit(generation: Long, cause: Throwable?) {
+        mainHandler.post { onReaderExited(generation, cause) }
+    }
+
+    private fun onReaderExited(generation: Long, cause: Throwable?) = synchronized(lifecycleLock) {
+        if (!readerExitApplies(generation, tunnelGeneration, startRequested)) return@synchronized
+        val now = SystemClock.elapsedRealtime()
+        val exits = nextRapidReaderExits(rapidReaderExits, now - lastEstablishAt)
+        rapidReaderExits = exits
+        readerExits.incrementAndGet()
+        Log.w(TAG, "dns-vpn reader exited unexpectedly (exit $exits); closing tunnel", cause)
+        // closeTunnel advances the generation, so the deliberate close's own reader exit is ignored.
+        closeTunnel()
+        when (readerExitRecovery(exits)) {
+            ReaderExitRecovery.Fail -> {
+                startRequested = false
+                _failed.value = true
+                removeForeground()
+                stopSelf()
+            }
+            ReaderExitRecovery.Rebuild -> {
+                val domainsOn = (application as MingjiApp).domains.enabled.value
+                // Rate-limit rebuilds: a reader that dies right after establishment is retried by the
+                // next one-second refreshNow() tick, not in a tight loop here.
+                if (domainsOn && now - lastEstablishAt >= NETWORK_RECHECK_MS) chooseLocked()
             }
         }
     }
@@ -396,6 +445,7 @@ class DomainVpnService : VpnService() {
         // A thread per query, as for UDP. Past MAX_IN_FLIGHT the query is dropped rather than queued:
         // the asking app retries, and nothing is recorded for a query that was never forwarded.
         if (submit { answerTcpQuery(peer, message, complete) }) return
+        dnsRejectedInFlight.incrementAndGet()
         Log.w(TAG, "dns over tcp dropped: more than $MAX_IN_FLIGHT queries in flight")
         complete(null)
     }
@@ -406,7 +456,11 @@ class DomainVpnService : VpnService() {
             DnsPacket.address(peer.dst), peer.dstPort)
         val current = snapshot
         val reply = if (!current.allowPlainDns) null else
-            current.servers.take(2).firstNotNullOfOrNull { server -> runCatching { tcp(server, current, message) }.getOrNull() }
+            current.servers.take(2).firstNotNullOfOrNull { server ->
+                runCatching { tcp(server, current, message) }
+                    .onFailure { if (it is java.net.SocketTimeoutException) dnsForwardTimeouts.incrementAndGet() }
+                    .getOrNull()
+            }
         complete(reply)
         record(t, uid, message, reply)
     }
@@ -440,7 +494,9 @@ class DomainVpnService : VpnService() {
             if (!current.allowPlainDns || targets.isEmpty() || query.size < 12) return null
             val (server, reply) = runCatching { udp(current, targets, query, once) }.getOrNull() ?: return null
             val truncated = DnsPacket.readMessage(reply)?.truncated == true
-            return if (truncated) runCatching { tcp(server, current, query) }.getOrNull() ?: reply else reply
+            return if (truncated) runCatching { tcp(server, current, query) }
+                .onFailure { if (it is java.net.SocketTimeoutException) dnsForwardTimeouts.incrementAndGet() }
+                .getOrNull() ?: reply else reply
         } finally {
             once()
         }
@@ -470,7 +526,7 @@ class DomainVpnService : VpnService() {
             var resent = false
             while (true) {
                 val elapsed = System.currentTimeMillis() - start
-                if (elapsed >= UDP_TIMEOUT_MS) return null
+                if (elapsed >= UDP_TIMEOUT_MS) { dnsForwardTimeouts.incrementAndGet(); return null }
                 if (!resent && elapsed >= RESEND_MS) {
                     if (!send()) return null
                     resent = true
@@ -542,6 +598,7 @@ class DomainVpnService : VpnService() {
     /** Removes only the DNS VPN. The foreground service and network callbacks remain alive so a
      * Private DNS or network-state change can safely resume recording without another user action. */
     private fun closeTunnel() {
+        tunnelGeneration++
         reader?.interrupt(); reader = null
         ignoringFailure { tun?.close() }; tun = null; output = null
         tcpEndpoint?.clear(); tcpEndpoint = null
@@ -581,7 +638,38 @@ class DomainVpnService : VpnService() {
         private const val TCP_TIMEOUT_MS = 3_000
         private const val MAX_IN_FLIGHT = 64
         /** Safety net when a network callback is delayed or dropped during a default-network handover. */
-        private const val NETWORK_RECHECK_MS = 1_000L
+        internal const val NETWORK_RECHECK_MS = 1_000L
+        /** A reader exit this soon after establishment counts toward [MAX_RAPID_READER_EXITS]. */
+        internal const val RAPID_READER_EXIT_MS = 5_000L
+        /** Rapid exits in a row that turn a failing tunnel into a stopped, failed service. */
+        internal const val MAX_RAPID_READER_EXITS = 3
+
+        private val dnsRejectedInFlight = AtomicLong()
+        private val dnsForwardTimeouts = AtomicLong()
+        private val readerExits = AtomicLong()
+
+        /** Cumulative counters since this process's service started; reset only by process death. */
+        internal data class Metrics(val dnsRejectedInFlight: Long, val dnsForwardTimeouts: Long, val readerExits: Long)
+
+        internal fun metrics() = Metrics(
+            dnsRejectedInFlight = dnsRejectedInFlight.get(),
+            dnsForwardTimeouts = dnsForwardTimeouts.get(),
+            readerExits = readerExits.get()
+        )
+
+        /** Updated by the flusher so the report can show recorder drops and store write failures. */
+        @Volatile private var recorderCounters: DomainRecorder.Counters? = null
+
+        /** One line for the in-app problem report; no recorded names or events. */
+        internal fun diagnostics(): String {
+            val metrics = metrics()
+            val recorder = recorderCounters
+            return "rejectedInFlight=${metrics.dnsRejectedInFlight} forwardTimeouts=${metrics.dnsForwardTimeouts} " +
+                "readerExits=${metrics.readerExits} " +
+                (if (recorder == null) "recorder=not started" else
+                    "lookupsDroppedOnAdd=${recorder.droppedOnAdd} lookupsDroppedOnRequeue=${recorder.droppedFromRequeue} " +
+                    "storeWriteFailures=${recorder.writeFailures}")
+        }
 
         private val _running = MutableStateFlow(false)
         /** The DNS-only VPN tunnel is currently established and forwarding permitted DNS. */
@@ -663,6 +751,20 @@ internal fun <N : Any, C : Any, L : Any> refreshTracked(
     }
 }
 
+internal enum class ReaderExitRecovery { Rebuild, Fail }
+
+/** Whether a reader exit belongs to the tunnel this service currently owns. */
+internal fun readerExitApplies(exitGeneration: Long, currentGeneration: Long, startRequested: Boolean): Boolean =
+    startRequested && exitGeneration == currentGeneration
+
+/** Counts reader exits soon after establishment in a row; a tunnel that lived longer starts a new streak. */
+internal fun nextRapidReaderExits(previous: Int, sinceEstablishMs: Long): Int =
+    if (sinceEstablishMs in 0..DomainVpnService.RAPID_READER_EXIT_MS) previous + 1 else 1
+
+/** A reader that keeps dying right after the tunnel is made is a failure, not a loop to retry forever. */
+internal fun readerExitRecovery(rapidExits: Int): ReaderExitRecovery =
+    if (rapidExits >= DomainVpnService.MAX_RAPID_READER_EXITS) ReaderExitRecovery.Fail else ReaderExitRecovery.Rebuild
+
 /**
  * Lookups waiting to be stored: repeats of one name by one app within a flush are kept as one row
  * with a count, as an app asks the same name again and again.
@@ -674,28 +776,102 @@ internal fun <N : Any, C : Any, L : Any> refreshTracked(
  * store, not that row, so nothing here retries one record apart from the rest.
  */
 class DomainRecorder(private val write: (List<MingjiStore.Lookup>) -> Unit) {
-    private val pending = LinkedHashMap<Triple<Int, String, Int>, MingjiStore.Lookup>()
+    internal data class DropCounters(val fromNewLookups: Long, val fromRefusedBatches: Long) {
+        val total: Long get() = fromNewLookups + fromRefusedBatches
+    }
+
+    /** Cumulative since the recorder was made, for the diagnostics report. */
+    internal data class Counters(val droppedOnAdd: Long, val droppedFromRequeue: Long, val writeFailures: Long)
+
+    private data class Entry(val lookup: MingjiStore.Lookup, val seq: Long)
+    private enum class Source { New, Requeue }
+
+    private val pending = LinkedHashMap<Triple<Int, String, Int>, Entry>()
+    private var nextSeq = 0L
     private var failures = 0
     private var nextAttempt = 0L
-    /** Lookups dropped because [pending] was full while the store stayed unwritable. */
-    private var dropped = 0
+    /** Lookups dropped to make room for a new observation while [pending] was full. */
+    private var droppedOnAdd = 0L
+    /** Lookups from a refused batch dropped on requeue because [pending] was full of newer ones. */
+    private var droppedFromRequeue = 0L
+    private var totalDroppedOnAdd = 0L
+    private var totalDroppedFromRequeue = 0L
+    private var writeFailures = 0L
 
     fun add(t: Long, uid: Int, name: String, type: Int, answers: List<String>, rcode: Int) {
         // Reverse lookups name an address, not a place an app goes.
         if (name.isEmpty() || name.endsWith(".arpa")) return
-        val key = Triple(uid, name, type)
-        synchronized(pending) {
-            val seen = pending[key]
-            if (seen != null) {
-                pending[key] = seen.copy(end = maxOf(seen.end, t), answers = (seen.answers + answers).distinct().take(MAX_ANSWERS),
-                    rcode = rcode, count = seen.count + 1)
-            } else {
-                // A store unwritable for hours must not grow this map without end: the oldest name goes,
-                // counted, and the newest stay.
-                if (pending.size >= MAX_PENDING) { pending.remove(pending.keys.first()); dropped++ }
-                pending[key] = MingjiStore.Lookup(t, t, uid, name, type, answers.take(MAX_ANSWERS), rcode, 1)
+        val lookup = MingjiStore.Lookup(t, t, uid, name, type, answers.take(MAX_ANSWERS), rcode, 1)
+        synchronized(pending) { insertBoundedLocked(lookup, Source.New) }
+    }
+
+    /** The drops accumulated since the last successful flush; both paths share the same limit. */
+    internal fun dropCounters(): DropCounters = synchronized(pending) {
+        DropCounters(droppedOnAdd, droppedFromRequeue)
+    }
+
+    internal fun counters(): Counters = synchronized(pending) {
+        Counters(totalDroppedOnAdd, totalDroppedFromRequeue, writeFailures)
+    }
+
+    /**
+     * The only way into [pending]: an existing key is merged, and when the queue is full a new key
+     * is admitted only if it is newer than the oldest observation held (smallest end, then earliest
+     * insertion); otherwise the candidate itself is dropped. Callers hold the [pending] lock. A
+     * refused batch is merged before its new keys are bounded, so merging never costs a row and a
+     * store unwritable for hours cannot grow the queue without end.
+     */
+    private fun insertBoundedLocked(l: MingjiStore.Lookup, source: Source) {
+        val key = Triple(l.uid, l.domain, l.type)
+        val seen = pending[key]
+        if (seen != null) {
+            pending[key] = seen.copy(lookup = merge(seen.lookup, l, source))
+            return
+        }
+        if (pending.size >= MAX_PENDING) {
+            var oldestKey: Triple<Int, String, Int>? = null
+            var oldestEnd = Long.MAX_VALUE
+            var oldestSeq = Long.MAX_VALUE
+            for ((candidate, entry) in pending) {
+                val end = entry.lookup.end
+                if (end < oldestEnd || (end == oldestEnd && entry.seq < oldestSeq)) {
+                    oldestKey = candidate
+                    oldestEnd = end
+                    oldestSeq = entry.seq
+                }
+            }
+            // Keep the newest observations: a new observation ties as newer than what is held, while
+            // a requeued observation from before the flush loses a tie to what came in meanwhile.
+            val candidateIsOldest = oldestKey == null || l.end < oldestEnd ||
+                (l.end == oldestEnd && source == Source.Requeue)
+            if (candidateIsOldest) {
+                when (source) {
+                    Source.New -> { droppedOnAdd++; totalDroppedOnAdd++ }
+                    Source.Requeue -> { droppedFromRequeue++; totalDroppedFromRequeue++ }
+                }
+                return
+            }
+            pending.remove(oldestKey) // non-null: candidateIsOldest is false only when a key was found
+            when (source) {
+                Source.New -> { droppedOnAdd++; totalDroppedOnAdd++ }
+                Source.Requeue -> { droppedFromRequeue++; totalDroppedFromRequeue++ }
             }
         }
+        pending[key] = Entry(l, nextSeq++)
+    }
+
+    /** Merges two observations of one name: time range and count add up, the later answer decides rcode. */
+    private fun merge(seen: MingjiStore.Lookup, incoming: MingjiStore.Lookup, source: Source): MingjiStore.Lookup {
+        val incomingIsLater = incoming.end > seen.end || (incoming.end == seen.end && source == Source.New)
+        val earlier = if (incomingIsLater) seen else incoming
+        val later = if (incomingIsLater) incoming else seen
+        return seen.copy(
+            t = minOf(seen.t, incoming.t),
+            end = maxOf(seen.end, incoming.end),
+            answers = (earlier.answers + later.answers).distinct().take(MAX_ANSWERS),
+            rcode = later.rcode,
+            count = seen.count + incoming.count
+        )
     }
 
     /**
@@ -707,30 +883,35 @@ class DomainRecorder(private val write: (List<MingjiStore.Lookup>) -> Unit) {
     @Synchronized
     fun flush(now: Long = System.currentTimeMillis(), force: Boolean = false) {
         if (!force && now < nextAttempt) return
-        val batch = synchronized(pending) { pending.values.toList().also { pending.clear() } }
+        val batch = synchronized(pending) { pending.values.map { it.lookup }.also { pending.clear() } }
         if (batch.isEmpty()) return
         runCatching { write(batch) }
             .onSuccess {
                 failures = 0; nextAttempt = 0
+                val drops = synchronized(pending) {
+                    DropCounters(droppedOnAdd, droppedFromRequeue).also {
+                        droppedOnAdd = 0; droppedFromRequeue = 0
+                    }
+                }
                 // Without this, a storm that filled the queue and then cleared would leave no trace.
-                if (dropped > 0) { Log.w(TAG, "$dropped lookups were dropped while the queue was full"); dropped = 0 }
+                if (drops.total > 0) {
+                    Log.w(TAG, "${drops.total} lookups were dropped while the queue was full" +
+                        " (new=${drops.fromNewLookups}, requeued=${drops.fromRefusedBatches})")
+                }
             }
             .onFailure { e ->
-                synchronized(pending) { for (l in batch) requeue(l) }
+                val drops = synchronized(pending) {
+                    // Oldest first, so equal end times keep the later batch order on the insertion tie-break.
+                    for (l in batch.sortedBy { it.end }) insertBoundedLocked(l, Source.Requeue)
+                    DropCounters(droppedOnAdd, droppedFromRequeue)
+                }
                 failures++
+                writeFailures++
                 nextAttempt = now + minOf(RETRY_MAX_MS, FLUSH_MS shl failures.coerceIn(1, 4))
                 Log.w(TAG, "${batch.size} lookups not written, kept for another try" +
-                    (if (dropped > 0) "; $dropped dropped while the queue was full" else ""), e)
+                    (if (drops.total > 0) "; ${drops.total} dropped while the queue was full" +
+                        " (new=${drops.fromNewLookups}, requeued=${drops.fromRefusedBatches})" else ""), e)
             }
-    }
-
-    /** Puts a batch the store would not take back, merged by name with what came in meanwhile. */
-    private fun requeue(l: MingjiStore.Lookup) {
-        val key = Triple(l.uid, l.domain, l.type)
-        val seen = pending[key]
-        if (seen == null) { pending[key] = l; return }
-        pending[key] = seen.copy(t = l.t, end = maxOf(seen.end, l.end), count = seen.count + l.count,
-            answers = (l.answers + seen.answers).distinct().take(MAX_ANSWERS))
     }
 
     internal companion object {

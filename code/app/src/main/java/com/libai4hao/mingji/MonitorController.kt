@@ -856,6 +856,9 @@ class MonitorController(
         val built = (context.applicationContext as? MingjiApp)?.controllerBuiltMs ?: 0L
         appendLine(if (built > 0L) "controller built in $built ms" else "controller not built yet")
         appendLine()
+        appendLine("--- domains")
+        appendLine(com.libai4hao.mingji.dns.DomainVpnService.diagnostics())
+        appendLine()
         appendLine("--- app")
         listOf("$MONITOR_LOG.1", MONITOR_LOG).map { java.io.File(context.filesDir, "logs/$it") }.filter { it.isFile }
             .forEach { append(it.readText()) }

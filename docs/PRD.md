@@ -223,7 +223,7 @@
 | 可靠性 | 探针崩溃由 supervisor 拉起；spool 裁剪/丢失可追踪；同步失败保留未写入批次并按退避重试；管理动作超时与结果不明如实上报 |
 | 兼容性 | 覆盖 Android 11–15 的已知差异（AppOps 历史、通知权限、前台服务类型、mDNS 解析 API、连接流量、API 33 安装器 flags 等）；未真机验证项列在 COMPATIBILITY 并不得在发布说明中当作已验收 |
 | 本地化 | 所有用户可见文字进字符串资源，英文（`values`）与中文（`values-zh`）成对完整；规则类别名称与说明同步维护 |
-| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 787 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
+| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 796 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
 | 可维护性 | 纯判定与状态机尽量独立成可单测文件（见 ARCHITECTURE 第 8 节与 CODE_MAP）；规则与数据版本受契约脚本约束 |
 
 ## 8. 范围外与已知限制
