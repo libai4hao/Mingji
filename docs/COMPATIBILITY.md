@@ -67,6 +67,7 @@
 | [ ] | 14+ 的按连接流量统计在不同厂商内核上的可用性 | 不支持时字节数为空 |
 | [ ] | 分时段系统计数在清空历史、切换用户后的刷新行为 | 见第 6 节 |
 | [ ] | 工作日与休息日各一段连续监测 | 与上几项一同走查 |
+| [ ] | 应用管理异常路径：丢失应答回读、未确认解冻抑制自动重冻、自动重冻失败审计、重装失败语义 | 2026-12-22 单测覆盖（`ManageAnswersTest`、`FreezeWatchTest`、`ReinstallVerdictTest`）；真机仅验证正常冻结/启用回读、自动重冻成功与审计，见本节末记录 |
 | [x] | 域名记录与 Android「私人 DNS」的切换矩阵（关闭／自动未启用、自动已启用、严格模式可用／不可用、运行中切换、暂停期间停止、解除后自动恢复） | 2026-12-20 在 ColorOS Android 17（OnePlus PKG110，Wi‑Fi + 5G，USB）用 `bf77d03` release 签名包验了关闭、自动未启用、严格可用（`dns.alidns.com`）、严格不可用（`nonexistent.invalid`）、运行中切换与暂停时退出；2026-12-21 凌晨用 `460020c` 复测暂停标题与 `refresh()` 重读（回到应用保持暂停、解除后恢复、白名单变更重建隧道），并在展开的通知栏实际点按「停止记录」通过；2026-12-21 晚又用 `d2f1709` release 签名包在 ColorOS Android 17（OnePlus PKG110）复测：严格模式冷启动暂停通知从首次采样起无运行文案闪现、无 `tun0`；自动模式 Wi‑Fi DoT 加密 + 移动网络明文混合场景下按系统默认网络暂停/恢复，后台连续开关 Wi‑Fi 10 轮无卡停，并修复了后台网络回调滞后导致偶发停在暂停态的问题，见第 10 节 |
 | [x] | 真机 DNS 抓包确认 Private DNS 暂停／切换后没有明迹发出的 UDP/TCP 53 明文载荷 | 2026-12-21 在 ColorOS Android 17（OnePlus PKG110，Wi‑Fi + 5G，USB）用 `460020c` release 包完成两轮抓包。第一轮以电脑临时作为 DNS/DoT 端点：Off 下受控域名出现在 UDP 53；Automatic 已启用与 Strict 暂停期间 `tun0` 撤下，受控测试域名在 UDP/TCP 53 均为 0，系统解析分别经端点 DoT 与严格加密正常工作。第二轮用 PC 移动热点 + Windows `pktmon` 在本机网卡侧原始抓包（68,313 帧、184.9 秒，tshark 分析）：Off 捕获 `capoff3` 的 UDP 53 查询；Strict 与 Automatic 激活后受控测试域名在 UDP/TCP 53 均为 0，并直接观察到手机到 853 的 DoT/TLS 流量；策略生效后明迹未再转发明文。切换后约 0.7 秒过渡期内可见 Android 系统解析器自身的 bootstrap／旧 VPN DNS 残留重试明文（Strict 仅 `dns.alidns.com`，Automatic 为 3 个普通域名的直连查询，包从手机 Wi‑Fi 直接发出、不是明迹转发副本），已单独记录，详见第 10 节 |
 
@@ -79,6 +80,8 @@
 2026-12-21 在 Android 17（API 37，OnePlus PKG110 / ColorOS，USB，发布签名包 0.16.2 / versionCode 41，提交 `1151ea9`）上验证了协议 39 探针握手：正常握手约 2 秒内进入“监测中”；`oneway attach` 实际下发事务码 2、`flags=17`；在线真探针期间 shell 投递假 Binder（立即返回与阻塞两种）均未被采用，原探针不被顶替；杀掉真探针后阻塞型假 Binder 在 3.001 秒被拒绝且主线程无 ANR；非 shell 测试 App 回调 `TOKEN_HELLO` 在 3.000 秒被拒；杀 App 重开、杀探针重启、后台息屏握手、旧协议 38 拒绝均通过；App 内通知输入无线调试配对码后恢复无线连接，点击“停止监测”再点“开始监测”均能拉起协议 39 的 shell 探针并回到“监测中”。
 
 2026-12-22 在 Android 17（API 37，OnePlus PKG110 / ColorOS，无线调试）上对正式发布签名包 0.17.0 / versionCode 42（提交 `4914bb6`，同证书，`mingji-0.17.0.apk` 6,401,518 字节，SHA-256 `6e7a9b5e0b646e8a069f74843bc2f8ccb6070857bcea14086c702d938e65b08b`）做了覆盖升级验收：设备原已安装官方 0.16.2 / versionCode 41 且正在监测（旧探针 pid 24262）；`adb install -r` 覆盖安装成功并保留数据（`lastUpdateTime` 01:04:59）。启动新版本后，旧探针记录 `monitor exit code=0 reason=APK changed or removed`，supervisor 随后以 `ProbeMain com.libai4hao.mingji 39` 拉起协议 39 探针（pid 343）；`com.libai4hao.mingji` 进程存活，`MonitorNotificationService` 保持前台（`isForeground=true`，通知通道 `monitoring`，id 2001），Perfetto 调用追踪进程存在（`calls-2.pftrace`），无需重新配对。
+
+2026-12-22 晚在 Android 17（API 37，OnePlus PKG110 / ColorOS，无线调试）上用本地签名的 `ad5fdfa` / `e18ab76` release 构建（版本 0.17.0 / versionCode 42，同证书，`adb install -r` 保留数据）复验了探针与应用管理修复：对 `com.kwai.kling` 的停用/启用回读与审计记录正常；临时开启「重新启用时自动停用」后 `pm enable` 该应用，触发 5 分钟节流的自动重冻并新增一条审计行，测后已恢复应用为启用、设置恢复关闭；监测已连接时写 `reoffer` 文件，`probe.log` 出现 `asked to offer again; offering anew` 且监测不掉线；8,388,651 字节的 `events-898794.jsonl` 分段被 App 完整读取并删除；杀掉 logcat 子进程后写入 `"state":"proc","reason":"event log ended"` 并约 30 秒后重启新 logcat，首页显示“本次会话部分进程启动记录中断，监测时长不受影响”，60 秒内二次杀 logcat 被节流未新增 note；再次同包覆盖安装仅见 `monitor exit code=0 reason=APK changed or removed`，不再误写 `proc` 缺口。丢失应答回读、未确认解冻抑制自动重冻、自动重冻失败审计与重装失败语义仅单测覆盖，真机未构造。测试完成后已恢复官方 `0.17.0` 正式包并重新开始监测。
 
 ## 6. 清空 AppOps 历史后的表现（已知限制）
 
