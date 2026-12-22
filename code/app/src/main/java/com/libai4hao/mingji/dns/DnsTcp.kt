@@ -12,7 +12,9 @@ import java.security.SecureRandom
 internal class DnsTcp(
     private val clock: () -> Long,
     private val send: (ByteArray) -> Unit,
-    private val query: (DnsPacket.TcpSegment, ByteArray, (ByteArray?) -> Unit) -> Unit
+    private val query: (DnsPacket.TcpSegment, ByteArray, (ByteArray?) -> Unit) -> Unit,
+    /** Told when a connection is opened, so the owner's timer only runs while there is one to serve. */
+    private val onActive: () -> Unit = {}
 ) {
     private data class Key(val source: Int, val port: Int)
     private data class Sent(val seq: Int, val flags: Int, val data: ByteArray, var at: Long, var retries: Int = 0) {
@@ -57,6 +59,7 @@ internal class DnsTcp(
                 val created = Connection(segment, random.nextInt(), now)
                 connections[key] = created
                 sendTracked(created, SYN or ACK, EMPTY)
+                onActive()
             }
             return
         }
@@ -175,6 +178,10 @@ internal class DnsTcp(
 
     @Synchronized
     fun clear() = connections.clear()
+
+    /** Whether any connection still needs retransmission or timeout handling. */
+    @Synchronized
+    fun hasConnections(): Boolean = connections.isNotEmpty()
 
     private fun reset(key: Key, c: Connection) {
         emit(c, c.next, RST or ACK, EMPTY)

@@ -66,10 +66,13 @@ internal fun MonitorCapsule(
     live: Boolean,
     title: String,
     clock: String? = null,
+    /** A ticking clock instead of a fixed one; only this slot recomposes every second. */
+    clockContent: (@Composable () -> Unit)? = null,
     corner: (@Composable () -> Unit)? = null,
     message: String? = null,
     detail: (@Composable ColumnScope.() -> Unit)? = null
 ) {
+    val hasClock = clock != null || clockContent != null
     Surface(
         shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().animateContentSize()
@@ -79,12 +82,14 @@ internal fun MonitorCapsule(
                 StatusDot(tone, live)
                 Spacer(Modifier.width(8.dp))
                 Text(title, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (clock == null) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (clock == null) Ink.primary else Ink.secondary, maxLines = 1)
-                if (clock != null) {
+                    fontWeight = if (!hasClock) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (!hasClock) Ink.primary else Ink.secondary, maxLines = 1)
+                if (hasClock) {
                     Spacer(Modifier.width(8.dp))
-                    Text(clock, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold, color = Ink.primary, maxLines = 1)
+                    if (clockContent != null) clockContent() else if (clock != null) {
+                        Text(clock, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold, color = Ink.primary, maxLines = 1)
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 corner?.invoke()
@@ -187,11 +192,19 @@ internal fun CollectionNotice(gaps: CollectionGaps, modifier: Modifier = Modifie
  * Monitoring in progress: the running clock and stop, and what this session held so far: how many
  * apps, how many reads and calls, and the monitor's own memory. Its curve is the session range's, below.
  */
+/** The running clock of the session strip; kept in its own composable so the second tick does not redraw the strip. */
+@Composable
+private fun RunningClock(coveredMs: Long, measuredAt: Long) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+    Text(clock(coveredMs + (now - measuredAt).coerceAtLeast(0L)),
+        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+        fontWeight = FontWeight.SemiBold, color = Ink.primary, maxLines = 1)
+}
+
 @Composable
 internal fun SessionStrip(state: MonitorController.UiState, controller: MonitorController) {
     val session = state.session ?: return
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
     val live = state.live
     val stopLabel = stringResource(R.string.action_stop_monitoring)
     val figures = listOfNotNull(
@@ -203,7 +216,7 @@ internal fun SessionStrip(state: MonitorController.UiState, controller: MonitorC
         MonitorCapsule(
             tone = chartColor, live = true,
             title = stringResource(R.string.monitor_live),
-            clock = clock(session.coverage.coveredMs + (now - session.measuredAt).coerceAtLeast(0L)),
+            clockContent = { RunningClock(session.coverage.coveredMs, session.measuredAt) },
             corner = {
                 // The label belongs to the node that takes the tap, or it would describe a node that cannot be pressed.
                 StopButton(enabled = state.busy == null, label = stopLabel, onClick = controller::stopMonitor)

@@ -90,6 +90,8 @@ class DomainVpnService : VpnService() {
     @Volatile private var noticeMessage: Int = -1
     /** Which tunnel is current, and how many reader exits in a row came right after establishment. */
     private val readerWatch = ReaderExitWatch()
+    private val tcpTickScheduled = AtomicBoolean(false)
+    private val rebuildCheckScheduled = AtomicBoolean(false)
 
     private data class NetworkSnapshot(
         val network: Network?,
@@ -165,8 +167,11 @@ class DomainVpnService : VpnService() {
                 closeTunnel()
             }
             // One gate for every caller: after a tunnel's reader died, neither this check nor a
-            // network callback rebuilds it until a second has passed; the next tick retries then.
-            val waitForRebuild = tun == null && !readerWatch.canRebuild(SystemClock.elapsedRealtime())
+            // network callback rebuilds it until a second has passed; the waiting is ended by an
+            // explicit delayed check, not only by the periodic recheck.
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val waitForRebuild = tun == null && !readerWatch.canRebuild(nowElapsed)
+            if (waitForRebuild) scheduleRebuildCheck(readerWatch.rebuildWaitMs(nowElapsed))
             if (tun == null && !waitForRebuild && !establish(requestedExclusions)) {
                 failServiceLocked()
                 return
@@ -254,8 +259,7 @@ class DomainVpnService : VpnService() {
         flusher = Executors.newSingleThreadScheduledExecutor().apply {
             scheduleWithFixedDelay({ ignoringFailure { recorder.flush(); recorderCounters = recorder.counters() } }, DomainRecorder.FLUSH_MS,
                 DomainRecorder.FLUSH_MS, TimeUnit.MILLISECONDS)
-            // A throw here would cancel the periodic task for good, taking TCP timeout handling with it.
-            scheduleWithFixedDelay({ ignoringFailure { tcpEndpoint?.tick() } }, 250, 250, TimeUnit.MILLISECONDS)
+            // TCP timeout handling is scheduled by [scheduleTcpTick] only while a TCP connection exists.
             // Network callbacks can be delayed or dropped across a default-network handover (for
             // example while the app is in the background). Re-read the system state regularly so
             // a paused recording resumes, and a running one notices encryption, without waiting
@@ -362,7 +366,7 @@ class DomainVpnService : VpnService() {
         tun = fd
         output = FileOutputStream(fd.fileDescriptor)
         val input = FileInputStream(fd.fileDescriptor)
-        val tcp = DnsTcp(SystemClock::elapsedRealtime, ::writePacket, ::answerTcp)
+        val tcp = DnsTcp(SystemClock::elapsedRealtime, ::writePacket, ::answerTcp, onActive = ::scheduleTcpTick)
         tcpEndpoint = tcp
         reader = Thread({ readLoop(input, tcp, generation) }, "dns-vpn").apply { start() }
         _running.value = true
@@ -448,6 +452,41 @@ class DomainVpnService : VpnService() {
 
     private fun writePacket(packet: ByteArray) {
         ignoringFailure { synchronized(this) { output?.write(packet) } }
+    }
+
+    /**
+     * Runs [DnsTcp.tick] a quarter second from now while there is a connection to serve; the last
+     * tick that finds none stops the timer, and [DnsTcp] wakes it again when a connection opens.
+     */
+    private fun scheduleTcpTick() {
+        if (!tcpTickScheduled.compareAndSet(false, true)) return
+        val scheduler = flusher
+        val queued = scheduler != null && runCatching {
+            scheduler.schedule({ ignoringFailure { tcpTick() } }, TCP_TICK_MS, TimeUnit.MILLISECONDS)
+        }.isSuccess
+        if (!queued) tcpTickScheduled.set(false)
+    }
+
+    private fun tcpTick() {
+        tcpTickScheduled.set(false)
+        val tcp = tcpEndpoint ?: return
+        ignoringFailure { tcp.tick() }
+        if (tcp.hasConnections()) scheduleTcpTick()
+    }
+
+    /** After a reader died, rebuild explicitly once the wait is over instead of relying on the recheck tick. */
+    private fun scheduleRebuildCheck(delayMs: Long) {
+        if (!rebuildCheckScheduled.compareAndSet(false, true)) return
+        val scheduler = flusher
+        val queued = scheduler != null && runCatching {
+            scheduler.schedule({ ignoringFailure { rebuildCheck() } }, delayMs.coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+        }.isSuccess
+        if (!queued) rebuildCheckScheduled.set(false)
+    }
+
+    private fun rebuildCheck() {
+        rebuildCheckScheduled.set(false)
+        refreshNow()
     }
 
     private fun answerUdp(q: DnsPacket.Datagram) {
@@ -669,6 +708,8 @@ class DomainVpnService : VpnService() {
         private const val MAX_IN_FLIGHT = 64
         /** Safety net when a network callback is delayed or dropped during a default-network handover. */
         internal const val NETWORK_RECHECK_MS = 1_000L
+        /** How often TCP connections are sent retransmissions and timed out, while any exist. */
+        private const val TCP_TICK_MS = 250L
         /** A reader exit this soon after establishment counts toward [MAX_RAPID_READER_EXITS]. */
         internal const val RAPID_READER_EXIT_MS = 5_000L
         /** Rapid exits in a row that turn a failing tunnel into a stopped, failed service. */
@@ -817,6 +858,11 @@ internal class ReaderExitWatch {
     /** False for one recheck interval after an unexpected exit, so no path rebuilds in a tight loop. */
     fun canRebuild(now: Long): Boolean =
         lastUnexpectedExitAt == Long.MIN_VALUE || now - lastUnexpectedExitAt >= DomainVpnService.NETWORK_RECHECK_MS
+
+    /** How long until [canRebuild] turns true; 0 when a rebuild is allowed already. */
+    fun rebuildWaitMs(now: Long): Long =
+        if (lastUnexpectedExitAt == Long.MIN_VALUE) 0L
+        else (DomainVpnService.NETWORK_RECHECK_MS - (now - lastUnexpectedExitAt)).coerceAtLeast(0L)
 
     /**
      * A tunnel was closed, normally or after its exit was counted: advance the generation so any

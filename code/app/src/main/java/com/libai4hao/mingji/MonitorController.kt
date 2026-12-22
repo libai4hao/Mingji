@@ -1014,9 +1014,9 @@ class MonitorController(
         // Shown as running at once: the first sync imports the system's history and can take a while.
         showSessionChange(opened = true)
         scope.launch(Dispatchers.IO) {
-            // Which data this session is collected with, so a window read later can say what it lacks.
+            // Which data this session is collected with, so a window read later can say what it lacks; the
+            // sync and the one rebuild that follows it both run under the sync lock in [refresh].
             recordCollectionNote(local.value.profile, now)
-            syncState.withLock { reportFlow.rebuild() }
             refresh()
         }
     }

@@ -32,6 +32,8 @@ internal class UidStates(private val context: Context) {
     private val history = StateHistory()
     private var importanceByUid: Map<Int, Int> = emptyMap()
     private var importanceAt = 0L
+    /** After a uid that was not running was looked up, when the next such lookup may happen. */
+    private var missRetryAt = 0L
     /** The history is kept current; without it, events fall back to the state when they are handled. */
     @Volatile private var live = false
     private val listeners = ArrayList<Any>()
@@ -145,13 +147,16 @@ internal class UidStates(private val context: Context) {
     @Synchronized
     fun state(uid: Int): String {
         val now = System.currentTimeMillis()
-        // A process that started after the cached list was taken is looked up once more.
-        if (now - importanceAt > CACHE_MS || uid !in importanceByUid) {
+        // A process that started after the cached list was taken is looked up once more. A uid that
+        // is not running has no such moment: it is looked up again only after a short pause, so
+        // callers outside the monitor's process do not each repeat the whole process list.
+        if (refetchDue(now, importanceAt, uid in importanceByUid, missRetryAt)) {
             importanceByUid = runCatching {
                 activityManager.runningAppProcesses.orEmpty()
                     .groupBy { it.uid }.mapValues { (_, list) -> list.minOf { it.importance } }
             }.getOrDefault(emptyMap())
             importanceAt = now
+            missRetryAt = if (uid in importanceByUid) 0L else now + MISS_RETRY_MS
         }
         return importanceByUid[uid]?.let(::name) ?: StateHistory.GONE
     }
@@ -165,8 +170,9 @@ internal class UidStates(private val context: Context) {
         else -> StateHistory.GONE
     }
 
-    private companion object {
+    internal companion object {
         const val CACHE_MS = 2_000L
+        const val MISS_RETRY_MS = 500L
         /** How far apart an access event and the access AppOps recorded may be to be the same one. */
         const val MATCH_MS = 10_000L
         /** AppOpsManager.OP_FLAGS_ALL: self, proxy and proxied accesses alike. */
@@ -183,5 +189,9 @@ internal class UidStates(private val context: Context) {
         val UID_STATES = linkedMapOf(
             100 to "pers", 200 to "top", 300 to "fgsvc", 400 to "fgsvc", 500 to "fg", 600 to "bg", 700 to "cch"
         )
+
+        /** Whether the process list is read again: past [CACHE_MS], or for an absent uid past its retry pause. */
+        fun refetchDue(now: Long, takenAt: Long, uidKnown: Boolean, missRetryAt: Long): Boolean =
+            now - takenAt > CACHE_MS || (!uidKnown && now >= missRetryAt)
     }
 }

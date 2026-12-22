@@ -5,6 +5,7 @@ package com.libai4hao.mingji.dns
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,6 +22,15 @@ class DnsTcpTest {
     private fun endpoint(): DnsTcp =
         DnsTcp({ now }, { sent += it }, { _, message, complete -> queries += message to complete })
             .also { tcp = it }
+
+    @Test fun aNewConnectionWakesTheTickerAndReportsItselfAlive() {
+        var wakes = 0
+        val endpoint = DnsTcp({ now }, { sent += it }, { _, _, _ -> }, onActive = { wakes++ })
+        assertFalse(endpoint.hasConnections())
+        endpoint.receive(segment(SYN, seq = 1_000))
+        assertEquals(1, wakes)
+        assertTrue(endpoint.hasConnections())
+    }
 
     @Test fun answersSynAndCarriesTheQuery() {
         endpoint()

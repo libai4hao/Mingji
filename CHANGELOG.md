@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Binder calls the kernel trace buffer dropped are now noted as a calls gap, so a quiet stretch is not read as no app having called anything.
+- Domain recording runs its TCP retransmission timer only while a DNS-over-TCP connection is open, and rebuilds its tunnel right after a failed reader's wait ends instead of waiting for the next periodic check.
+- The monitor writes events to its spool with one write per event and without serializing each event twice, and an app that is not running is looked up again only after a short pause.
+- Starting monitoring rebuilds the report once after the first sync, and the running clock on the monitor card redraws only its own text.
+
 - Rebuilding the report while the app is on screen now waits at least fifteen seconds and nineteen times the last rebuild's cost, so a long range no longer spends about a fifth of the time rebuilding.
 - The persistent notification's background update now pulls only the monitor's own records (no dumpsys of the system access history while another app is in use) and rebuilds its report only when new records came in or the app rebuilt it meanwhile.
 - Screen state is now followed through display callbacks, with a poll every 30 seconds behind them; a change a callback missed is recorded and polling falls back to every second.

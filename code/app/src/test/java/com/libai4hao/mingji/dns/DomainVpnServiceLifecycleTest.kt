@@ -86,6 +86,18 @@ class DomainVpnServiceLifecycleTest {
         assertTrue("a deliberate close leaves no wait behind", watch.canRebuild(5_000))
     }
 
+    @Test fun theRemainingWaitTellsTheDelayedCheckWhenToRebuild() {
+        val watch = ReaderExitWatch()
+        assertEquals(0L, watch.rebuildWaitMs(1_000))
+
+        val generation = watch.established(now = 1_000)
+        watch.onReaderExit(generation, now = 2_500)
+        watch.closed(now = 2_500)
+        assertEquals(DomainVpnService.NETWORK_RECHECK_MS - 100, watch.rebuildWaitMs(2_600))
+        assertEquals(1L, watch.rebuildWaitMs(2_500 + DomainVpnService.NETWORK_RECHECK_MS - 1))
+        assertEquals(0L, watch.rebuildWaitMs(2_500 + DomainVpnService.NETWORK_RECHECK_MS))
+    }
+
     @Test fun aReportFromADeliberatelyClosedTunnelIsIgnored() {
         val watch = ReaderExitWatch()
         val generation = watch.established(now = 1_000)

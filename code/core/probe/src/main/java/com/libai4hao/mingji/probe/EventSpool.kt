@@ -32,6 +32,8 @@ internal class EventSpool(
     private var current: File
     private val epoch: Long
     private var rotateAfterWriteFailure = false
+    /** Bytes in [current] as last counted by this spool; the file is not asked on every event. */
+    private var currentBytes = 0L
 
     init {
         directory.mkdirs()
@@ -45,6 +47,7 @@ internal class EventSpool(
             if (tail?.validLastLine != true) seq++
             segmentFile(seq + 1).also { it.createNewFile() }
         } else last ?: segmentFile(seq + 1)
+        currentBytes = current.length()
         val identity = File(directory, "events-epoch")
         epoch = (if (existing.isEmpty()) null else runCatching { identity.readText().toLong() }.getOrNull())
             ?: java.security.SecureRandom().nextLong().ushr(1).coerceAtLeast(1L).also {
@@ -58,18 +61,54 @@ internal class EventSpool(
     /** Events kept between two checks for space; each check lists the segments and asks the file system. */
     private var appendsSinceTrim = 0
 
+    /** The open output for [current], kept across appends so an event costs one write, not open and close. */
+    private var output: java.io.FileOutputStream? = null
+
+    private fun writer(): java.io.FileOutputStream {
+        val open = output
+        // A file made read-only is reopened, so the write fails and the next event starts a fresh
+        // segment, as it did when every append opened the file.
+        if (open != null && current.canWrite()) return open
+        closeWriter()
+        return java.io.FileOutputStream(current, true).also { output = it }
+    }
+
+    private fun closeWriter() {
+        runCatching { output?.close() }
+        output = null
+    }
+
     @Synchronized
     fun append(event: JSONObject) {
         // A uid the monitor could not resolve names no app, so no rule about one blocks what it recorded.
         val resolved = !event.has("uid") || event.getInt("uid") >= 0
         if (resolved && exclusions.blocksEvent(event)) return
         // A copy, so the caller keeps its own object: the sequence number is the spool's, not theirs.
-        val row = JSONObject(event.toString()).put("seq", ++seq)
-        val rotating = rotateAfterWriteFailure || current.length() >= segmentBytes
-        if (rotating) current = segmentFile(seq)
+        // Copying the entries rather than writing and parsing the event again saves a serialization
+        // of every event; nested objects are shared and never changed here.
+        val row = JSONObject()
+        val names = event.keys()
+        while (names.hasNext()) {
+            val key = names.next()
+            row.put(key, event.get(key))
+        }
+        row.put("seq", ++seq)
+        val bytes = (row.toString() + "\n").toByteArray(Charsets.UTF_8)
+        val rotating = rotateAfterWriteFailure || currentBytes >= segmentBytes
+        if (rotating) {
+            closeWriter()
+            current = segmentFile(seq)
+            currentBytes = 0L
+        }
         rotateAfterWriteFailure = true
-        current.appendText(row.toString() + "\n")
-        rotateAfterWriteFailure = false
+        try {
+            writer().write(bytes)
+            currentBytes += bytes.size
+            rotateAfterWriteFailure = false
+        } catch (error: java.io.IOException) {
+            closeWriter()
+            throw error
+        }
         // Trim when a segment is done and now and then while one grows: a check per event would cost a
         // listing of up to a few dozen segments plus a stat of each, tens of system calls per event.
         if (rotating || ++appendsSinceTrim >= TRIM_EVERY_EVENTS) {
