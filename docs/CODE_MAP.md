@@ -29,12 +29,12 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，546 例 |
-| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，204 例 |
+| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，548 例 |
+| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，212 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，126 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：尽力而为的 `ignoringFailure`（普通与接收者两种形式） | `src/test`，2 例 |
 
-测试合计 878 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 546 例、`:core:probe` 204 例、`:core:adb` 126 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 888 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 548 例、`:core:probe` 212 例、`:core:adb` 126 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -138,7 +138,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ### 3.4 `dns/`（可选域名记录）
 
-`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；上游与策略跟随系统默认网络并监听默认网络变化；Android 要求加密 DNS 或候选网络隐私状态冲突时撤下隧道并保持前台服务与网络监听；回到应用或排除项变化时重新读取系统网络状态并原地重判；读线程退出由上报与每秒巡检共用同一记账入口（`ReaderExitWatch`，按 generation 去重，连续快速退出熔断，意外退出后一个巡检间隔内不重建），存活超过 5 秒的隧道关闭时清零连击，最后落库交后台 flusher 线程，停止后 `record()` 不再入队；回灌队列满时一次合并并按最新截断到 4,096 项）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（上游 DNS 选择与 Private DNS 策略判定：默认网络优先，无默认网络时按 validated/Wi‑Fi 顺序兜底，候选网络隐私状态冲突时暂停，返回 `Decision`）、`DomainNotice.kt`（域名记录独立通知，标题区分记录中与已暂停，内容含暂停与等待网络状态；状态选择纯函数；持续失败停止服务后另发可划掉的“域名记录已停止”通知，重新开始或停止记录时清除）、`DomainRecordingNote.kt`（设置页域名记录说明的状态选择与优先级）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
+`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；上游与策略跟随系统默认网络并监听默认网络变化；Android 要求加密 DNS 或候选网络隐私状态冲突时撤下隧道并保持前台服务与网络监听；回到应用或排除项变化时重新读取系统网络状态并原地重判；读线程退出由上报与每秒巡检共用同一记账入口（`ReaderExitWatch`，按 generation 去重，连续快速退出熔断，意外退出后一个巡检间隔内不重建，等待由显式延时任务到期触发），存活超过 5 秒的隧道关闭时清零连击，TCP 重传/超时定时器只在有 TCP 连接时运行（新连接唤醒）；最后落库交后台 flusher 线程，停止后 `record()` 不再入队；回灌队列满时一次合并并按最新截断到 4,096 项）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（上游 DNS 选择与 Private DNS 策略判定：默认网络优先，无默认网络时按 validated/Wi‑Fi 顺序兜底，候选网络隐私状态冲突时暂停，返回 `Decision`）、`DomainNotice.kt`（域名记录独立通知，标题区分记录中与已暂停，内容含暂停与等待网络状态；状态选择纯函数；持续失败停止服务后另发可划掉的“域名记录已停止”通知，重新开始或停止记录时清除）、`DomainRecordingNote.kt`（设置页域名记录说明的状态选择与优先级）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
 
 ### 3.5 `update/`（更新与分发）
 
@@ -165,10 +165,10 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 分组 | 文件与职责 |
 |---|---|
 | 入口与协议 | `ProbeMain.kt`（`app_process` 入口：校验 uid=2000 与包名、写 `start`/`alive`/`stop`，启动/监督各采集器；`watchReoffer` 收到 reoffer 时清旧附件重新 offer；APK 切换退出前调用 `eventLog.dismiss()`）；`ProbeService.kt`（`IProbeService` 实现：读事件/历史/包信息、配置、诊断，以及应用管理与恢复动作；`enforceOwner()` 校验调用 UID，`attach` 时以 shell UID 单向回调 App 令牌 `TOKEN_HELLO`，附件状态由 `Attachment` 单独维护；`reinstall` 用 `commitVerdict` 区分已生效/未生效/未确认）；`ProbeProtocol.kt`（`VERSION`、常量、`isPackageName`、`isMonitorGreeting`）；`ProbeLaunch.kt`（App 侧启动/停止 shell 命令与 `umask 077`、`chmod 700`）；`ProbeClient.kt`（App 侧校验并接收探针 Binder，含一次性 `AppToken`） |
-| 事件缓冲 | `EventSpool.kt`（`/data/local/tmp/<包名>` 下按序号分段追加、分页读取（每段缓存上次消费序号与字节偏移，游标回退时从头重扫）、裁剪、epoch） |
+| 事件缓冲 | `EventSpool.kt`（`/data/local/tmp/<包名>` 下按序号分段追加（当前段保留常驻输出流、自记段长，浅拷贝事件补 `seq`）、分页读取（每段缓存上次消费序号与字节偏移，游标回退时从头重扫）、裁剪、epoch） |
 | AppOps 采集 | `AccessWatcher.kt`（约 5 秒轮询 AppOps，观察在其他应用上的权限使用）；`AccessPolls.kt`（无法观察时用前后快照差分推断新访问）；`AppAccess.kt`（应用管理的权限/app-op/防火墙/后台限制读写与回读）；`DiscreteHistory.kt`（Android 11 的 `--include-discrete` 读取）；`AppOpsHistory.kt` / `AppOpsHistoryTable.kt`（分时段历史计数解析与分页） |
-| 跟踪采集 | `PerfettoTracer.kt`（连续 Perfetto 会话、停止时以 SIGTERM 让当前会话提前落盘、失败写 `trace` 通知）；`BinderCalls.kt`（从 trace 提取 AIDL 调用与线程）；`NetworkPackets.kt`（Android 14+ 包元数据聚合为连接字节数） |
-| 连接与进程 | `ConnectionWatcher.kt`（内核 socket 表快照，默认 5 秒，可配 2–60 秒）；`ProcNet.kt`（`/proc/net` 解析）；`ProcessTreeScan.kt`；`EventLogWatcher.kt`（阻塞 logcat 读进程启动与原因；意外结束写 `proc` 缺口 note（60 秒节流）并等待 30 秒重启，计划内退出用 `dismiss()` 不记缺口）；`UidStates.kt` / `StateHistory.kt` / `ScreenStateWatch.kt`（事件时刻的进程重要性/屏幕状态；屏幕切换优先显示回调，兜底 30 秒轮询，漏报回落每秒）；`ObservationBucket.kt`（相同状态下重复观察合并） |
+| 跟踪采集 | `PerfettoTracer.kt`（连续 Perfetto 会话、停止时以 SIGTERM 让当前会话提前落盘、失败或内核缓冲丢事件时写 `trace` 通知）；`FtraceStats.kt`（从 trace 的 `ftrace_stats` 统计 overrun/commit_overrun/dropped_events）；`BinderCalls.kt`（从 trace 提取 AIDL 调用与线程）；`NetworkPackets.kt`（Android 14+ 包元数据聚合为连接字节数） |
+| 连接与进程 | `ConnectionWatcher.kt`（内核 socket 表快照，默认 5 秒，可配 2–60 秒）；`ProcNet.kt`（`/proc/net` 解析）；`ProcessTreeScan.kt`；`EventLogWatcher.kt`（阻塞 logcat 读进程启动与原因；意外结束写 `proc` 缺口 note（60 秒节流）并等待 30 秒重启，计划内退出用 `dismiss()` 不记缺口）；`UidStates.kt` / `StateHistory.kt` / `ScreenStateWatch.kt`（事件时刻的进程重要性/屏幕状态；屏幕切换优先显示回调，兜底 30 秒轮询，漏报回落每秒；进程列表按 2 秒缓存，不在运行的 uid 重查间隔至少 500 ms）；`ObservationBucket.kt`（相同状态下重复观察合并） |
 | 辅助 | `LocationProviders.kt`、`MonitoringExclusions.kt`（白名单共享格式）、`Shell.kt`（输出上限可按调用指定）、`ShellContext.kt`（shell 身份 Context/AttributionSource）、`DumpText.kt`、`ProtoCursor.kt`、`ParseFailures.kt`（解析失败计数，进 `diagnostics()` 的 `parseFailures`） |
 | 应用管理与恢复 | `PackageDump.kt`（`dumpsys package` 解析）、`PackageApks.kt`（安装 APK 列表与身份令牌，流式导出备份）、`PackageInventory.kt`、`PackagePermissions.kt`、`PackageProtection.kt`（仅识别 ColorOS 两条拒绝原文）、`PackageEnabledChange.kt`（变更前后身份核对）、`UidStates.kt`、`SystemRemoval.kt`（`IPackageInstaller.uninstall` 反射实现所有用户卸载与移除更新，回落 `pm uninstall`）、`BackupIntegrity.kt`（备份包名/版本/签名/哈希校验） |
 

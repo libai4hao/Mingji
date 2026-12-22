@@ -60,6 +60,8 @@ App 侧负责启动的类与入口：
 - 采集档位（`CollectionProfile`）分详细（默认，全部采集）、标准（关逐包字节，连接表 10 秒）、省电（再关调用跟踪，连接表 30 秒）；App 访问记录与连接表三档都采，只改探针 `configure` 的 `calls.enabled`、`network.intervalMs`、`network.packets`，协议不变。App 在会话开始与切换档位时写 `profile` 通知（`reason` 为档位 id），它不参与覆盖与中断判定；`CollectionGaps` 按窗口前的最近一条 `profile` 与窗口内的通知判断该窗口是否缺调用跟踪或逐包字节，监测页与导出 `summary.md` 据此标明未采集。
 - 前台实时刷新只在有新记录、时间线未滚动且距上次重建不少于 15 秒与上次重建耗时的 19 倍时重建报告；后台通知更新只拉探针事件（`history=false`，不跑 dumpsys 系统访问记录与计数），且只有在拉到新事件或前台重建过报告时才重建会话报告。
 - 屏幕状态由 `DisplayManager` 回调驱动，`ScreenStateWatch` 决定何时记录与下次轮询间隔：注册监听后每 30 秒兜底轮询一次，轮询发现监听漏掉的切换时补记并回落为每秒轮询；监听注册失败时同样按每秒轮询。
+- 跟踪的 ftrace 环形缓冲丢事件时（`FtraceStats` 读 `ftrace_stats` 的 overrun、commit_overrun、dropped_events），复用 `trace` 缺口同一通道写 note，调用记录保留、缺口如实标注；事件缓冲 `EventSpool` 常驻当前段的输出流、自记段长并以浅拷贝补 `seq`，每个事件一次写入、不再二次序列化。
+- 域名记录的 TCP 重传与超时定时器只在存在 TCP 连接时运行；读线程意外退出后的重建等待由显式延时任务在到期时触发，不依赖周期巡检。
 
 ## 4. 数据流
 
