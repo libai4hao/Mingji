@@ -30,10 +30,10 @@ class AppBackupsTest {
         identities = File(context.filesDir, "backup-identities").also { it.mkdirs() }
     }
 
-    private fun writeBackup(dirName: String): File = File(root, dirName).apply {
+    private fun writeBackup(dirName: String, meta: String = "{\"label\":\"Bad\",\"uid\":1000,\"t\":1}", withApk: Boolean = true): File = File(root, dirName).apply {
         mkdirs()
-        File(this, "meta.json").writeText("{\"label\":\"Bad\",\"uid\":1000,\"t\":1}")
-        File(this, "base.apk").writeBytes(byteArrayOf(1, 2, 3))
+        File(this, "meta.json").writeText(meta)
+        if (withApk) File(this, "base.apk").writeBytes(byteArrayOf(1, 2, 3))
     }
 
     @Test
@@ -55,6 +55,14 @@ class AppBackupsTest {
     }
 
     @Test
+    fun `list and get accept a backup whose non-ascii label matches its identity`() {
+        val dir = writeBackup(pkg, "{\"label\":\"微信\",\"uid\":1000,\"t\":1}")
+        File(identities, "$pkg.json").writeText(File(dir, "meta.json").readText())
+        assertEquals(1, backups.list().count { it.pkg == pkg })
+        assertEquals("微信", backups.get(pkg)?.label)
+    }
+
+    @Test
     fun `list and get reject a tampered identity`() {
         writeBackup(pkg)
         File(identities, "$pkg.json").writeText("{\"label\":\"Tampered\",\"uid\":1000,\"t\":2}")
@@ -69,5 +77,34 @@ class AppBackupsTest {
         backups.delete(pkg)
         assertTrue(File(root, pkg).exists().not())
         assertTrue(File(identities, "$pkg.json").exists().not())
+    }
+
+    @Test
+    fun `aBrokenNewBackupKeepsThePreviousBackupAndItsIdentity`() {
+        val oldMeta = "{\"label\":\"Old\",\"uid\":1000,\"t\":1}"
+        val newMeta = "{\"label\":\"New\",\"uid\":1000,\"t\":2}"
+        val previous = writeBackup(".previous-$pkg", oldMeta)
+        writeBackup(pkg, newMeta, withApk = false)
+        File(identities, "$pkg.json").writeText(newMeta)
+        File(identities, ".previous-$pkg.json").writeText(oldMeta)
+
+        assertEquals("Old", backups.get(pkg)?.label)
+        assertEquals(oldMeta, File(identities, "$pkg.json").readText())
+        assertTrue(previous.exists().not())
+        assertEquals(1, backups.list().count { it.pkg == pkg })
+    }
+
+    @Test
+    fun `aReadableNewBackupDropsThePreviousBackupAndItsIdentity`() {
+        val oldMeta = "{\"label\":\"Old\",\"uid\":1000,\"t\":1}"
+        val newMeta = "{\"label\":\"New\",\"uid\":1000,\"t\":2}"
+        val previous = writeBackup(".previous-$pkg", oldMeta)
+        writeBackup(pkg, newMeta)
+        File(identities, "$pkg.json").writeText(newMeta)
+        File(identities, ".previous-$pkg.json").writeText(oldMeta)
+
+        assertEquals("New", backups.get(pkg)?.label)
+        assertTrue(previous.exists().not())
+        assertTrue(File(identities, ".previous-$pkg.json").exists().not())
     }
 }

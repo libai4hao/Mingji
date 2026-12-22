@@ -187,7 +187,8 @@ class Updates(
         verifyDownloaded?.invoke(apk, release) ?: verifyDownload(apk, release, ::isUpgradeOfThisApp)
     /** Read on first use: the list is a small asset, and a build without one falls back to GitHub. */
     private val configured by lazy { mirrors ?: Mirrors.builtIn(context) }
-    val enabled: Boolean get() = repository.isNotBlank() || configured.any { it.provider != "github" }
+    /** Off when no repository is named: nothing then publishes a manifest this build would trust. */
+    val enabled: Boolean get() = repository.isNotBlank()
     val currentVersion: String get() = BuildConfig.VERSION_NAME
     private val updateDir get() = File(context.cacheDir, "updates")
     private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
@@ -275,19 +276,13 @@ class Updates(
         return@withContext if (newer) UpdateCheck.Available(release) else UpdateCheck.UpToDate(currentVersion)
     }
 
-    /** The release notes URLs, in the order the configuration puts them. */
-    private fun manifestSources(): List<String> = buildList {
-        configured.forEach { mirror ->
-            when (mirror.provider) {
-                "github" -> if (repository.isNotBlank()) add(githubManifest)
-                "direct" -> if (mirror.hasManifest) add(mirror.manifest)
-                // Mirrors.parse accepts only the names handled above; a name it does not know never
-                // reaches this list, so it is skipped rather than guessed at.
-                else -> Unit
-            }
-        }
-        if (repository.isNotBlank()) add(githubManifest)
-    }.distinct()
+    /**
+     * The release notes URLs: only this repository's own release. A mirror supplies the package alone,
+     * because a manifest read from anywhere else would name the package and digest it is checked
+     * against, so whoever wrote it could point the check at a release of their own.
+     */
+    private fun manifestSources(): List<String> =
+        if (repository.isNotBlank()) listOf(githubManifest) else emptyList()
 
     private val githubManifest get() = "https://github.com/$repository/releases/latest/download/release.json"
 
@@ -404,8 +399,9 @@ class Updates(
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    /** Hands a verified [apk] to the system installer, which asks the user and checks it again. */
-    fun install(apk: File): Boolean = runCatching {
+    /** Checks [apk] against [release] before handing it to the system installer. */
+    fun install(apk: File, release: ReleaseInfo): Boolean = runCatching {
+        if (!acceptsDownload(apk, release)) return false
         if (!isUpgradeOfThisApp(apk)) return false
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")

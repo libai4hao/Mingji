@@ -40,7 +40,8 @@ interface MingjiStorage {
     fun sessions(): List<MingjiStore.Session>
     fun hasOpenSession(): Boolean
 
-    fun insertMonitorEvent(db: SQLiteDatabase, e: MingjiStore.MonitorEvent)
+    /** Stores one note; the row id, or -1 when a note of the same time and state is already held. */
+    fun insertMonitorEvent(db: SQLiteDatabase, e: MingjiStore.MonitorEvent): Long
     fun monitorEvents(from: Long, to: Long): List<MingjiStore.MonitorEvent>
     fun forEachMonitorEvent(from: Long, to: Long, each: (MingjiStore.MonitorEvent) -> Unit)
     fun insertConnection(db: SQLiteDatabase, c: MingjiStore.Connection)

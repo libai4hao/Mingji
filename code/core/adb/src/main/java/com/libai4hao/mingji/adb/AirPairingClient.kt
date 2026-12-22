@@ -117,7 +117,7 @@ internal class AirPairingClient(
         val (type, payload) = readPacket() ?: return false
         if (type != PEER_INFO) return false
         val decrypted = ctx.decrypt(payload) ?: return false
-        return decrypted.size == PEER_INFO_SIZE
+        return isPairingPeerInfo(decrypted)
     }
 
     private fun writePacket(type: Byte, payload: ByteArray) {
@@ -170,6 +170,16 @@ internal fun pairingPeerInfo(publicKeyBytes: ByteArray): ByteArray {
     System.arraycopy(publicKeyBytes, 0, peerInfo, 1, minOf(publicKeyBytes.size, PEER_DATA_SIZE))
     return peerInfo
 }
+
+/**
+ * True for a decrypted peer-info body this client can use: the size the protocol fixes, the key
+ * type it knows, and a key that is actually there. A body of the right length alone says nothing
+ * about what the other side sent.
+ */
+internal fun isPairingPeerInfo(decrypted: ByteArray): Boolean =
+    decrypted.size == PEER_INFO_SIZE &&
+        decrypted[0] == ADB_RSA_PUB_KEY &&
+        decrypted.copyOfRange(1, PEER_INFO_SIZE).any { it != 0.toByte() }
 
 private const val HEADER_VERSION: Byte = 1
 private const val PEER_INFO_SIZE = 8192

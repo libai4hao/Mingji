@@ -353,11 +353,14 @@ internal class ProbeService(
     @Volatile private var stopFailed = false
     val isRecording get() = !stopping
     var finishEventLog: () -> Unit = {}
+    private val stopGate = StopGate()
 
-    @Synchronized
     override fun finishRecording(): Boolean {
         enforceOwner()
         stopPartial?.let { return it }
+        // The collectors run without the service monitor: configuration, adoption and drop must not
+        // queue behind a stop that can take ~25s. A second caller waits for this stop's outcome.
+        if (!stopGate.claim()) return stopGate.await()
         stopping = true
         val partial = try {
             accessWatcher.finishRecording()
@@ -381,6 +384,7 @@ internal class ProbeService(
                 .put("t", System.currentTimeMillis()))
         }.onFailure { ProbeMain.log("stop event not written: ${it.javaClass.simpleName}") }
         stopPartial = partial
+        stopGate.complete(partial)
         // The app follows with shutdown once it has read the rest. A monitor left stopped would look
         // running to the app while recording nothing, so it goes on its own when none follows.
         mainHandler.postDelayed({ ProbeMain.exit(0, "stopped and no shutdown followed") }, STOPPED_EXIT_MS)

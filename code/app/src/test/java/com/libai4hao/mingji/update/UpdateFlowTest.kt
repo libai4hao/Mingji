@@ -84,6 +84,28 @@ class UpdateFlowTest {
         assertEquals(payload.size.toLong(), progress.last())
     }
 
+    @Test
+    fun aDirectMirrorSuppliesThePackageButNotTheReleaseNotes() = runBlocking {
+        val payload = ByteArray(800) { (it % 251).toByte() }
+        val mirror = Mirror("direct", "direct", "https://mirror.example/release.json", "https://mirror.example/mingji-9.9.9.apk", "")
+        val opened = mutableListOf<String>()
+        val fetcher = FakeFetcher { url, _ ->
+            opened += url
+            when (url) {
+                manifestUrl -> FakeConnection(200, manifest("v9.9.9").toByteArray())
+                mirror.apk -> FakeConnection(200, payload)
+                else -> throw IOException("unexpected $url")
+            }
+        }
+        val updates = Updates(app, repository, mirrors = listOf(mirror), fetcher = fetcher,
+            verifyDownloaded = { _, _ -> true })
+        val check = updates.check() as UpdateCheck.Available
+        assertEquals(listOf(manifestUrl), opened)
+        val file = updates.download(check.release) { _, _ -> }
+        assertNotNull(file)
+        assertEquals(listOf(manifestUrl, mirror.apk), opened)
+    }
+
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 

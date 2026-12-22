@@ -4,6 +4,17 @@ Notable changes to Mingji, newest first. The English in-app update notes come fr
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Stopping or restarting monitoring can no longer hang or crash the probe: a Perfetto output chunk that arrives after a stop no longer kills the writer, and quitting waits a bounded time for a writer that is still alive.
+- The update manifest is now read only from this repository's own release; a mirror supplies the package alone, since a manifest decides which package is downloaded and which digest is checked. The shipped mirror list therefore names no manifest.
+- Reading an app's APK listing now rejects the whole listing when a name or size entry cannot be read, instead of shortening it and shifting the index a later open relies on, and a backup README records real UTF-8 byte lengths that are checked after writing.
+- Pairing checks that the peer's info carries an RSA key of the expected type and not an empty one, rather than accepting any body of the right length.
+- A throw in the DNS tunnel's TCP timeout tick no longer cancels that periodic task for the rest of the session.
+- Restoring a session from the shell no longer commits each delete as it goes, so a failed restore rolls back instead of leaving the session half removed; a note that is already recorded no longer makes the whole sync fail, and a note is counted only when it was actually written.
+- The shell sync's 16 KB cell limit now applies to detail cells only, so a long package or identity is no longer cut short.
+- A user action or package event the database did not write now raises instead of being taken for saved.
+
 ## [0.17.1] - 2026-12-22
 
 - Management answers whose reply was lost now read the monitor's numeric `packageState` `enabled` value and treat a missing field as unverified instead of never matching a boolean. The root read-back also reads `enabled` as a number and checks only the fields the action needs, so removing a preinstalled app as root no longer reports unverified when the uninstalled package has no enabled state.

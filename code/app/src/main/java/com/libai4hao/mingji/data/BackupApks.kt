@@ -22,8 +22,13 @@ internal fun parseApkListing(answer: String?, pkg: String, uid: Int): ApkListing
     val json = answer?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
     if (json.optString("pkg") != pkg || json.optInt("uid", -1) != uid) return null
     val token = json.optString("token").takeIf { it.isNotEmpty() } ?: return null
-    val names = strings(json.optJSONArray("names"))
-    val sizes = longs(json.optJSONArray("sizes"))
+    val nameArray = json.optJSONArray("names") ?: return null
+    val sizeArray = json.optJSONArray("sizes") ?: return null
+    val names = strings(nameArray)
+    val sizes = longs(sizeArray)
+    // A dropped entry would shift the index a later open() uses, so any malformed one voids the
+    // whole listing rather than shortening it.
+    if (names.size != nameArray.length() || sizes.size != sizeArray.length()) return null
     if (names.isEmpty() || names.size != sizes.size) return null
     if (names.any { !it.matches(APK_NAME) }) return null
     return ApkListing(pkg, uid, token, names, sizes)

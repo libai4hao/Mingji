@@ -25,7 +25,10 @@ class MingjiSync(
      * data, with times) and the long-term counts (every kind of data, per day).
      */
     fun sync(service: IProbeService, now: Long = System.currentTimeMillis()): Boolean {
-        var changed = pullEvents(service) > 0
+        // A malformed answer from the spool must not keep the system-history reads from running.
+        var changed = runCatching { pullEvents(service) > 0 }
+            .onFailure { android.util.Log.w(TAG, "monitor events not read", it); onFailure("monitor events not read", it) }
+            .getOrDefault(false)
         val nowElapsed = elapsed()
         // A phone whose dump has no discrete history is not asked again: the flag is kept in the
         // record, so every later sync skips the read instead of asking again on every retry.
@@ -207,38 +210,56 @@ class MingjiSync(
                 var lossTime = 0L
                 for (i in 0 until events.length()) {
                     val event = events.getJSONObject(i)
-                    val sequence = event.getLong("seq")
-                    check(sequence > after && sequence <= last) { "Invalid event sequence" }
-                    if (cursorValid && sequence - after > 1L) {
-                        lost += sequence - after - 1
-                        if (lossTime == 0L) lossTime = event.getLong("t")
+                    val sequence = event.optLong("seq", Long.MIN_VALUE)
+                    val validSequence = sequence > after && sequence <= last
+                    // One bad event is reported and rolled back on its own; the cursor still moves
+                    // past it so a poisoned spool entry cannot stall every later sync.
+                    db.execSQL("SAVEPOINT event")
+                    val error = runCatching {
+                        check(validSequence) { "Invalid event sequence" }
+                        if (cursorValid && sequence - after > 1L) {
+                            lost += sequence - after - 1
+                            if (lossTime == 0L) lossTime = event.getLong("t")
+                        }
+                        // A uid the monitor could not resolve names no app, so no rule about one can
+                        // block what it recorded.
+                        val resolved = !event.has("uid") || event.getInt("uid") >= 0
+                        if (!resolved || !exclusions.blocksEvent(event)) {
+                            if (apply(db, event)) stored++
+                        }
+                    }.exceptionOrNull()
+                    if (error == null) {
+                        db.execSQL("RELEASE SAVEPOINT event")
+                    } else {
+                        db.execSQL("ROLLBACK TO SAVEPOINT event")
+                        db.execSQL("RELEASE SAVEPOINT event")
+                        android.util.Log.w(TAG, "monitor event not read", error)
+                        onFailure("monitor event not read", error)
                     }
-                    // A uid the monitor could not resolve names no app, so no rule about one can
-                    // block what it recorded.
-                    val resolved = !event.has("uid") || event.getInt("uid") >= 0
-                    if (!resolved || !exclusions.blocksEvent(event)) {
-                        apply(db, event)
-                        stored++
+                    if (validSequence) {
+                        after = sequence
+                    } else {
+                        // Without a usable sequence the rest of the page cannot be ordered: move
+                        // past the whole page rather than reading the same poison again.
+                        after = last
+                        break
                     }
-                    after = sequence
                 }
                 if (!more && last > after) {
                     if (cursorValid) lost += last - after
                     after = last
                     if (lossTime == 0L) lossTime = System.currentTimeMillis()
                 }
-                if (lost > 0) store.insertMonitorEvent(db, MingjiStore.MonitorEvent(lossTime, "lost", lost.toString()))
+                if (lost > 0 && store.insertMonitorEvent(db, MingjiStore.MonitorEvent(lossTime, "lost", lost.toString())) != -1L) stored++
                 if (pageEpoch != epoch && epoch != 0L) {
                     // The spool is not the one this record was read from: the events before this read
                     // cannot be told from the ones it already holds, so the record says so instead.
-                    store.insertMonitorEvent(db, MingjiStore.MonitorEvent(System.currentTimeMillis(), EPOCH_CHANGED, "changed"))
-                    stored++
+                    if (store.insertMonitorEvent(db, MingjiStore.MonitorEvent(System.currentTimeMillis(), EPOCH_CHANGED, "changed")) != -1L) stored++
                 }
                 epoch = pageEpoch
                 store.setMeta(db, KEY_EVENT_EPOCH, epoch)
                 store.setMeta(db, KEY_EVENT_SEQ, after)
                 db.setTransactionSuccessful()
-                if (lost > 0) stored++
             } finally {
                 db.endTransaction()
             }
@@ -247,7 +268,8 @@ class MingjiSync(
         return stored
     }
 
-    private fun apply(db: android.database.sqlite.SQLiteDatabase, e: JSONObject) {
+    /** Applies one event; false when it was a note the record already held and nothing was stored. */
+    private fun apply(db: android.database.sqlite.SQLiteDatabase, e: JSONObject): Boolean {
         when (e.getString("kind")) {
             "access" -> store.insertAccess(db, MingjiStore.Access(
                 t = e.getLong("t"), end = e.optLong("end", e.getLong("t")), op = e.getString("op"),
@@ -279,12 +301,13 @@ class MingjiSync(
                 received = if (e.has("received")) e.getLong("received") else null,
                 sentUnattended = if (e.has("sentUnattended")) e.getLong("sentUnattended") else null
             ))
-            "monitor" -> store.insertMonitorEvent(db, MingjiStore.MonitorEvent(e.getLong("t"), e.getString("state"), e.str("reason")))
+            "monitor" -> return store.insertMonitorEvent(db, MingjiStore.MonitorEvent(e.getLong("t"), e.getString("state"), e.str("reason"))) != -1L
             "proc_start" -> store.insertProcess(db, MingjiStore.ProcessStart(
                 e.getLong("t"), e.getInt("pid"), e.getInt("uid"), e.getString("process"),
                 e.optString("reason"), e.optString("component")
             ))
         }
+        return true
     }
 
     private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }

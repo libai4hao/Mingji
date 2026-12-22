@@ -5,6 +5,7 @@ package com.libai4hao.mingji.data
 
 import com.libai4hao.mingji.probe.MonitoringExclusions
 import kotlinx.coroutines.flow.MutableStateFlow
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import java.io.File
 import org.junit.After
@@ -239,6 +240,30 @@ class MingjiStoreTest {
             store.userActions(0, NOW + 1_000).map { it.action }
         )
         assertEquals(3, store.userActions(0, NOW + 1_000, PKG).size)
+    }
+
+    @Test fun aFailedUserActionWriteRaisesInsteadOfBeingSilentlyDropped() {
+        val db = store.writableDatabase
+        db.execSQL("CREATE UNIQUE INDEX user_action_one_per_t ON user_action (t)")
+        store.insertUserAction(MingjiStore.UserAction(NOW, UID, PKG, "disable"))
+        try {
+            store.insertUserAction(MingjiStore.UserAction(NOW, UID, PKG, "enable"))
+            fail("a failed user action insert must raise")
+        } catch (expected: SQLiteConstraintException) {
+            assertEquals(1, store.managementLog(0, NOW + 10).size)
+        }
+    }
+
+    @Test fun aFailedPackageEventWriteRaisesInsteadOfBeingSilentlyDropped() {
+        val db = store.writableDatabase
+        db.execSQL("CREATE UNIQUE INDEX package_event_one_per_t ON package_event (t)")
+        store.insertPackageEvent(NOW, UID, PKG, MingjiStore.PackageEvent.LAPSED)
+        try {
+            store.insertPackageEvent(NOW, UID, PKG, MingjiStore.PackageEvent.REFROZEN)
+            fail("a failed package event insert must raise")
+        } catch (expected: SQLiteConstraintException) {
+            assertEquals(1, store.userActions(0, NOW + 10).size)
+        }
     }
 
     @Test fun managementLogKeepsEveryAttemptWhileActionsOnlyListWhatTookEffect() {

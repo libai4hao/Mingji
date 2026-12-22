@@ -324,7 +324,7 @@ fun UpdateDialog(updates: com.libai4hao.mingji.update.Updates, release: com.liba
                 scope.launch {
                     fetch = Fetch.Downloading(0, release.sizeBytes)
                     val apk = updates.download(release) { got, total -> fetch = Fetch.Downloading(got, total) }
-                    if (apk != null && updates.install(apk)) onClose() else fetch = Fetch.Failed
+                    if (apk != null && updates.install(apk, release)) onClose() else fetch = Fetch.Failed
                 }
             }) {
                 Text(stringResource(when (val f = fetch) {

@@ -105,6 +105,12 @@ class AppBackups(private val context: Context) {
             File(staged, META).writeText(manifest)
             stagedIdentity.writeText(manifest)
             if (dir.exists() && !move(dir, previous)) return null
+            if (previous.exists()) {
+                // Keep the identity the old backup was committed with so a failed new backup can
+                // still be recognized and rolled back after the new identity is committed.
+                val oldIdentity = trustedIdentity.takeIf { it.isFile }?.readText(Charsets.UTF_8) ?: return null
+                File(identities, "$PREVIOUS$pkg.json").writeText(oldIdentity)
+            }
             if (!move(staged, dir)) return null
             if (!replace(stagedIdentity, trustedIdentity)) {
                 dir.deleteRecursively()
@@ -124,6 +130,7 @@ class AppBackups(private val context: Context) {
                 dir.deleteRecursively()
                 move(previous, dir)
             }
+            if (!previous.exists()) File(identities, "$PREVIOUS$pkg.json").delete()
         }
     }
 
@@ -145,31 +152,48 @@ class AppBackups(private val context: Context) {
         root?.let { File(it, pkg).deleteRecursively() }
         root?.let { File(it, "$PREVIOUS$pkg").deleteRecursively() }
         File(identities, "$pkg.json").delete()
+        File(identities, "$PREVIOUS$pkg.json").delete()
     }
 
     /** Restores the previous complete backup if the process died between the two renames. */
     private fun restorePrevious(base: File, pkg: String) {
         val dir = File(base, pkg)
         val previous = File(base, "$PREVIOUS$pkg")
-        if (!previous.exists()) return
+        val previousIdentity = File(identities, "$PREVIOUS$pkg.json")
+        val oldIdentity = previousIdentity.takeIf { it.isFile && it.length() in 1..(64 * 1024L) }
+            ?.readText(Charsets.UTF_8)
+        if (!previous.exists()) {
+            previousIdentity.delete()
+            return
+        }
         val currentReadable = read(dir, pkg) != null
-        val previousReadable = read(previous, pkg) != null
+        val previousIdentityReadable = oldIdentity?.takeIf { read(previous, pkg, it) != null }
         when {
-            currentReadable && matchesIdentity(dir, pkg) -> previous.deleteRecursively()
-            previousReadable && matchesIdentity(previous, pkg) && (!dir.exists() || dir.deleteRecursively()) -> move(previous, dir)
-            currentReadable -> previous.deleteRecursively()
-            previousReadable && (!dir.exists() || dir.deleteRecursively()) -> move(previous, dir)
-            else -> previous.deleteRecursively()
+            currentReadable -> {
+                previous.deleteRecursively()
+                previousIdentity.delete()
+            }
+            previousIdentityReadable != null && (!dir.exists() || dir.deleteRecursively()) && move(previous, dir) -> {
+                // The trusted identity may already point at the broken new backup; restore the old one.
+                File(identities, "$pkg.json").writeText(previousIdentityReadable)
+                previousIdentity.delete()
+            }
+            else -> {
+                previous.deleteRecursively()
+                previousIdentity.delete()
+            }
         }
     }
 
     /** The external metadata is only a transaction marker; the private copy is authoritative. */
-    private fun matchesIdentity(dir: File, pkg: String): Boolean = runCatching {
+    private fun matchesIdentity(dir: File, pkg: String, expectedIdentity: String? = null): Boolean = runCatching {
         val external = File(dir, META)
-        val trusted = File(identities, "$pkg.json")
-        external.isFile && trusted.isFile && external.length() in 1..(64 * 1024L) &&
-            external.length() == trusted.length() &&
-            external.readText(Charsets.UTF_8) == trusted.readText(Charsets.UTF_8)
+        val trusted = expectedIdentity ?: File(identities, "$pkg.json").takeIf { it.isFile }?.readText(Charsets.UTF_8)
+        // Byte lengths, not String.length: the manifest carries the app label, which may be non-ASCII.
+        val trustedBytes = trusted?.toByteArray(Charsets.UTF_8)?.size?.toLong()
+        external.isFile && trustedBytes != null && trustedBytes in 1..(64 * 1024L) &&
+            external.length() in 1..(64 * 1024L) && external.length() == trustedBytes &&
+            external.readText(Charsets.UTF_8) == trusted
     }.getOrDefault(false)
 
     private fun move(from: File, to: File): Boolean = runCatching {
@@ -180,8 +204,8 @@ class AppBackups(private val context: Context) {
         Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }.isSuccess
 
-    private fun read(dir: File, pkg: String): Backup? {
-        if (!matchesIdentity(dir, pkg)) return null
+    private fun read(dir: File, pkg: String, expectedIdentity: String? = null): Backup? {
+        if (!matchesIdentity(dir, pkg, expectedIdentity)) return null
         val metadata = File(dir, META)
         if (!metadata.isFile || metadata.length() !in 1..(64 * 1024L)) return null
         val meta = runCatching { JSONObject(metadata.readText(Charsets.UTF_8)) }.getOrNull() ?: return null

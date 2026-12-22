@@ -46,6 +46,15 @@ class BackupApksTest {
     }
 
     @Test
+    fun anEntryTheParserWouldDropVoidsTheListing() {
+        // Both arrays must line up index for index; an empty name or a non-positive size means the
+        // monitor's answer is not a listing this app may copy from.
+        assertNull(parseApkListing(answer(names = listOf("base.apk", ""), sizes = listOf(1_000L)), PKG, UID))
+        assertNull(parseApkListing(answer(names = listOf("base.apk"), sizes = listOf(1_000L, 0L)), PKG, UID))
+        assertNull(parseApkListing(answer(sizes = null), PKG, UID))
+    }
+
+    @Test
     fun aNameThatIsNotAnApkFileNameIsRefused() {
         assertNull(parseApkListing(answer(names = listOf("base.apk", "../evil")), PKG, UID))
     }

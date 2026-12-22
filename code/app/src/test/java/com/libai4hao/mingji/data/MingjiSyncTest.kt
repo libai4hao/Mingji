@@ -91,6 +91,14 @@ class MingjiSyncTest {
         assertEquals(45L, store.meta("event_seq"))
     }
 
+    @Test fun aMonitorEventAlreadyHeldIsNotCountedAgain() {
+        // The spool repeats a note the record already holds: nothing was stored this time, so
+        // nothing is reported as stored.
+        assertEquals(1, sync.pullEvents(FakeProbe(page(last = 1, events = listOf(monitorEvent(1, "probe_started"))))))
+        assertEquals(0, sync.pullEvents(FakeProbe(page(last = 2, events = listOf(monitorEvent(2, "probe_started"))))))
+        assertEquals(listOf("probe_started"), store.monitorEvents(0, Long.MAX_VALUE).map { it.state })
+    }
+
     @Test fun aPageTooLargeForTheBinderIsAFailedReadNotData() {
         knownPosition(seq = 1)
         val probe = FakeProbe(page(last = 2, events = listOf(accessEvent(2))))
@@ -116,6 +124,34 @@ class MingjiSyncTest {
         assertEquals("monitor events not read", reported)
         assertEquals(1L, store.meta("event_seq"))
         assertTrue(store.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
+    }
+
+    @Test fun aMalformedEventIsReportedAndLaterEventsStillSync() {
+        knownPosition(seq = 1)
+        val poison = accessEvent(2)
+        poison.remove("op")
+        val reported = mutableListOf<String>()
+        val syncing = MingjiSync(store, rules) { what, _ -> reported += what }
+        val probe = FakeProbe(page(last = 3, events = listOf(poison, accessEvent(3, NOW + 1_000))))
+        assertTrue(syncing.sync(probe, now = NOW))
+        assertEquals(listOf("monitor event not read"), reported)
+        assertEquals(3L, store.meta("event_seq"))
+        assertEquals(1, store.accesses(0, Long.MAX_VALUE).size)
+        assertEquals(NOW + 1_000, store.accesses(0, Long.MAX_VALUE).single().t)
+        assertEquals(NOW, store.meta("system_access_read_at"))
+        assertEquals(NOW, store.meta("system_counts_read_at"))
+    }
+
+    @Test fun anInvalidEventSequenceIsReportedAndTheCursorMovesPastThePage() {
+        knownPosition(seq = 1)
+        val reported = mutableListOf<String>()
+        val syncing = MingjiSync(store, rules) { what, _ -> reported += what }
+        val probe = FakeProbe(page(last = 3, events = listOf(accessEvent(1), accessEvent(2))))
+        assertEquals(0, syncing.pullEvents(probe))
+        assertEquals(listOf("monitor event not read"), reported)
+        assertEquals(3L, store.meta("event_seq"))
+        assertTrue(store.accesses(0, Long.MAX_VALUE).isEmpty())
+        assertEquals(0, syncing.pullEvents(probe))
     }
 
     @Test fun anEventWhoseUidIsUnknownIsKeptEvenWhenRulesExist() {
@@ -329,6 +365,9 @@ class MingjiSyncTest {
         .put("seq", seq).put("t", t).put("kind", "call").put("uid", uid).put("pid", 1).put("process", process ?: JSONObject.NULL)
         .put("iface", "IClipboardService").put("method", "getPrimaryClip").put("count", 1).put("state", "top")
         .put("screen", true).put("thread", "main")
+
+    private fun monitorEvent(seq: Long, state: String, t: Long = NOW) = JSONObject()
+        .put("seq", seq).put("t", t).put("kind", "monitor").put("state", state).put("reason", "r")
 
     private fun page(last: Long, events: List<JSONObject>, more: Boolean = false, epoch: Long = EPOCH) = JSONObject()
         .put("epoch", epoch).put("first", 1L).put("last", last).put("more", more)

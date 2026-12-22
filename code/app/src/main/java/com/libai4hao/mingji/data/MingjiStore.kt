@@ -557,7 +557,9 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     }
 
     override fun insertUserAction(a: UserAction) {
-        writableDatabase.insert("user_action", null, ContentValues().apply {
+        // insertOrThrow (and the -1 check) so a row that did not reach the disk raises instead of
+        // being taken for written, as in insertLookups.
+        val row = writableDatabase.insertOrThrow("user_action", null, ContentValues().apply {
             put("t", a.t); put("uid", a.uid); put("pkg", a.pkg); put("action", a.action)
             put("ok", if (a.ok) 1 else 0); put("result", a.result); put("identity", a.identity)
             put("scope", a.scope); put("detail", a.detail?.take(MAX_ACTION_DETAIL))
@@ -566,13 +568,15 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
             put("reset_updates", a.resetUpdates?.let { if (it) 1 else 0 })
             put("auto", if (a.auto) 1 else 0)
         })
+        check(row != -1L) { "a user action was not written" }
         recordedIdentities.clear()
     }
 
     override fun insertPackageEvent(t: Long, uid: Int, pkg: String, event: PackageEvent) {
-        writableDatabase.insert("package_event", null, ContentValues().apply {
+        val row = writableDatabase.insertOrThrow("package_event", null, ContentValues().apply {
             put("t", t); put("uid", uid); put("pkg", pkg); put("event", event.id)
         })
+        check(row != -1L) { "a package event was not written" }
     }
 
     /**
@@ -671,11 +675,10 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     override fun hasOpenSession(): Boolean =
         readableDatabase.rawQuery("SELECT 1 FROM session WHERE end_t IS NULL LIMIT 1", null).use { it.moveToFirst() }
 
-    override fun insertMonitorEvent(db: SQLiteDatabase, e: MonitorEvent) {
+    override fun insertMonitorEvent(db: SQLiteDatabase, e: MonitorEvent): Long =
         db.insertWithOnConflict("monitor_event", null, ContentValues().apply {
             put("t", e.t); put("state", e.state); put("reason", e.reason)
         }, SQLiteDatabase.CONFLICT_IGNORE)
-    }
 
     override fun monitorEvents(from: Long, to: Long): List<MonitorEvent> =
         buildList { forEachMonitorEvent(from, to) { add(it) } }

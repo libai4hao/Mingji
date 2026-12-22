@@ -5,7 +5,9 @@ package com.libai4hao.mingji.adb
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -51,6 +53,32 @@ class PairingPacketTest {
         val peerInfo = pairingPeerInfo(key)
         assertEquals(8192, peerInfo.size)
         assertArrayEquals(key.copyOfRange(0, 8191), peerInfo.copyOfRange(1, peerInfo.size))
+    }
+
+    @Test
+    fun thePeerInfoThisClientSendsIsAccepted() {
+        val key = ByteArray(600) { (it % 251 + 1).toByte() }
+
+        assertTrue(isPairingPeerInfo(pairingPeerInfo(key)))
+    }
+
+    @Test
+    fun aPeerInfoOfAnotherSizeIsNotTaken() {
+        assertFalse(isPairingPeerInfo(ByteArray(8191).also { it[1] = 7 }))
+        assertFalse(isPairingPeerInfo(ByteArray(8193).also { it[1] = 7 }))
+    }
+
+    @Test
+    fun aPeerInfoNamingAnotherKeyTypeIsNotTaken() {
+        val peerInfo = ByteArray(8192).also { it[1] = 7 }
+        peerInfo[0] = 1
+
+        assertFalse(isPairingPeerInfo(peerInfo))
+    }
+
+    @Test
+    fun aPeerInfoWithoutAKeyIsNotTaken() {
+        assertFalse(isPairingPeerInfo(ByteArray(8192)))
     }
 
     private fun header(version: Byte, type: Byte, size: Int): ByteArray =

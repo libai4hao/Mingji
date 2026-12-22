@@ -109,9 +109,11 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
 
     override fun hasOpenSession(): Boolean = sessionRows.any { it.end == null }
 
-    override fun insertMonitorEvent(db: SQLiteDatabase, e: MingjiStore.MonitorEvent) {
+    override fun insertMonitorEvent(db: SQLiteDatabase, e: MingjiStore.MonitorEvent): Long {
+        if (monitorEvents.any { it.t == e.t && it.state == e.state }) return -1L
         monitorEvents += e
         journal += "insertMonitorEvent(${e.state})"
+        return monitorEvents.size.toLong()
     }
 
     override fun monitorEvents(from: Long, to: Long): List<MingjiStore.MonitorEvent> =

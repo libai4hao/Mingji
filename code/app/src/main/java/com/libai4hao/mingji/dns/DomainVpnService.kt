@@ -254,7 +254,8 @@ class DomainVpnService : VpnService() {
         flusher = Executors.newSingleThreadScheduledExecutor().apply {
             scheduleWithFixedDelay({ ignoringFailure { recorder.flush(); recorderCounters = recorder.counters() } }, DomainRecorder.FLUSH_MS,
                 DomainRecorder.FLUSH_MS, TimeUnit.MILLISECONDS)
-            scheduleWithFixedDelay({ tcpEndpoint?.tick() }, 250, 250, TimeUnit.MILLISECONDS)
+            // A throw here would cancel the periodic task for good, taking TCP timeout handling with it.
+            scheduleWithFixedDelay({ ignoringFailure { tcpEndpoint?.tick() } }, 250, 250, TimeUnit.MILLISECONDS)
             // Network callbacks can be delayed or dropped across a default-network handover (for
             // example while the app is in the background). Re-read the system state regularly so
             // a paused recording resumes, and a running one notices encryption, without waiting

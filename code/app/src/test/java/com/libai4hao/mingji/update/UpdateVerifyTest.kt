@@ -1,11 +1,19 @@
 package com.libai4hao.mingji.update
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class UpdateVerifyTest {
     @get:Rule val temp = TemporaryFolder()
 
@@ -29,6 +37,15 @@ class UpdateVerifyTest {
 
     @Test fun verifyDownload_rejectedUpgradeFails() {
         assertFalse(verifyDownload(file(), info(), isUpgrade = { false }))
+    }
+
+    @Test fun install_rejectsATamperedApkBeforeLaunchingTheInstaller() {
+        val app = RuntimeEnvironment.getApplication()
+        val updates = Updates(app, mirrors = emptyList())
+        val apk = file()
+        assertFalse(updates.install(apk, info(size = 4L)))
+        assertFalse(updates.install(apk, info(sha = "0".repeat(64))))
+        assertNull(shadowOf(app).nextStartedActivity)
     }
 
     private companion object {

@@ -7,6 +7,7 @@ import com.libai4hao.mingji.util.ignoringFailure
 import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * Runs consecutive, slightly overlapping Perfetto sessions for two independent records: calls to
@@ -140,10 +141,12 @@ internal class PerfettoTracer(
             join(DRAIN_TIMEOUT_MS)
             if (isAlive) {
                 // A perfetto that will not drain used to fail the whole stop, leaving the monitor
-                // unstoppable. Kill the one being drained and report the trace incomplete; what was
-                // recorded stands.
-                runCatching { synchronized(lock) { draining ?: active }?.destroyForcibly() }
-                    .onFailure { markIncomplete("trace kill", it) }
+                // unstoppable. Kill every process this tracer holds: the one being drained and the
+                // one started after it, whose read would otherwise block the thread for good.
+                // The trace is reported incomplete; what was recorded stands.
+                runCatching {
+                    synchronized(lock) { listOfNotNull(draining, active) }.distinct().forEach { it.destroyForcibly() }
+                }.onFailure { markIncomplete("trace kill", it) }
                 markIncomplete("trace drain", IllegalStateException("Perfetto did not drain in time"))
                 // Give the reader a moment to reap it, so its file and registration go away before this ends.
                 join(REAP_TIMEOUT_MS)
@@ -206,7 +209,10 @@ internal class PerfettoTracer(
         synchronized(lock) { draining = session.process }
         try {
             session.process.inputStream.use { it.readBytes().let { } }
-            check(session.process.waitFor() == 0) { "Perfetto did not finish successfully" }
+            // Bounded: a process that will not be reaped must not hold the tracer thread forever.
+            val ended = session.process.waitFor(REAP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            if (!ended) session.process.destroyForcibly()
+            check(ended) { "Perfetto did not finish successfully" }
             check(session.file.isFile && session.file.length() > 0L) { "Perfetto did not produce a trace" }
             record(session.file.readBytes(), session.startedAt)
         } catch (error: Exception) {

@@ -8,8 +8,9 @@ import org.json.JSONObject
 
 /**
  * One place an update can come from: [provider] says how to turn the two addresses into files,
- * [manifest] is the release notes file, [apk] the package and [code] a share code, for a platform
- * that asks for one before it answers; no provider this build has asks.
+ * [apk] the package and [code] a share code, for a platform that asks for one before it answers; no
+ * provider this build has asks. [manifest] is kept for an entry that names the notes, but only this
+ * repository's own release is read for them: a mirror supplies the package alone.
  *
  * The addresses are the ones the platform shows, not direct links, because a direct link lives for
  * about an hour and cannot be kept in a configuration file.
