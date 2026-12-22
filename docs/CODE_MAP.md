@@ -29,12 +29,12 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，518 例 |
-| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，193 例 |
-| `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，122 例 |
+| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，526 例 |
+| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，198 例 |
+| `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，126 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：尽力而为的 `ignoringFailure`（普通与接收者两种形式） | `src/test`，2 例 |
 
-测试合计 835 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 518 例、`:core:probe` 193 例、`:core:adb` 122 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 856 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 530 例、`:core:probe` 198 例、`:core:adb` 126 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -193,7 +193,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | `.../rules/manage.json` | 应用管理保护名单：`sharedUsers`、`corePackages`、`protectedPackages`、`cautionPackages`、`cautionPrefixes` |
 | `.../rules/app_ops.json` | 厂商 app-op 名称映射 |
 | `.../rules/permission_groups.json` | 权限概览的分组定义（location、camera、microphone 等 11 组） |
-| `.../assets/update/mirrors.json` | 更新来源顺序（`jsdelivr` direct、`github`，占位 `pan123` 关闭）与出厂兜底 `downloadPages`（仅发布页） |
+| `.../assets/update/mirrors.json` | 取包来源顺序（`jsdelivr-apk` direct、`github`，占位 `pan123` 关闭；清单只从本仓发布读）与出厂兜底 `downloadPages`（仅发布页） |
 | `.../assets/about/acknowledgements.json` | 关于页致谢名单 |
 | `.../assets/licenses/` | lucide 图标许可 |
 | `code/app/src/main/res/` | `values`（英文，含 strings/colors/themes）、`values-zh`（中文）、`values-night`；drawable/mipmap/layout/xml（`file_paths.xml`、`data_extraction_rules.xml`）；无其他语言 |
