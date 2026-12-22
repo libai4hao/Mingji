@@ -46,6 +46,7 @@ import com.libai4hao.mingji.ui.MonitoringExclusionsScreen
 import com.libai4hao.mingji.ui.NetworkManagementScreen
 import com.libai4hao.mingji.ui.SettingsSectionScreen
 import com.libai4hao.mingji.ui.SpoolScreen
+import com.libai4hao.mingji.ui.ProfileScreen
 import com.libai4hao.mingji.ui.ThemeScreen
 import com.libai4hao.mingji.ui.AppsScreen
 import com.libai4hao.mingji.ui.AppSortScreen
@@ -272,6 +273,7 @@ class MainActivity : AppCompatActivity() {
                             onOpenPairing = { push("pairing") },
                             onOpenNetwork = { push("network-adb") },
                             onOpenMonitoringExclusions = { push("monitoring-exclusions") },
+                            onOpenProfile = { push("profile") },
                             onOpenNetworkManagement = { push("network-management") },
                             onOpenPermissionOverview = { push("permission-overview") },
                             onOpenSpecialAccess = { push("special-access") },
@@ -296,6 +298,7 @@ class MainActivity : AppCompatActivity() {
                     top == "pairing-code" -> PairingCodeScreen(controller, onBack = pop,
                         onOpenWirelessDebugging = ::openPairingSettingsForInAppCode)
                     top == "spool" -> SpoolScreen(controller, onBack = pop)
+                    top == "profile" -> ProfileScreen(controller, onBack = pop)
                     top == "app-sort" -> AppSortScreen(preferences, onBack = pop)
                     top == "monitoring-exclusions" -> MonitoringExclusionsScreen(controller, labels, onBack = pop)
                     top == "network-management" -> NetworkManagementScreen(controller, labels,

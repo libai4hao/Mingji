@@ -119,6 +119,9 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
     override fun monitorEvents(from: Long, to: Long): List<MingjiStore.MonitorEvent> =
         monitorEvents.filter { it.t in from..to }.sortedBy { it.t }
 
+    override fun lastMonitorEvent(state: String, atOrBefore: Long): MingjiStore.MonitorEvent? =
+        monitorEvents.filter { it.state == state && it.t <= atOrBefore }.maxByOrNull { it.t }
+
     override fun forEachMonitorEvent(from: Long, to: Long, each: (MingjiStore.MonitorEvent) -> Unit) {
         monitorEvents(from, to).forEach(each)
     }

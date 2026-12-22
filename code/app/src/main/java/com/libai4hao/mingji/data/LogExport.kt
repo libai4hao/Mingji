@@ -82,7 +82,7 @@ class LogExport(
     ) {
         val shown = if (only == null) report else Report(report.from, report.groups, report.apps.filter { it.key == only },
             report.attention, report.timeline.filter { it.key == only }, report.groupOf, report.groupIcons, report.routineKinds,
-            report.systemSlots.filter { it.key == only })
+            report.systemSlots.filter { it.key == only }, report.collection)
         val uid = only?.uid
         ZipOutputStream(out).use { zip ->
             fun text(path: String, content: String) {
@@ -221,6 +221,21 @@ class LogExport(
             }
             appendLine("- Records: ${report.timeline.size} entries, ${report.apps.size} apps")
             appendLine()
+            if (report.collection.any) {
+                appendLine("## What the collection profile left out")
+                appendLine()
+                if (report.collection.callsMissing) {
+                    appendLine("- Call tracing was off for part of this window: data seen only through Binder calls " +
+                        "(device IDs, clipboard, the app list) is missing, and raw/calls.csv has no rows for that stretch.")
+                }
+                if (report.collection.bytesMissing) {
+                    appendLine("- Per-connection byte counts were off for part of this window: connections are still " +
+                        "listed, but sent_bytes and received_bytes are empty for that stretch.")
+                }
+                appendLine("- Which profile was in effect when is in raw/monitor_events.csv (rows with state `profile`, " +
+                    "reason = saver, standard or full).")
+                appendLine()
+            }
             appendLine("Counts are what Mingji recorded on this phone. `accesses` went through; `refused` were denied by the")
             appendLine("system; `background` happened while the app was not in use; `process_starts` are times the system")
             appendLine("started one of its processes (reasons below and in raw/process_starts.csv); bytes are as the system")

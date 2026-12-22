@@ -28,6 +28,12 @@ object ProbeProtocol {
      * and counts it apart.
      */
     const val PROC_GAP = "proc"
+    /**
+     * Written by the app when a collection profile takes effect (its reason is the profile id) and
+     * when a session opens: which data the monitor collected from then on. It says nothing about
+     * whether the monitor ran, so the coverage walk leaves it out of its arithmetic like [TRACE_GAP].
+     */
+    const val COLLECTION_CHANGED = "profile"
     /** On an alive note: the device slept since the previous note, so the gap is not an interruption. */
     const val ALIVE_AFTER_SLEEP = "slept"
     const val SHELL_UID = 2000

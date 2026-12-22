@@ -38,9 +38,23 @@ class MonitorRefreshRulesTest {
     }
 
     @Test
-    fun fourRebuildsHaveToFit() {
-        assertFalse(MonitorRefreshRules.rebuildLive(pending = true, scrolling = false, sinceRebuildMs = 39L, costMs = 10L))
-        assertTrue(MonitorRefreshRules.rebuildLive(pending = true, scrolling = false, sinceRebuildMs = 40L, costMs = 10L))
+    fun twentyRebuildsHaveToFit() {
+        // A 150 ms report waits 19 × 150 ms = 2.85 s for the factor, but the floor holds it to 15 s.
+        assertFalse(MonitorRefreshRules.rebuildLive(pending = true, scrolling = false, sinceRebuildMs = 14_999L, costMs = 150L))
+        assertTrue(MonitorRefreshRules.rebuildLive(pending = true, scrolling = false, sinceRebuildMs = 15_000L, costMs = 150L))
+    }
+
+    @Test
+    fun aLongReportSetsItsOwnGap() {
+        // A 1.5 s report waits 19 × 1.5 s = 28.5 s: about one rebuild in twenty 3-second ticks.
+        assertFalse(MonitorRefreshRules.rebuildLive(pending = true, scrolling = false, sinceRebuildMs = 28_499L, costMs = 1_500L))
+        assertTrue(MonitorRefreshRules.rebuildLive(pending = true, scrolling = false, sinceRebuildMs = 28_500L, costMs = 1_500L))
+    }
+
+    @Test
+    fun anInstantReportStillWaitsTheFloor() {
+        assertFalse(MonitorRefreshRules.rebuildLive(pending = true, scrolling = false, sinceRebuildMs = 14_999L, costMs = 0L))
+        assertTrue(MonitorRefreshRules.rebuildLive(pending = true, scrolling = false, sinceRebuildMs = 15_000L, costMs = 0L))
     }
 
     // what the session range already shows needs no second build

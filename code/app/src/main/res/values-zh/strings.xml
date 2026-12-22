@@ -213,6 +213,16 @@
     <string name="duration_hours_minutes">%1$d 小时 %2$d 分</string>
     <string name="duration_minutes">%1$d 分钟</string>
     <string name="spool_note">数据在 App 读取前暂存在手机上；达到上限时先丢弃最早的记录。</string>
+    <string name="settings_profile">采集档位</string>
+    <string name="settings_profile_desc">选择监测采集多少数据；采得越少耗电和占用越低，没采的数据会在记录里标为未采集。</string>
+    <string name="profile_full">详细</string>
+    <string name="profile_standard">标准</string>
+    <string name="profile_saver">省电</string>
+    <string name="profile_note">每个档位都会采集 App 访问记录并按间隔读取连接表；两次读取之间开始并结束的短连接可能看不到，读取越频繁看到的短连接越多。</string>
+    <string name="profile_standard_missing">此档位未采集：逐包字节。连接记录仍在，但每条连接的发送与接收字节为空。</string>
+    <string name="profile_saver_missing">此档位未采集：调用跟踪和逐包字节。设备标识、剪贴板、应用列表等只有通过调用跟踪才能看到的数据缺失，每条连接的发送与接收字节为空。</string>
+    <string name="collection_note_calls">所选时段内有采集档位未开启调用跟踪：设备标识、剪贴板、应用列表等仅由调用跟踪看到的数据缺失。</string>
+    <string name="collection_note_bytes">所选时段内有采集档位未开启逐包字节：连接记录仍在，但每条连接的发送与接收字节为空。</string>
     <plurals name="interruptions">
         <item quantity="other">中断 %1$s 次</item>
     </plurals>

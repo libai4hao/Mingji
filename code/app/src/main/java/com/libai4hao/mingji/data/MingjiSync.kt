@@ -20,15 +20,18 @@ class MingjiSync(
     private var countsRetryAfter = 0L
 
     /**
-     * Reports whether local records changed. Now and then it also reads the system's own records,
-     * which reach back before monitoring began: the per-access record (about a week, a few kinds of
-     * data, with times) and the long-term counts (every kind of data, per day).
+     * Reports whether local records changed. With [history], now and then it also reads the system's
+     * own records, which reach back before monitoring began: the per-access record (about a week, a
+     * few kinds of data, with times) and the long-term counts (every kind of data, per day). The
+     * background notice update passes `false`: a run of dumpsys while the user is in another app is
+     * not worth knowing about the system's history before a minute from now.
      */
-    fun sync(service: IProbeService, now: Long = System.currentTimeMillis()): Boolean {
+    fun sync(service: IProbeService, now: Long = System.currentTimeMillis(), history: Boolean = true): Boolean {
         // A malformed answer from the spool must not keep the system-history reads from running.
         var changed = runCatching { pullEvents(service) > 0 }
             .onFailure { android.util.Log.w(TAG, "monitor events not read", it); onFailure("monitor events not read", it) }
             .getOrDefault(false)
+        if (!history) return changed
         val nowElapsed = elapsed()
         // A phone whose dump has no discrete history is not asked again: the flag is kept in the
         // record, so every later sync skips the read instead of asking again on every retry.

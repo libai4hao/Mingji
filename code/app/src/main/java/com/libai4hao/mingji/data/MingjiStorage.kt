@@ -43,6 +43,8 @@ interface MingjiStorage {
     /** Stores one note; the row id, or -1 when a note of the same time and state is already held. */
     fun insertMonitorEvent(db: SQLiteDatabase, e: MingjiStore.MonitorEvent): Long
     fun monitorEvents(from: Long, to: Long): List<MingjiStore.MonitorEvent>
+    /** The newest note in [state] at or before [atOrBefore], or null when there is none. */
+    fun lastMonitorEvent(state: String, atOrBefore: Long): MingjiStore.MonitorEvent?
     fun forEachMonitorEvent(from: Long, to: Long, each: (MingjiStore.MonitorEvent) -> Unit)
     fun insertConnection(db: SQLiteDatabase, c: MingjiStore.Connection)
     fun connections(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.Connection>

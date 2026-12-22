@@ -48,6 +48,33 @@ class MingjiSyncTest {
         assertTrue(store.monitorEvents(0, Long.MAX_VALUE).isEmpty())
     }
 
+    @Test fun theBackgroundPullStoresEventsButLeavesTheSystemsOwnRecordsAlone() {
+        var discreteReads = 0
+        var countReads = 0
+        val syncing = MingjiSync(store, rules, { 1_000L })
+        val probe = FakeProbe(page(last = 1, events = listOf(accessEvent(1, NOW))))
+        probe.discrete = { _, offset, _ -> discreteReads++; discreteStatus("ok", offset) }
+        probe.counts = { countReads++; countsPage() }
+        // A background pull stores the spool's events but reaches for no dumpsys, and leaves the
+        // system history cursors where they were so the next foreground pull reads them.
+        assertTrue(syncing.sync(probe, now = NOW, history = false))
+        assertEquals(1, store.accesses(0, NOW + MINUTE).size)
+        assertEquals(0, discreteReads)
+        assertEquals(0, countReads)
+        assertEquals(0L, store.meta("system_access_read_at"))
+        assertEquals(0L, store.meta("system_counts_read_at"))
+        // A quiet background pull says nothing changed and still reads no history.
+        assertFalse(syncing.sync(probe, now = NOW, history = false))
+        assertEquals(0, discreteReads)
+        assertEquals(0, countReads)
+        // The foreground pull reads the system's records as before.
+        syncing.sync(probe, now = NOW, history = true)
+        assertEquals(1, discreteReads)
+        assertEquals(1, countReads)
+        assertEquals(NOW, store.meta("system_access_read_at"))
+        assertEquals(NOW, store.meta("system_counts_read_at"))
+    }
+
     @Test fun aGapAfterAPositionReadFromTheSameSpoolIsRecordedAsLost() {
         // This record read up to 2, and the same spool now holds 5 onward: 3 and 4 were dropped.
         knownPosition(seq = 2)

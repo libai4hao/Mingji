@@ -97,7 +97,9 @@ class Report(
     /** Kinds of caller whose records are routine system work, folded away unless asked for. */
     val routineKinds: Set<String> = emptySet(),
     /** The system's long-term counts over the window, slot by slot, for kinds of data Mingji can name. */
-    val systemSlots: List<SystemSlot> = emptyList()
+    val systemSlots: List<SystemSlot> = emptyList(),
+    /** Which kinds of data the collection profile in effect over the window left out. */
+    val collection: CollectionGaps = CollectionGaps()
 ) {
     internal val timelineSource = TimelineSource(timeline, LogEntry::item)
     internal val latestNetwork = timeline.firstOrNull { it.item is TimelineItem.NetItem ||
@@ -414,8 +416,13 @@ class ReportBuilder(
                 SystemSlot(r.from, r.to, key, category, r.fg + r.bg, r.bg).takeIf { it.count > 0 }
             }
         }
+        // Which data the collection profile in effect left out over this window, from the notes the
+        // app wrote when a profile took effect and when a session opened.
+        val collection = CollectionGaps.over(from, to,
+            store.lastMonitorEvent(com.libai4hao.mingji.probe.ProbeProtocol.COLLECTION_CHANGED, from),
+            store.monitorEvents(from, to))
         return Report(from, groups, sorted, attention(sorted), timeline, categoryGroups(), rules.groups.associate { it.id to it.icon },
-            attentionRules?.routineKinds.orEmpty(), systemSlots)
+            attentionRules?.routineKinds.orEmpty(), systemSlots, collection)
     }
 
     fun detail(key: AppKey, from: Long, to: Long): AppDetail {

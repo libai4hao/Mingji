@@ -47,22 +47,27 @@ class AccessRules(
         return candidates.filter { id -> categories.any { it.id == id && it.ops.isNotEmpty() } }.toSet()
     }
 
-    fun monitorConfig(callTracing: Boolean, spoolLimitMb: Int, exclusions: JSONArray): String = JSONObject()
+    /**
+     * The monitor's configuration for [profile]: the watched operations are always on, the connection
+     * table is always read (at the profile's interval), and call tracing and per-connection byte
+     * counting follow the profile. The JSON fields are the same whichever profile is picked.
+     */
+    fun monitorConfig(profile: CollectionProfile, spoolLimitMb: Int, exclusions: JSONArray): String = JSONObject()
         .put("ops", JSONArray(ops))
-        .put("calls", JSONObject().put("enabled", callTracing).put("methods", JSONArray(calls))
+        .put("calls", JSONObject().put("enabled", profile.callTracing).put("methods", JSONArray(calls))
             .put("providerOperations", JSONObject(providerOperations.mapKeys { it.key.toString() })))
-        .put("network", JSONObject().put("enabled", true).put("intervalMs", CONNECTION_POLL_MS).put("packets", true))
+        .put("network", JSONObject().put("enabled", true).put("intervalMs", profile.connectionPollMs).put("packets", profile.packets))
         .put("exclusions", exclusions)
         .put("spool", JSONObject().put("limitMb", spoolLimitMb))
         .toString()
 
     companion object {
         /**
-         * How often the monitor reads the socket tables; shorter connections may be missed. Reading
-         * the four tables takes a few milliseconds, and five seconds is what the READMEs promise and
-         * what the monitor falls back to; polling faster only helps connections shorter than that.
+         * How often the monitor reads the socket tables with no profile chosen; five seconds is what
+         * the READMEs promise and what the monitor falls back to. Shorter connections may be missed;
+         * the collection profiles in [CollectionProfile] stretch this interval.
          */
-        private const val CONNECTION_POLL_MS = 5_000L
+        const val CONNECTION_POLL_MS = 5_000L
 
         fun load(context: Context): AccessRules =
             parse(context.assets.open("rules/access_categories.json").bufferedReader().use { it.readText() })

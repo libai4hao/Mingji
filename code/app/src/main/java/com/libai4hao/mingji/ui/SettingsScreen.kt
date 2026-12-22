@@ -135,6 +135,7 @@ internal fun SettingsSectionScreen(
     onOpenPairing: () -> Unit,
     onOpenNetwork: () -> Unit,
     onOpenMonitoringExclusions: () -> Unit,
+    onOpenProfile: () -> Unit,
     onOpenNetworkManagement: () -> Unit,
     onOpenPermissionOverview: () -> Unit,
     onOpenSpecialAccess: () -> Unit,
@@ -357,6 +358,17 @@ internal fun SettingsSectionScreen(
                             }
                         }
                         GroupFooter(stringResource(R.string.monitoring_exclusions_desc))
+                    }
+                    item {
+                        Spacer(Modifier.height(16.dp))
+                        Card {
+                            ListRow(stringResource(R.string.settings_profile), leading = { IconTile(MingjiIcons.Storage) },
+                                onClick = onOpenProfile) {
+                                TrailingValue(profileLabel(state.profile))
+                                Chevron()
+                            }
+                        }
+                        GroupFooter(stringResource(R.string.settings_profile_desc))
                     }
                     item {
                         GroupTitle(stringResource(R.string.settings_domain_recording), Modifier.padding(top = 24.dp))

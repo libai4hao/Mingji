@@ -47,6 +47,8 @@ import com.libai4hao.mingji.MonitorController
 import com.libai4hao.mingji.MonitorController.Busy
 import com.libai4hao.mingji.R
 import com.libai4hao.mingji.allowsEndAnyway
+import com.libai4hao.mingji.data.CollectionGaps
+import com.libai4hao.mingji.ui.theme.AppShapes
 import com.libai4hao.mingji.ui.theme.Ink
 import com.libai4hao.mingji.ui.theme.StatusWarning
 
@@ -159,6 +161,26 @@ private fun clock(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
     if (total >= 86_400) return formatDuration(ms)
     return "%d:%02d:%02d".format(total / 3600, total / 60 % 60, total % 60)
+}
+
+/**
+ * Says which kinds of data a collection profile in effect over the shown period did not collect,
+ * so an empty calls list or empty byte counts are not read as nothing having happened.
+ */
+@Composable
+internal fun CollectionNotice(gaps: CollectionGaps, modifier: Modifier = Modifier) {
+    if (!gaps.any) return
+    Surface(shape = AppShapes.Card, color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            if (gaps.callsMissing) {
+                Text(stringResource(R.string.collection_note_calls), style = MaterialTheme.typography.bodySmall, color = Ink.secondary)
+            }
+            if (gaps.bytesMissing) {
+                Text(stringResource(R.string.collection_note_bytes), style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
+                    modifier = Modifier.padding(top = if (gaps.callsMissing) 6.dp else 0.dp))
+            }
+        }
+    }
 }
 
 /**

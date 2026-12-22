@@ -153,6 +153,22 @@ class MonitorNoticeRulesTest {
         )
     }
 
+    // when the notification's report has to be built again
+
+    @Test
+    fun aQuietBackgroundStretchKeepsTheLastNoticeReport() {
+        // Built for this session at rebuild 7; nothing new came in and the app rebuilt nothing.
+        assertFalse(MonitorNoticeRules.noticeReportDue(changed = false, builtSince = 1_000L, since = 1_000L, builtRebuildAt = 7L, rebuiltAt = 7L))
+    }
+
+    @Test
+    fun newRecordsANewSessionOrARebuiltReportCallForAFreshOne() {
+        assertTrue(MonitorNoticeRules.noticeReportDue(changed = true, builtSince = 1_000L, since = 1_000L, builtRebuildAt = 7L, rebuiltAt = 7L))
+        assertTrue(MonitorNoticeRules.noticeReportDue(changed = false, builtSince = 1_000L, since = 2_000L, builtRebuildAt = 7L, rebuiltAt = 7L))
+        assertTrue(MonitorNoticeRules.noticeReportDue(changed = false, builtSince = 1_000L, since = 1_000L, builtRebuildAt = 6L, rebuiltAt = 7L))
+        assertTrue(MonitorNoticeRules.noticeReportDue(changed = false, builtSince = null, since = 1_000L, builtRebuildAt = -1L, rebuiltAt = 0L))
+    }
+
     // the words
 
     @Test

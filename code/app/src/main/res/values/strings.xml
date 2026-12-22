@@ -215,6 +215,16 @@
     <string name="duration_hours_minutes">%1$dh %2$dm</string>
     <string name="duration_minutes">%1$d min</string>
     <string name="spool_note">Kept on the phone until the app reads it; the oldest records go first when the limit is reached.</string>
+    <string name="settings_profile">Collection profile</string>
+    <string name="settings_profile_desc">Choose how much the monitor collects; a profile that collects less uses less battery and is marked as not collected in the record.</string>
+    <string name="profile_full">Full</string>
+    <string name="profile_standard">Standard</string>
+    <string name="profile_saver">Power saver</string>
+    <string name="profile_note">Every profile collects app access records and reads the connection table at an interval; a connection that starts and ends between two reads can be missed, and shorter intervals see more of them.</string>
+    <string name="profile_standard_missing">What this profile leaves out: per-connection byte counts. Connections are still listed, but sent and received bytes are empty.</string>
+    <string name="profile_saver_missing">What this profile leaves out: call tracing and per-connection byte counts. Data seen only through calls (device IDs, clipboard, the app list) is missing, and sent and received bytes are empty.</string>
+    <string name="collection_note_calls">Call tracing was off for part of this period: data seen only through calls (device IDs, clipboard, the app list) is missing.</string>
+    <string name="collection_note_bytes">Per-connection byte counts were off for part of this period: connections are listed, but sent and received bytes are empty.</string>
     <plurals name="interruptions">
         <item quantity="one">%1$s interruption</item>
         <item quantity="other">%1$s interruptions</item>

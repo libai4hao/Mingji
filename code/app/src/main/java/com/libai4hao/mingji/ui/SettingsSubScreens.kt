@@ -28,6 +28,7 @@ import com.libai4hao.mingji.R
 import com.libai4hao.mingji.ThemeMode
 import com.libai4hao.mingji.data.AppList
 import com.libai4hao.mingji.data.AppSort
+import com.libai4hao.mingji.data.CollectionProfile
 import com.libai4hao.mingji.ui.icons.MingjiIcons
 
 /**
@@ -109,6 +110,46 @@ fun spoolLabel(mb: Int): String = when {
     mb == 0 -> stringResource(R.string.spool_unlimited)
     mb >= 1024 -> "${mb / 1024} GB"
     else -> "$mb MB"
+}
+
+@Composable
+internal fun profileLabel(profile: CollectionProfile): String = stringResource(
+    when (profile) {
+        CollectionProfile.SAVER -> R.string.profile_saver
+        CollectionProfile.STANDARD -> R.string.profile_standard
+        CollectionProfile.FULL -> R.string.profile_full
+    }
+)
+
+/** The collection profile: what the monitor collects, and what the chosen one leaves out. */
+@Composable
+fun ProfileScreen(controller: MonitorController, onBack: () -> Unit) {
+    val state by controller.state.collectAsStateWithLifecycle()
+    SubScreen(stringResource(R.string.settings_profile), onBack) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).selectableGroup(), contentPadding = PaddingValues(16.dp)) {
+            item {
+                Card {
+                    CollectionProfile.entries.forEachIndexed { index, profile ->
+                        if (index > 0) InsetDivider(start = 16.dp)
+                        SelectionRow(profileLabel(profile), selected = state.profile == profile) { controller.setProfile(profile) }
+                    }
+                }
+            }
+            item {
+                Text(stringResource(R.string.profile_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            }
+            val missing = when (state.profile) {
+                CollectionProfile.SAVER -> R.string.profile_saver_missing
+                CollectionProfile.STANDARD -> R.string.profile_standard_missing
+                CollectionProfile.FULL -> null
+            }
+            if (missing != null) item {
+                Text(stringResource(missing), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+        }
+    }
 }
 
 @Composable

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Process
 import android.os.SystemClock
+import androidx.core.content.edit
 import com.libai4hao.mingji.adb.AirModePairingManager
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingState
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingInput
@@ -47,11 +48,13 @@ import com.libai4hao.mingji.data.LogExport
 import com.libai4hao.mingji.data.NetworkUsage
 import com.libai4hao.mingji.data.AppKinds
 import com.libai4hao.mingji.data.AttentionRules
+import com.libai4hao.mingji.data.CollectionProfile
 import com.libai4hao.mingji.data.Freezes
 import com.libai4hao.mingji.data.FreezeWatch
 import com.libai4hao.mingji.data.recordedAppChangeTime
 import com.libai4hao.mingji.probe.PackageChangeFailure
 import com.libai4hao.mingji.probe.ProbeClient
+import com.libai4hao.mingji.probe.ProbeProtocol
 import com.libai4hao.mingji.dns.DomainVpnService
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -129,7 +132,7 @@ class MonitorController(
         val footprint: Footprint? = null,
         val range: Range = Range.SESSION,
         val ledger: Report? = null,
-        val callTracing: Boolean = true,
+        val profile: CollectionProfile = CollectionProfile.DEFAULT,
         /** The session the report covers, or the latest one when the report covers all of them. */
         val session: SessionView? = null,
         val spoolLimitMb: Int = DEFAULT_SPOOL_MB,
@@ -180,7 +183,7 @@ class MonitorController(
         val footprint: Footprint? = null,
         val range: Range = Range.SESSION,
         val ledger: Report? = null,
-        val callTracing: Boolean = true,
+        val profile: CollectionProfile = CollectionProfile.DEFAULT,
         val selected: Long? = null,
         val session: SessionView? = null,
         val spoolLimitMb: Int = DEFAULT_SPOOL_MB,
@@ -222,7 +225,8 @@ class MonitorController(
             context = context, scope = scope, settings = settings, store = store, attentionRules = attentionRules,
             lifecycle = lifecycle, syncState = syncState, local = local, sessionBook = sessionBook,
             reportFlow = reportFlow, networkMethod = { access.method.value == AccessMethod.NETWORK },
-            probeService = probeService, configure = ::configure, pullLiveChanges = ::pullLiveChanges
+            probeService = probeService, configure = ::configure,
+            pullLiveChanges = { service, history -> pullLiveChanges(service, history) }
         )
     }
     private val sessionFlow: MonitorSessionFlow by lazy {
@@ -253,8 +257,9 @@ class MonitorController(
     private var sentConfig: String? = null
 
     private val local = MutableStateFlow(Local(
-        // Call tracing is always on: most kinds of data (device IDs, clipboard, the app list) are seen only by it.
-        callTracing = true,
+        // Everything is collected by default; the collection profile decides what the monitor
+        // traces (call tracing, per-connection bytes) and how often it reads the connection table.
+        profile = CollectionProfile.ofId(settings.getString(KEY_PROFILE, null)),
         spoolLimitMb = settings.getInt(KEY_SPOOL_MB, DEFAULT_SPOOL_MB),
         allowRemovePreinstalled = settings.getBoolean(KEY_ALLOW_REMOVE, false),
         expertMode = settings.getBoolean(KEY_EXPERT, false),
@@ -739,7 +744,7 @@ class MonitorController(
         val problem = lifecycleState.problem?.takeUnless { e.shizuku.ready && it.isShizukuReadiness }
         UiState(pairingState, e.trust, failure, service != null, lifecycleState.busy,
             lifecycleState.awaiting > 0 && service == null, problem, l.footprint, l.range,
-            l.ledger, l.callTracing, l.session, l.spoolLimitMb, l.window, l.spans, l.live, l.liveApps, l.activity, l.shownRange, l.allowRemovePreinstalled, l.expertMode,
+            l.ledger, l.profile, l.session, l.spoolLimitMb, l.window, l.spans, l.live, l.liveApps, l.activity, l.shownRange, l.allowRemovePreinstalled, l.expertMode,
             l.autoRefreeze, l.notices, e.method, ready, e.shizuku, e.root)
     }.stateIn(scope, SharingStarted.Eagerly, UiState())
 
@@ -1004,10 +1009,13 @@ class MonitorController(
 
     /** Starting begins a session; resuming after an interruption continues the open one. */
     private fun openSessionIfNone() {
-        if (!sessionBook.open(System.currentTimeMillis())) return
+        val now = System.currentTimeMillis()
+        if (!sessionBook.open(now)) return
         // Shown as running at once: the first sync imports the system's history and can take a while.
         showSessionChange(opened = true)
         scope.launch(Dispatchers.IO) {
+            // Which data this session is collected with, so a window read later can say what it lacks.
+            recordCollectionNote(local.value.profile, now)
             syncState.withLock { reportFlow.rebuild() }
             refresh()
         }
@@ -1059,8 +1067,10 @@ class MonitorController(
         if (ran) checkFreezes()
     }
 
-    private fun pullLiveChanges(service: com.libai4hao.mingji.probe.IProbeService): Boolean =
-        runCatching { sync.sync(service) }.onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }.getOrDefault(false)
+    /** Pulls what the monitor recorded; with [history] also the system's own access record and counts. */
+    private fun pullLiveChanges(service: com.libai4hao.mingji.probe.IProbeService, history: Boolean = true): Boolean =
+        runCatching { sync.sync(service, history = history) }
+            .onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }.getOrDefault(false)
 
     /** Collecting and storing keep running while the UI is busy moving through older records. */
     internal fun timelineScrolling(owner: Any, scrolling: Boolean) = syncState.timelineScrolling(owner, scrolling)
@@ -1084,7 +1094,39 @@ class MonitorController(
         scope.launch(Dispatchers.IO) { configure(service) }
     }
 
-    private fun probeConfiguration(): String = rules.monitorConfig(local.value.callTracing, local.value.spoolLimitMb,
+    /**
+     * Switches how much the monitor collects. Stored for the next start, applied to a running
+     * monitor at once, and noted in the record so reports over the window say what was not collected.
+     */
+    fun setProfile(profile: CollectionProfile) {
+        if (local.value.profile == profile) return
+        settings.edit { putString(KEY_PROFILE, profile.id) }
+        local.update { it.copy(profile = profile) }
+        val t = System.currentTimeMillis()
+        scope.launch(Dispatchers.IO) {
+            recordCollectionNote(profile, t)
+            refresh()
+        }
+    }
+
+    /** Writes the collection note reports read to say which data was collected from [t] on. */
+    private fun recordCollectionNote(profile: CollectionProfile, t: Long) {
+        runCatching {
+            val db = store.database()
+            db.beginTransaction()
+            try {
+                store.insertMonitorEvent(db, MingjiStore.MonitorEvent(t, ProbeProtocol.COLLECTION_CHANGED, profile.id))
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }.onFailure {
+            android.util.Log.w(TAG, "collection note not written", it)
+            note("collection note not written", it)
+        }
+    }
+
+    private fun probeConfiguration(): String = rules.monitorConfig(local.value.profile, local.value.spoolLimitMb,
         monitoringExclusions.value.toJson())
 
     @Synchronized
@@ -1165,6 +1207,7 @@ class MonitorController(
         const val MONITOR_LOG = "monitor.log"
         const val SHIZUKU_TAG = "MingjiShizuku"
         const val KEY_SPOOL_MB = "spool_limit_mb"
+        const val KEY_PROFILE = "collection_profile"
         const val KEY_ALLOW_REMOVE = "allow_remove_preinstalled"
         const val KEY_EXPERT = "expert_mode"
         const val DEFAULT_SPOOL_MB = 256

@@ -683,6 +683,13 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     override fun monitorEvents(from: Long, to: Long): List<MonitorEvent> =
         buildList { forEachMonitorEvent(from, to) { add(it) } }
 
+    /** The newest note in [state] at or before [atOrBefore], by its time; the row read for a collection profile in effect. */
+    override fun lastMonitorEvent(state: String, atOrBefore: Long): MonitorEvent? =
+        readableDatabase.rawQuery(
+            "SELECT t, state, reason FROM monitor_event WHERE state = ? AND t <= ? ORDER BY t DESC LIMIT 1",
+            arrayOf(state, atOrBefore.toString())
+        ).use { c -> if (c.moveToFirst()) MonitorEvent(c.getLong(0), c.getString(1), c.getString(2)) else null }
+
     /** The notes [monitorEvents] returns, one row at a time. */
     override fun forEachMonitorEvent(from: Long, to: Long, each: (MonitorEvent) -> Unit) {
         readableDatabase.rawQuery(

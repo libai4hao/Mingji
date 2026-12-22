@@ -6,6 +6,10 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- Rebuilding the report while the app is on screen now waits at least fifteen seconds and nineteen times the last rebuild's cost, so a long range no longer spends about a fifth of the time rebuilding.
+- The persistent notification's background update now pulls only the monitor's own records (no dumpsys of the system access history while another app is in use) and rebuilds its report only when new records came in or the app rebuilt it meanwhile.
+- Screen state is now followed through display callbacks, with a poll every 30 seconds behind them; a change a callback missed is recorded and polling falls back to every second.
+- Settings › Monitoring now offers a collection profile: Full (default, unchanged), Standard (no per-connection bytes, connection table every 10 seconds) or Power saver (no call tracing and no per-connection bytes, connection table every 30 seconds). The monitor and export state which kinds of data the profile in effect did not collect.
 - Stopping or restarting monitoring can no longer leave the probe's binder held for the whole stop, and a Perfetto session that will not drain is killed together with the next session it started; quitting waits a bounded time for both, and a Perfetto session that ends with an error is still reported as an incomplete trace.
 - The update manifest is now read only from this repository's own release; a mirror supplies the package alone, since a manifest decides which package is downloaded and which digest is checked. The shipped mirror list therefore names no manifest, and a mirror entry that names no package is refused.
 - Reading an app's APK listing now rejects the whole listing when a name or size entry cannot be read, instead of shortening it and shifting the index a later open relies on; backup identities are compared by their real UTF-8 byte length, and a new backup that cannot be read keeps the previous backup together with the identity it was committed under.

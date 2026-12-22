@@ -6,9 +6,11 @@ package com.libai4hao.mingji.probe
 import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
+import android.view.Display
 import java.lang.reflect.Proxy
 
 /**
@@ -23,7 +25,7 @@ import java.lang.reflect.Proxy
  * getRunningAppProcesses is used rather than getUidImportance: the latter is itself recorded by
  * AppOps as a usage-stats access, so the monitor would show up in its own record.
  */
-internal class UidStates(context: Context) {
+internal class UidStates(private val context: Context) {
     private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     private val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
     private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -48,13 +50,43 @@ internal class UidStates(context: Context) {
         live = runCatching { CUTPOINTS.forEach { listeners += listen(it) } }
             .onFailure { ProbeMain.log("uid importance listener failed: ${it.javaClass.simpleName}") }.isSuccess
         val thread = HandlerThread("screen-state").apply { start() }
-        val handler = Handler(thread.looper)
-        handler.post(object : Runnable {
-            override fun run() {
-                history.recordScreen(System.currentTimeMillis(), screenOn)
-                handler.postDelayed(this, SCREEN_POLL_MS)
+        watchScreen(Handler(thread.looper), history)
+    }
+
+    /**
+     * Keeps the screen state in [history] from display callbacks when the system delivers them, with a
+     * slow poll behind them. A listener the system accepts but never calls is caught by that poll:
+     * the missed change is recorded and the watch drops back to polling every second.
+     */
+    private fun watchScreen(handler: Handler, history: StateHistory) {
+        val watch = ScreenStateWatch()
+        watch.begin(screenOn)
+        val displayManager = runCatching { context.getSystemService(DisplayManager::class.java) }.getOrNull()
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY && watch.callback(screenOn)) {
+                    history.recordScreen(System.currentTimeMillis(), screenOn)
+                }
             }
-        })
+        }
+        var listening = displayManager != null && runCatching { displayManager.registerDisplayListener(listener, handler) }
+            .onFailure { ProbeMain.log("display listener failed: ${it.javaClass.simpleName}") }.isSuccess
+        watch.listenerRegistered(listening)
+        val tick = object : Runnable {
+            override fun run() {
+                val state = screenOn
+                val poll = watch.poll(state)
+                if (poll.record) history.recordScreen(System.currentTimeMillis(), state)
+                if (!poll.listenerReliable && listening) {
+                    runCatching { displayManager?.unregisterDisplayListener(listener) }
+                    listening = false
+                }
+                handler.postDelayed(this, poll.nextDelayMs)
+            }
+        }
+        handler.postDelayed(tick, ScreenStateWatch.POLL_MS)
     }
 
     /** The uid's state at [t], from the history when it covers [t]. */
@@ -135,7 +167,6 @@ internal class UidStates(context: Context) {
 
     private companion object {
         const val CACHE_MS = 2_000L
-        const val SCREEN_POLL_MS = 1_000L
         /** How far apart an access event and the access AppOps recorded may be to be the same one. */
         const val MATCH_MS = 10_000L
         /** AppOpsManager.OP_FLAGS_ALL: self, proxy and proxied accesses alike. */

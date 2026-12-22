@@ -51,9 +51,14 @@ internal class MonitorNoticeFlow(
     private val networkMethod: () -> Boolean,
     private val probeService: () -> IProbeService?,
     private val configure: (IProbeService) -> Unit,
-    private val pullLiveChanges: (IProbeService) -> Boolean
+    /** Pulls the monitor's own records; the flag also reads the system's access record and counts. */
+    private val pullLiveChanges: (IProbeService, Boolean) -> Boolean
 ) {
     private val power = context.getSystemService(PowerManager::class.java)
+
+    /** The session and the last report rebuild the notice's report was built for. */
+    private var builtSince: Long? = null
+    private var builtRebuildAt: Long = -1L
 
     fun setNoticePersistent(on: Boolean) = setNotices(local.value.notices.copy(persistent = on))
 
@@ -169,17 +174,28 @@ internal class MonitorNoticeFlow(
         val service = probeService() ?: return
         val started = System.currentTimeMillis()
         syncState.withLock {
-            if (!lifecycle.appVisible) {
+            // In the background only the monitor's own spool is read: no dumpsys of the system's
+            // access record while the user is in another app.
+            val changed = if (!lifecycle.appVisible) {
                 configure(service)
-                syncState.markLivePulled(pullLiveChanges(service))
+                val pulled = pullLiveChanges(service, false)
+                syncState.markLivePulled(pulled)
+                pulled
+            } else false
+            // A quiet stretch rebuilds nothing: only new records, a new session or a report the app
+            // rebuilt meanwhile call for a fresh one. The summary counts what is in the report, so
+            // holding the last one while nothing came in shows the same figures.
+            if (MonitorNoticeRules.noticeReportDue(changed, builtSince, since, builtRebuildAt, syncState.rebuiltAt)) {
+                builtSince = since
+                builtRebuildAt = syncState.rebuiltAt
+                val report = reportFlow.sessionReport(since)
+                val notices = local.value.notices
+                if (notices.summary) {
+                    val summary = NoticeSummary.of(report, System.currentTimeMillis())
+                    MonitorNotificationService.update(context, since) { it.copy(summary = summary) }
+                }
+                if (notices.alerts) alert(since, report)
             }
-            val report = reportFlow.sessionReport(since)
-            val notices = local.value.notices
-            if (notices.summary) {
-                val summary = NoticeSummary.of(report, System.currentTimeMillis())
-                MonitorNotificationService.update(context, since) { it.copy(summary = summary) }
-            }
-            if (notices.alerts) alert(since, report)
         }
         // A long session costs more to summarize; give the phone a breather in proportion.
         lifecycle.setNoticeInterval(maxOf(NOTICE_INTERVAL_MS, (System.currentTimeMillis() - started) * 20))

@@ -190,6 +190,10 @@ internal fun HomeScreen(
             Box(Modifier.padding(top = RANGE_GAP)) { AttentionCard(ledger.attention, onOpenAttention, activity) }
         }
 
+        if (ledger.collection.any) item(key = "collection-note") {
+            CollectionNotice(ledger.collection, Modifier.padding(top = RANGE_GAP))
+        }
+
         item {
             ViewTabs(
                 HomeView.entries.map { stringResource(it.label) },

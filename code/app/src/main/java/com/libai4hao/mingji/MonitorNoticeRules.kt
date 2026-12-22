@@ -53,6 +53,14 @@ internal object MonitorNoticeRules {
     ): Boolean = !network && persistentOn && hasOpenSession && !running && !stopping &&
         shownSince != null && shownSince == openStart
 
+    /**
+     * Whether the notification's report has to be built again: new records came in, the open session
+     * changed, or the app rebuilt the report on show meanwhile. A quiet stretch in the background
+     * leaves the last report standing: the summary counts what the report holds, nothing time-bound.
+     */
+    fun noticeReportDue(changed: Boolean, builtSince: Long?, since: Long, builtRebuildAt: Long, rebuiltAt: Long): Boolean =
+        changed || builtSince != since || builtRebuildAt != rebuiltAt
+
     /** What the interruption notice says about the problem that left the monitor away. */
     fun interruptionMessage(problem: Problem?): Int = when (problem) {
         Problem.NETWORK_UNAVAILABLE -> R.string.network_adb_unavailable

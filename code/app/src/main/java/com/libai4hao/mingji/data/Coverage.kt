@@ -52,6 +52,9 @@ object Coverage {
             if (e.t > until) continue
             // A note that the spool's epoch changed says nothing about the monitor running or not.
             if (e.state == EPOCH_CHANGED) continue
+            // A note that a collection profile took effect says which data was collected from then
+            // on, not whether the monitor ran: neither covered time nor an interruption.
+            if (e.state == ProbeProtocol.COLLECTION_CHANGED) continue
             // The monitor usually starts just before the session opens: it was running at the start.
             if (e.t < start) {
                 if (start - e.t <= MAX_GAP_MS && e.state != "lost") { last = start; stopped = e.state == "stop" }

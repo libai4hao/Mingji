@@ -223,6 +223,27 @@ class CoverageTest {
         assertEquals(300_000L, beforeStart.coveredMs)
     }
 
+    @Test fun aCollectionProfileNoteSaysNothingAboutWhetherTheMonitorRan() {
+        // The app notes which collection profile took effect; it is neither a heartbeat to lean on
+        // nor an interruption, and does not move the covered time.
+        val r = compute(
+            0, 900_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(300_000, "alive"), note(310_000, ProbeProtocol.COLLECTION_CHANGED, "saver"),
+            note(320_000, ProbeProtocol.COLLECTION_CHANGED, "full"), note(600_000, "alive"), note(900_000, "stop")
+        )
+        assertEquals(900_000L, r.coveredMs)
+        assertEquals(0, r.interruptions)
+        assertEquals(0, r.traceGaps)
+        assertEquals(0, r.procGaps)
+        // A lone profile note past the last heartbeat is not a heartbeat either: the monitor was gone.
+        val late = compute(
+            0, 900_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(100_000, "alive"), note(700_000, ProbeProtocol.COLLECTION_CHANGED, "full"),
+            note(900_000, "stop")
+        )
+        assertEquals(1, late.interruptions)
+    }
+
     @Test fun aSessionWithNoNotesCoversNothing() {
         val r = compute(0, 900_000, now = Long.MAX_VALUE)
         assertEquals(0L, r.coveredMs)
