@@ -141,6 +141,67 @@ class EventSpoolTest {
         assertEquals(listOf("a"), spool.read(page.getLong("epoch") + 1, 99, 10).eventNames())
     }
 
+    @Test fun pagingThroughALargeSegmentContinuesInsteadOfRescanningIt() {
+        val spool = spool()
+        for (i in 1..30) spool.append(event("e$i"))
+
+        val first = spool.read(0, 0, 10)
+        assertEquals((1..10).map { "e$it" }, first.eventNames())
+        assertTrue(first.getBoolean("more"))
+        // 10 events added and the next line looked at to know there is more.
+        assertEquals(11, spool.scannedLines)
+
+        val second = spool.read(first.getLong("epoch"), first.eventSequences().last(), 10)
+        assertEquals((11..20).map { "e$it" }, second.eventNames())
+        assertEquals(11, spool.scannedLines)
+        assertEquals(1, segments().size)
+
+        val third = spool.read(first.getLong("epoch"), second.eventSequences().last(), 10)
+        assertEquals((21..30).map { "e$it" }, third.eventNames())
+        assertFalse(third.getBoolean("more"))
+        assertEquals(10, spool.scannedLines)
+    }
+
+    @Test fun aCursorMovedBackRescansTheSegmentFromItsStart() {
+        val spool = spool()
+        for (i in 1..30) spool.append(event("e$i"))
+        val page = spool.read(0, 0, 20)
+        val epoch = page.getLong("epoch")
+
+        // The app asks again from an earlier cursor than the cached position covers.
+        val earlier = spool.read(epoch, 5, 10)
+        assertEquals((6..15).map { "e$it" }, earlier.eventNames())
+        assertTrue(earlier.getBoolean("more"))
+        // 5 skipped lines, 10 added and one looked at.
+        assertEquals(16, spool.scannedLines)
+    }
+
+    @Test fun eventsAppendedAfterAPageAreReadFromWhereItStopped() {
+        val spool = spool()
+        for (i in 1..5) spool.append(event("e$i"))
+        val page = spool.read(0, 0, 10)
+        assertEquals(5, page.eventNames().size)
+
+        for (i in 6..8) spool.append(event("e$i"))
+        val next = spool.read(page.getLong("epoch"), page.eventSequences().last(), 10)
+        assertEquals(listOf("e6", "e7", "e8"), next.eventNames())
+        assertFalse(next.getBoolean("more"))
+        assertEquals(3, spool.scannedLines)
+    }
+
+    @Test fun aDeletedSegmentLeavesNothingThatChangesTheNextRead() {
+        val spool = spool(segmentBytes = 1)
+        for (name in listOf("a", "b", "c")) spool.append(event(name))
+        val first = spool.read(0, 0, 1)
+        val second = spool.read(first.getLong("epoch"), first.eventSequences().last(), 10)
+        assertEquals(listOf("b", "c"), second.eventNames())
+        // events-1 was deleted with the read above; the older segment's cached position does not
+        // make the next read skip or repeat anything.
+        val third = spool.read(first.getLong("epoch"), second.eventSequences().last(), 10)
+        assertTrue(third.eventNames().isEmpty())
+        assertFalse(third.getBoolean("more"))
+    }
+
     // Free space is always given: a test that asked the host disk would change meaning on a full machine.
     private fun spool(segmentBytes: Long = 1024 * 1024, usable: Long = Long.MAX_VALUE) =
         EventSpool(directory.root, segmentBytes) { usable }

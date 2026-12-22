@@ -493,8 +493,10 @@ class MonitorController(
         packages = { shellPackages() },
         autoRefreeze = { local.value.autoRefreeze },
         canFreeze = { pkg -> managedNow(pkg)?.actions?.contains(ManageAction.DISABLE) == true },
+        unconfirmedUnfreezeAt = { pkg -> store.latestUnconfirmedUnfreeze(pkg) },
         shellListStale = { catalog.invalidateAge() },
-        record = { t, uid, pkg, event -> store.insertPackageEvent(t, uid, pkg, event) }
+        record = { t, uid, pkg, event -> store.insertPackageEvent(t, uid, pkg, event) },
+        audit = { row -> store.insertUserAction(row) }
     )
 
     private val manageFlow = MonitorManageFlow(
@@ -537,7 +539,16 @@ class MonitorController(
      */
     private suspend fun checkFreezes() {
         val service = probeService() ?: return
-        val lapsed = freezeWatch.check { pkg -> changePackage(service, pkg, ManageAction.DISABLE)?.optBoolean("ok") == true }
+        val lapsed = freezeWatch.check { pkg ->
+            val response = changePackage(service, pkg, ManageAction.DISABLE)
+            val ok = response?.optBoolean("ok") == true
+            FreezeWatch.Refreeze(
+                ok = ok,
+                result = if (ok) ManageStatus.DISABLED.name else manageStatusFor(response?.optString("failure")).name,
+                identity = response?.let { Management.recordedIdentity(it.optBoolean("root")) },
+                detail = ManageAnswers.detailOf(response)
+            )
+        }
         if (lapsed.isEmpty()) return
         android.util.Log.i(TAG, "freezes lapsed: ${lapsed.size}")
         appsChanged()

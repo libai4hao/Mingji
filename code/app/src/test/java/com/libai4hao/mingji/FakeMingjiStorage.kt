@@ -76,7 +76,14 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
     }
 
     override fun userActions(from: Long, to: Long, pkg: String?): List<MingjiStore.UserAction> =
-        userActionRows.filter { it.t in from..to && (pkg == null || it.pkg == pkg) }.sortedBy { it.t }
+        userActionRows.filter { it.ok && !it.auto && it.t in from..to && (pkg == null || it.pkg == pkg) }
+            .sortedBy { it.t }
+
+    override fun latestUnconfirmedUnfreeze(pkg: String): Long? =
+        userActionRows.filter {
+            it.pkg == pkg && !it.ok && it.action == com.libai4hao.mingji.data.ManageAction.ENABLE.id &&
+                it.result == com.libai4hao.mingji.probe.PackageChangeFailure.UNVERIFIED.name
+        }.maxOfOrNull { it.t }
 
     override fun managementLog(from: Long, to: Long, pkg: String?, uid: Int?): List<MingjiStore.UserAction> =
         userActionRows.filter { it.t in from..to && (pkg == null || it.pkg == pkg) && (uid == null || it.uid == uid) }

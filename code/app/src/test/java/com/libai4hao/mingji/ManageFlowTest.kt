@@ -155,7 +155,7 @@ class ManageFlowTest {
             onState = { _, checkRunning ->
                 stateReads++
                 assertFalse(checkRunning)
-                """{"installed":true,"enabled":false,"suspended":false}"""
+                """{"installed":true,"enabled":2,"suspended":false}"""
             }
         )
         val result = controller.manage(pkg, ManageAction.DISABLE)
@@ -174,7 +174,7 @@ class ManageFlowTest {
             onManage = { _, _ -> throw IllegalStateException("monitor died") },
             onState = { _, _ ->
                 stateReads++
-                """{"installed":true,"enabled":true,"suspended":false}"""
+                """{"installed":true,"enabled":0,"suspended":false}"""
             }
         )
         val result = controller.manage(pkg, ManageAction.DISABLE)

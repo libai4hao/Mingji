@@ -21,6 +21,13 @@ object ProbeProtocol {
      * the monitor ran, so the coverage walk leaves it out of its arithmetic and counts it apart.
      */
     const val TRACE_GAP = "trace"
+    /**
+     * A note with this state says watching process starts broke off (the event log reader ended)
+     * and is being restarted: process starts in this stretch are missing. Like [TRACE_GAP] it says
+     * nothing about whether the monitor ran, so the coverage walk leaves it out of its arithmetic
+     * and counts it apart.
+     */
+    const val PROC_GAP = "proc"
     /** On an alive note: the device slept since the previous note, so the gap is not an interruption. */
     const val ALIVE_AFTER_SLEEP = "slept"
     const val SHELL_UID = 2000

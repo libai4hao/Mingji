@@ -160,6 +160,9 @@ fun SessionsScreen(controller: MonitorController, onBack: () -> Unit, onChosen: 
                                 s.coverage.traceGaps.takeIf { it > 0 }?.let {
                                     pluralStringResource(R.plurals.trace_gaps, it, formatCount(it.toLong()))
                                 },
+                                s.coverage.procGaps.takeIf { it > 0 }?.let {
+                                    pluralStringResource(R.plurals.proc_gaps, it, formatCount(it.toLong()))
+                                },
                                 if (s.coverage.partialTrace) stringResource(R.string.session_partial_trace) else null
                             ).joinToString(" · "),
                             leading = { IconTile(MingjiIcons.History) },

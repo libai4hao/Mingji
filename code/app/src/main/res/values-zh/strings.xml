@@ -222,6 +222,9 @@
     <plurals name="trace_gaps">
         <item quantity="other">调用记录中断 %1$s 次</item>
     </plurals>
+    <plurals name="proc_gaps">
+        <item quantity="other">进程启动记录中断 %1$s 次</item>
+    </plurals>
     <string name="section_timeline">时间轴</string>
     <string name="service_unpaired">无线调试未配对</string>
     <string name="service_repair">无线调试需要重新配对</string>
@@ -1152,6 +1155,7 @@
     <string name="setup_prep_other">重启后需保持所选连接方式可用；明迹会尝试自动恢复监测。</string>
     <string name="monitor_health_ok">本次会话无中断，监测运行中</string>
     <string name="monitor_health_trace">本次会话部分调用记录中断，监测时长不受影响</string>
+    <string name="monitor_health_proc">本次会话部分进程启动记录中断，监测时长不受影响</string>
     <string name="monitor_health_interrupted">本次会话中断次数：%1$d（只计入实际覆盖时长）</string>
     <string name="interrupted_wireless_hint">常见原因：Wi‑Fi 已断开或切换、无线调试被系统关闭，或调试服务被回收。恢复前请确认已连接 Wi‑Fi 并打开无线调试。</string>
     <string name="interrupted_wireless_hint_usb">仅开启无线调试时，断开或切换 Wi‑Fi 可能让系统关闭调试服务并结束监测。恢复前请确认 Wi‑Fi 和无线调试已打开；同时开启 USB 调试可避免这种中断。</string>

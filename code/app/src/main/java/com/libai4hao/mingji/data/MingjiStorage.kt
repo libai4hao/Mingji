@@ -26,6 +26,11 @@ interface MingjiStorage {
 
     fun insertUserAction(a: MingjiStore.UserAction)
     fun insertPackageEvent(t: Long, uid: Int, pkg: String, event: MingjiStore.PackageEvent)
+    /**
+     * When [pkg]'s newest unfreeze attempt whose result was not confirmed was made, or null when there
+     * is none; a freeze watch reads it so an automatic refreeze does not undo the user's unfreeze.
+     */
+    fun latestUnconfirmedUnfreeze(pkg: String): Long?
     fun userActions(from: Long, to: Long = Long.MAX_VALUE, pkg: String? = null): List<MingjiStore.UserAction>
     fun managementLog(from: Long, to: Long = Long.MAX_VALUE, pkg: String? = null, uid: Int? = null): List<MingjiStore.UserAction>
     fun managementLogPage(limit: Int, offset: Int): List<MingjiStore.UserAction>

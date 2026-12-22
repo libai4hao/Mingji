@@ -21,10 +21,12 @@ internal class EventLogWatcher(
     init { isDaemon = true }
     @Volatile private var finishing = false
     @Volatile private var child: Process? = null
+    /** When the last gap note was written, by the wall clock; 0 before the first one. */
+    private var lastGapAt = 0L
 
     override fun run() {
         while (!finishing) {
-            runCatching {
+            val ended = runCatching {
                 val process = ProcessBuilder(COMMAND).redirectErrorStream(true).start()
                 child = process
                 register(process)
@@ -35,12 +37,34 @@ internal class EventLogWatcher(
                     unregister(process)
                     process.destroy()
                 }
-            }.onFailure { if (!finishing) ProbeMain.log("event log watch failed: ${it.javaClass.simpleName}") }
-            if (!finishing) try {
-                sleep(30_000)
-            } catch (_: InterruptedException) {
-                return
+            }.exceptionOrNull()
+            if (!finishing) {
+                if (ended != null) ProbeMain.log("event log watch failed: ${ended.javaClass.simpleName}")
+                noteGap(ended)
+                try {
+                    sleep(30_000)
+                } catch (_: InterruptedException) {
+                    return
+                }
             }
+        }
+    }
+
+    /**
+     * Notes in the spool that process starts are not being watched until the event log is read
+     * again, so a missing stretch of starts can be told from a quiet phone. Throttled like the
+     * tracer's gap notes: a watcher that keeps failing writes one a minute at most.
+     */
+    private fun noteGap(error: Throwable?) {
+        val now = System.currentTimeMillis()
+        if (!gapNoteDue(now, lastGapAt)) return
+        lastGapAt = now
+        ignoringFailure {
+            spool.append(JSONObject()
+                .put("kind", "monitor")
+                .put("state", ProbeProtocol.PROC_GAP)
+                .put("reason", error?.javaClass?.simpleName ?: "event log ended")
+                .put("t", now))
         }
     }
 
@@ -73,6 +97,13 @@ internal class EventLogWatcher(
     companion object {
         /** Starts from new entries only; history before the monitor started is not replayed. */
         val COMMAND = listOf("logcat", "-b", "events", "-v", "epoch", "-T", "1", "am_proc_start:I", "*:S")
+
+        /** How often at most a watcher that keeps failing writes a [ProbeProtocol.PROC_GAP] note. */
+        internal const val GAP_NOTE_INTERVAL_MS = 60_000L
+
+        /** True when a gap note may be written at [now] after the previous one at [lastAt] (0: none yet). */
+        internal fun gapNoteDue(now: Long, lastAt: Long): Boolean =
+            lastAt == 0L || now - lastAt >= GAP_NOTE_INTERVAL_MS
 
         // "1794279187.669  639  677 I am_proc_start: [0,3599,10150,com.example,service,{com.example/.Sync}]"
         // Newer builds append the result after the component, as in "...{com.example/.Sync},NULL]".

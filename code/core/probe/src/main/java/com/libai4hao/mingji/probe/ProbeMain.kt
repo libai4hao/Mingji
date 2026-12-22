@@ -104,10 +104,13 @@ object ProbeMain {
             watchReoffer(dataDirectory, handler) {
                 // A start while this one has stopped recording is for a new monitor: leave it the lock.
                 if (!service.isRecording) exit(0, "stopped; a new start takes over")
-                if (!service.isAttached) {
-                    log("asked to offer again")
-                    offer.offerUntilAttached()
-                }
+                // The app only starts a monitor when it has none adopted, so its asking means this
+                // side's attachment is stale (the greeting may have arrived after the app gave up
+                // waiting): drop it and offer again even if a greeting was sent. An offer skipped
+                // here would leave both sides waiting on each other until the app process ends.
+                log("asked to offer again; offering anew")
+                service.dropAttachment()
+                offer.offerUntilAttached()
             }
             offer.offerUntilAttached()
             // The heartbeat is due by the wall clock, not by a delay: uptimeMillis does not advance

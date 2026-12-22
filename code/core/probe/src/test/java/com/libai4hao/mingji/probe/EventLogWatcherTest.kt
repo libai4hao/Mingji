@@ -60,4 +60,17 @@ class EventLogWatcherTest {
     fun aStartWhoseNumbersDoNotParseIsDroppedRatherThanThrown() {
         assertNull(parse("1794279187.669  639  677 I am_proc_start: [0,x,10150,com.example,service,{com.example/.S}]"))
     }
+
+    @Test
+    fun gapNotesAreThrottledToOnceAMinute() {
+        // The first failure always notes the gap; a watcher that keeps failing waits out the interval.
+        assertEquals(true, EventLogWatcher.gapNoteDue(now = 1_000_000, lastAt = 0))
+        assertEquals(false, EventLogWatcher.gapNoteDue(now = 1_000_000, lastAt = 1_000_000))
+        assertEquals(false, EventLogWatcher.gapNoteDue(
+            now = 1_000_000 + EventLogWatcher.GAP_NOTE_INTERVAL_MS - 1, lastAt = 1_000_000
+        ))
+        assertEquals(true, EventLogWatcher.gapNoteDue(
+            now = 1_000_000 + EventLogWatcher.GAP_NOTE_INTERVAL_MS, lastAt = 1_000_000
+        ))
+    }
 }

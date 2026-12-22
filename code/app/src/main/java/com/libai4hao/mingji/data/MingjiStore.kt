@@ -11,6 +11,7 @@ import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.content.edit
 import com.libai4hao.mingji.probe.MonitoringExclusions
+import com.libai4hao.mingji.probe.PackageChangeFailure
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.io.IOException
@@ -125,6 +126,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         if (oldVersion < 11) indexRecordTimes(db)
         if (oldVersion < 12) addUserActionAudit(db)
         if (oldVersion < 13) addUserActionRequestAndOptions(db)
+        if (oldVersion < 14) addUserActionAuto(db)
     }
 
     /**
@@ -518,13 +520,20 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         addColumn(db, "user_action", "reset_updates", "INTEGER")
     }
 
+    /** Marks an attempt the app made without the user asking here: the automatic refreeze after a lapse. */
+    private fun addUserActionAuto(db: SQLiteDatabase) {
+        addColumn(db, "user_action", "auto", "INTEGER")
+    }
+
     /**
      * A management record of an app: something the user did to it from here (disable, enable,
      * uninstall, remove, restore and so on), or, from [insertPackageEvent], an [PackageEvent] seen after.
      * [ok] is false for an attempt that failed or did not run; [result] names how it ended, [identity]
      * who ran it (shell or root), [scope] how far it reached (this user or the whole phone), and
      * [detail] holds any evidence or output the phone gave back. [requested] is the action asked for
-     * when it differs from what took effect; [keepData] and [resetUpdates] are the choices made for it.
+     * when it differs from what took effect; [keepData] and [resetUpdates] are the choices made for it;
+     * [auto] marks an attempt made without the user asking here (the automatic refreeze after a lapse),
+     * which the audit keeps like any other but the app timeline does not show as the user's own act.
      */
     data class UserAction(
         val t: Long, val uid: Int, val pkg: String, val action: String,
@@ -535,7 +544,8 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         val detail: String? = null,
         val requested: String? = null,
         val keepData: Boolean? = null,
-        val resetUpdates: Boolean? = null
+        val resetUpdates: Boolean? = null,
+        val auto: Boolean = false
     )
 
     /** Seen about an app frozen from here, without the user asking here. */
@@ -554,6 +564,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
             put("requested", a.requested)
             put("keep_data", a.keepData?.let { if (it) 1 else 0 })
             put("reset_updates", a.resetUpdates?.let { if (it) 1 else 0 })
+            put("auto", if (a.auto) 1 else 0)
         })
         recordedIdentities.clear()
     }
@@ -564,12 +575,17 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         })
     }
 
-    /** The user's actions that took effect and the [PackageEvent]s in [from]..[to], oldest first; the event's id stands as the action. */
+    /**
+     * The user's actions that took effect and the [PackageEvent]s in [from]..[to], oldest first; the
+     * event's id stands as the action. An attempt the app made on its own ([UserAction.auto]) is not
+     * the user's act and is left to [managementLog]: a lapsed freeze looks like a freeze whether an
+     * automatic refreeze worked or not.
+     */
     override fun userActions(from: Long, to: Long, pkg: String?): List<UserAction> {
         val where = "t >= ? AND t <= ?" + (if (pkg != null) " AND pkg = ?" else "")
         val args = listOfNotNull(from.toString(), to.toString(), pkg)
         return readableDatabase.rawQuery(
-            "SELECT t, uid, pkg, action FROM user_action WHERE ok = 1 AND $where UNION ALL " +
+            "SELECT t, uid, pkg, action FROM user_action WHERE ok = 1 AND COALESCE(auto, 0) = 0 AND $where UNION ALL " +
                 "SELECT t, uid, pkg, event FROM package_event WHERE $where ORDER BY t",
             (args + args).toTypedArray()
         ).use { c -> buildList { while (c.moveToNext()) add(UserAction(c.getLong(0), c.getInt(1), c.getString(2), c.getString(3))) } }
@@ -588,7 +604,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         }
         val args = listOfNotNull(from.toString(), to.toString(), pkg, uid?.toString())
         return readableDatabase.rawQuery(
-            "SELECT t, uid, pkg, action, ok, result, identity, scope, detail, requested, keep_data, reset_updates " +
+            "SELECT t, uid, pkg, action, ok, result, identity, scope, detail, requested, keep_data, reset_updates, auto " +
                 "FROM user_action WHERE $where ORDER BY t, rowid",
             args.toTypedArray()
         ).use { c -> buildList { while (c.moveToNext()) add(c.readManagementRow()) } }
@@ -601,18 +617,31 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     override fun managementLogPage(limit: Int, offset: Int): List<UserAction> {
         if (limit <= 0 || offset < 0) return emptyList()
         return readableDatabase.rawQuery(
-            "SELECT t, uid, pkg, action, ok, result, identity, scope, detail, requested, keep_data, reset_updates " +
+            "SELECT t, uid, pkg, action, ok, result, identity, scope, detail, requested, keep_data, reset_updates, auto " +
                 "FROM user_action ORDER BY t DESC, rowid DESC LIMIT ? OFFSET ?",
             arrayOf(limit.toString(), offset.toString())
         ).use { c -> buildList { while (c.moveToNext()) add(c.readManagementRow()) } }
     }
+
+    /**
+     * When [pkg]'s newest unfreeze attempt whose result was not confirmed (ok = 0, result
+     * [PackageChangeFailure.UNVERIFIED]) was made, or null when every unfreeze was confirmed one way
+     * or the other. Such an attempt may have taken effect while the record still shows the app frozen,
+     * so the freeze watch does not refreeze the app on its own.
+     */
+    override fun latestUnconfirmedUnfreeze(pkg: String): Long? =
+        readableDatabase.rawQuery(
+            "SELECT MAX(t) FROM user_action WHERE pkg = ? AND ok = 0 AND action = ? AND result = ?",
+            arrayOf(pkg, ManageAction.ENABLE.id, PackageChangeFailure.UNVERIFIED.name)
+        ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
 
     private fun Cursor.readManagementRow() = UserAction(
         getLong(0), getInt(1), getString(2), getString(3),
         ok = getInt(4) != 0, result = getString(5), identity = getString(6),
         scope = getString(7), detail = getString(8), requested = getString(9),
         keepData = if (isNull(10)) null else getInt(10) != 0,
-        resetUpdates = if (isNull(11)) null else getInt(11) != 0
+        resetUpdates = if (isNull(11)) null else getInt(11) != 0,
+        auto = getInt(12) != 0
     )
 
     private fun createSessionTables(db: SQLiteDatabase) {
@@ -920,7 +949,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     private companion object {
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
-        const val VERSION = 13
+        const val VERSION = 14
         const val KEY_KEPT_DATABASE = "kept_database_notice"
         /** Held while checking for, setting aside and opening the database: two helpers must not race. */
         private val databaseOpenLock = Any()

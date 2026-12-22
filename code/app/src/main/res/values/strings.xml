@@ -227,6 +227,10 @@
         <item quantity="one">%1$s break in the call records</item>
         <item quantity="other">%1$s breaks in the call records</item>
     </plurals>
+    <plurals name="proc_gaps">
+        <item quantity="one">%1$s break in watching process starts</item>
+        <item quantity="other">%1$s breaks in watching process starts</item>
+    </plurals>
     <string name="section_timeline">Timeline</string>
     <string name="service_unpaired">Wireless debugging not paired</string>
     <string name="service_repair">Wireless debugging needs pairing again</string>
@@ -1163,6 +1167,7 @@
     <string name="setup_prep_other">Keep the connection you chose available after a restart; Mingji will try to resume monitoring automatically.</string>
     <string name="monitor_health_ok">No interruptions in this session; monitoring is running</string>
     <string name="monitor_health_trace">Some call records were missed this session; monitoring time is unaffected</string>
+    <string name="monitor_health_proc">Some process starts were missed this session; monitoring time is unaffected</string>
     <string name="monitor_health_interrupted">Interruptions this session: %1$d (only covered time is counted)</string>
     <string name="interrupted_wireless_hint">Common causes: Wi‑Fi was disconnected or switched, Wireless debugging was turned off by the system, or the debugging service was stopped. Make sure Wi‑Fi and Wireless debugging are on before resuming.</string>
     <string name="interrupted_wireless_hint_usb">With only Wireless debugging on, leaving or switching Wi‑Fi can let the system turn off the debugging service and end monitoring. Make sure Wi‑Fi and Wireless debugging are on; turning on USB debugging as well avoids this interruption.</string>

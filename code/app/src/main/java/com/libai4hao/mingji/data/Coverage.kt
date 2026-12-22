@@ -14,7 +14,8 @@ import com.libai4hao.mingji.probe.ProbeProtocol
  * the same silence, so the monitor ending by itself when its APK is replaced — and coming back at
  * once — is a handover, not a break. A note that the tracer broke ([ProbeProtocol.TRACE_GAP]) is
  * neither: the monitor kept running, only its calls are missing for that session, so it is counted
- * on its own.
+ * on its own. A note that watching process starts broke off ([ProbeProtocol.PROC_GAP]) is counted
+ * apart in the same way: process starts are missing, the monitor itself kept running.
  */
 object Coverage {
     /** Heartbeats come every five minutes; one and a half periods of silence is a gap. */
@@ -25,7 +26,9 @@ object Coverage {
         val coveredMs: Long, val interruptions: Int, val lostEvents: Long,
         val lastSeen: Long?, val partialTrace: Boolean = false, val spans: List<LongRange> = emptyList(),
         /** Breaks in the tracing itself, where calls are missing while the monitor kept running. */
-        val traceGaps: Int = 0
+        val traceGaps: Int = 0,
+        /** Breaks in watching process starts, where starts are missing while the monitor kept running. */
+        val procGaps: Int = 0
     )
 
     /** [events] may begin up to [MAX_GAP_MS] before [start]. */
@@ -38,6 +41,7 @@ object Coverage {
         var stopped = false
         var partialTrace = false
         var traceGaps = 0
+        var procGaps = 0
         val spans = ArrayList<LongRange>()
         fun run(from: Long, to: Long) {
             covered += to - from
@@ -56,6 +60,8 @@ object Coverage {
             // A tracer break says the calls of one session are missing, not that the monitor was gone:
             // it is counted apart and changes neither the covered time nor the interruptions.
             if (e.state == ProbeProtocol.TRACE_GAP) { traceGaps++; continue }
+            // A break in watching process starts says starts are missing while the monitor ran: same.
+            if (e.state == ProbeProtocol.PROC_GAP) { procGaps++; continue }
             if (e.state == "lost") { lost += e.reason?.toLongOrNull() ?: 0L; continue }
             val previous = last
             when {
@@ -76,6 +82,6 @@ object Coverage {
         // Still running: the time since the last note counts while it is recent.
         val tail = last
         if (end == null && tail != null && !stopped && now - tail <= MAX_GAP_MS) run(tail, now)
-        return Result(covered, interruptions, lost, last, partialTrace, spans, traceGaps)
+        return Result(covered, interruptions, lost, last, partialTrace, spans, traceGaps, procGaps)
     }
 }

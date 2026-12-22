@@ -5,7 +5,10 @@ package com.libai4hao.mingji.probe
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.RandomAccessFile
 
 /**
@@ -78,27 +81,95 @@ internal class EventSpool(
     /**
      * Events after [after], oldest first, at most [max]. [after] is what the app has stored, so
      * segments that end at or before it are deleted. "first" is the oldest sequence still kept.
+     *
+     * Each segment remembers where its last page stopped ([ScanMark]), so paging through an 8 MB
+     * segment continues from there instead of parsing its lines again from the start for every page.
+     * The mark is used only while the file still holds at least that many bytes and the cursor did
+     * not move back before what the mark already covered; otherwise the segment is read from its
+     * start. A mark left for a deleted segment is dropped on the next read.
      */
     @Synchronized
     fun read(knownEpoch: Long, cursor: Long, max: Int): JSONObject {
         val after = cursor.takeIf { knownEpoch == epoch && it in 0..seq } ?: 0L
         val all = segments()
         all.zipWithNext().forEach { (segment, next) -> if (firstSequence(next) - 1 <= after) segment.delete() }
+        val kept = all.filter { it.exists() }
+        val keptNames = kept.mapTo(HashSet()) { it.name }
+        scanMarks.keys.retainAll(keptNames)
         val events = JSONArray()
         var more = false
-        for (file in segments()) {
-            file.useLines { lines ->
-                for (line in lines) {
-                    val event = runCatching { JSONObject(line) }.getOrNull() ?: continue
-                    if (event.optLong("seq") <= after) continue
-                    if (events.length() >= max) { more = true; break }
-                    events.put(event)
+        scannedLines = 0
+        for (file in kept) {
+            val mark = scanMarks[file.name]
+            val from = mark?.takeIf { it.offset <= file.length() && after >= it.consumedSeq }?.offset ?: 0L
+            var pos = from
+            var lastSeq = after
+            forEachLine(file, from) { line, end ->
+                scannedLines++
+                val event = runCatching { JSONObject(line) }.getOrNull()
+                if (event == null) {
+                    pos = end
+                    return@forEachLine true
                 }
+                val seq = event.optLong("seq")
+                if (seq <= after) {
+                    pos = end
+                    return@forEachLine true
+                }
+                if (events.length() >= max) {
+                    // Stop before this line: pos stays at the end of the last event added, so the
+                    // next page starts exactly there.
+                    more = true
+                    return@forEachLine false
+                }
+                events.put(event)
+                lastSeq = seq
+                pos = end
+                true
             }
+            scanMarks[file.name] = ScanMark(if (lastSeq > after) lastSeq else after, pos)
             if (more) break
         }
-        val first = segments().firstOrNull()?.let(::firstSequence) ?: (seq + 1)
+        val first = kept.firstOrNull()?.let(::firstSequence) ?: (seq + 1)
         return JSONObject().put("epoch", epoch).put("events", events).put("last", seq).put("first", first).put("more", more)
+    }
+
+    /** Where the last page stopped in one segment: every line through [consumedSeq] was dealt with, up to byte [offset]. */
+    private data class ScanMark(val consumedSeq: Long, val offset: Long)
+
+    private val scanMarks = HashMap<String, ScanMark>()
+
+    /** Lines parsed by the last [read]; lets a test check a segment was continued rather than scanned again. */
+    internal var scannedLines = 0
+        private set
+
+    /**
+     * Hands each line of [file] from byte [from] on to [each] with the byte offset just past it;
+     * [each] returns false to stop before the line it was given counts as visited. A final line
+     * without a newline is still handed over.
+     */
+    private fun forEachLine(file: File, from: Long, each: (String, Long) -> Boolean) {
+        FileInputStream(file).use { input ->
+            input.channel.position(from)
+            val stream = BufferedInputStream(input, 64 * 1024)
+            val line = ByteArrayOutputStream(256)
+            var offset = from
+            while (true) {
+                val b = stream.read()
+                if (b < 0) {
+                    if (line.size() == 0 || each(line.toString("UTF-8"), offset)) return
+                    return
+                }
+                offset++
+                if (b == '\n'.code) {
+                    val text = line.toString("UTF-8")
+                    line.reset()
+                    if (!each(text, offset)) return
+                } else {
+                    line.write(b)
+                }
+            }
+        }
     }
 
     @Synchronized

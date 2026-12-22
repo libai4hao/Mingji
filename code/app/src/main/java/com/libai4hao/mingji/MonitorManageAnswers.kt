@@ -9,6 +9,7 @@ import com.libai4hao.mingji.data.Management
 import com.libai4hao.mingji.data.PackageFacts
 import com.libai4hao.mingji.probe.IProbeService
 import com.libai4hao.mingji.probe.PackageChangeFailure
+import com.libai4hao.mingji.probe.ProbeProtocol
 import org.json.JSONObject
 
 /**
@@ -39,33 +40,34 @@ internal object ManageAnswers {
         service: IProbeService, pkg: String, action: ManageAction,
         resetUpdates: Boolean, before: PackageFacts?
     ): JSONObject {
-        val state = runCatching { JSONObject(service.packageState(pkg, false)) }.getOrNull()
-            ?: return JSONObject().put("ok", false).put("failure", PackageChangeFailure.UNVERIFIED.name)
-        val failure = lostFailure(
-            action,
-            installed = state.opt("installed") as? Boolean,
-            enabled = state.opt("enabled") as? Boolean,
-            suspended = state.opt("suspended") as? Boolean,
-            resetUpdates = resetUpdates,
-            before = before
-        )
+        fun unverified() = JSONObject().put("ok", false).put("failure", PackageChangeFailure.UNVERIFIED.name)
+        val state = runCatching { JSONObject(service.packageState(pkg, false)) }.getOrNull() ?: return unverified()
+        // The monitor writes "enabled" as the integer pm state, and leaves the key out when it has none
+        // (PackageDump.kt; ProbeService.packageState). A missing field is an unreadable state, not a "no".
+        val installed = state.opt("installed") as? Boolean ?: return unverified()
+        val enabled = (state.opt("enabled") as? Number)?.toInt()
+        val suspended = state.opt("suspended") as? Boolean
+        val needsEnabled = action == ManageAction.DISABLE || action == ManageAction.ENABLE
+        if (needsEnabled && enabled == null) return unverified()
+        if (action == ManageAction.UNSUSPEND && suspended == null) return unverified()
+        val failure = lostFailure(action, installed, enabled, suspended, resetUpdates, before)
         return JSONObject().put("ok", false).apply { failure?.let { put("failure", it.name) } }
     }
 
     /** The failure a read-back state implies, or null when the state is exactly the one before the change. */
     fun lostFailure(
-        action: ManageAction, installed: Boolean?, enabled: Boolean?, suspended: Boolean?,
+        action: ManageAction, installed: Boolean?, enabled: Int?, suspended: Boolean?,
         resetUpdates: Boolean, before: PackageFacts?
     ): PackageChangeFailure? {
         val reached = when (action) {
-            ManageAction.DISABLE -> enabled == false
-            ManageAction.ENABLE -> enabled == true
+            ManageAction.DISABLE -> enabled != null && Management.isDisabled(enabled)
+            ManageAction.ENABLE -> enabled == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             ManageAction.UNSUSPEND -> suspended == false
             ManageAction.UNINSTALL, ManageAction.REMOVE, ManageAction.REMOVE_SYSTEM -> installed != true
             ManageAction.RESTORE, ManageAction.REINSTALL -> installed == true
         }
-        val unchanged = before != null && installed == before.installed && enabled == !before.disabled &&
-            suspended == before.suspendedByShell
+        val unchanged = before != null && installed == before.installed && enabled != null &&
+            Management.isDisabled(enabled) == before.disabled && suspended == before.suspendedByShell
         return when {
             reached -> PackageChangeFailure.UNVERIFIED
             // The updates were taken off for every user, and the app is still there.
@@ -82,13 +84,14 @@ internal object ManageAnswers {
      * monitor then reads the result back. Freeze and enable keep verifying after an uncertain Root response.
      *
      * Returns null when the action is not run as root (or the package name is not safe to put in a
-     * command), meaning the caller should use the shell path.
+     * command, or the package is on the monitor's never-change list, which the shell path would refuse
+     * with POLICY_BLOCKED as well), meaning the caller should use the shell path.
      */
     fun changeAsRoot(
         service: IProbeService, pkg: String, action: ManageAction, user: Int,
         rootSelected: Boolean, runAsRoot: (String, Long) -> String?
     ): JSONObject? {
-        if (!Management.isPackageName(pkg)) return null
+        if (!Management.isPackageName(pkg) || pkg in ProbeProtocol.NEVER_CHANGE_PACKAGES) return null
         val command = when (action) {
             ManageAction.DISABLE -> "pm disable --user $user $pkg"
             ManageAction.ENABLE -> "pm enable --user $user $pkg"

@@ -10,6 +10,7 @@ import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -82,10 +83,10 @@ class MingjiStoreTest {
         // The helper reaches its own downgrade path (the upfront check is skipped, as when it could
         // not read the version): it must not drop the tables.
         try {
-            store.onDowngrade(db, 14, 13)
+            store.onDowngrade(db, 15, 14)
             fail("a downgrade must be refused, not rebuilt in place")
         } catch (expected: NewerDatabaseException) {
-            assertEquals(13, db.version)
+            assertEquals(14, db.version)
         }
         assertEquals(1, store.accesses(NOW - MINUTE, NOW + MINUTE).size)
         assertEquals(1, store.managementLog(0, NOW + 1).size)
@@ -95,18 +96,18 @@ class MingjiStoreTest {
         // The same refusal reached through the helper: the newer file is set aside intact and a
         // fresh database is opened in its place.
         val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 14 }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 15 }
         val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
         try {
             reopened.pretendNewerDatabaseWasChecked()
             assertTrue(reopened.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
             assertTrue(reopened.managementLog(0, NOW + 1).isEmpty())
             assertTrue(reopened.insertAccess(reopened.writableDatabase, access(NOW + 2)))
-            val kept = File(file.parentFile, "mingji.db.kept-v14")
+            val kept = File(file.parentFile, "mingji.db.kept-v15")
             assertTrue(kept.exists())
             assertFalse(File(file.parentFile, "mingji.db.move").exists())
             SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
-                assertEquals(14, old.version)
+                assertEquals(15, old.version)
                 old.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
                     assertTrue(c.moveToFirst())
                     assertEquals(2, c.getInt(0))
@@ -126,18 +127,18 @@ class MingjiStoreTest {
         store.insertAccess(db, access())
         store.close()
         val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 14 }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 15 }
         // The previous process stopped after journaling the move and before moving any file.
-        File(file.parentFile, "mingji.db.move").writeText("mingji.db.kept-v14")
+        File(file.parentFile, "mingji.db.move").writeText("mingji.db.kept-v15")
         val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
         try {
             assertTrue(reopened.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
             assertFalse(File(file.parentFile, "mingji.db.move").exists())
-            val kept = File(file.parentFile, "mingji.db.kept-v14")
+            val kept = File(file.parentFile, "mingji.db.kept-v15")
             assertTrue(kept.exists())
-            assertEquals("mingji.db.kept-v14", reopened.keptDatabaseNotice())
+            assertEquals("mingji.db.kept-v15", reopened.keptDatabaseNotice())
             SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
-                assertEquals(14, old.version)
+                assertEquals(15, old.version)
                 old.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
                     assertTrue(c.moveToFirst())
                     assertEquals(1, c.getInt(0))
@@ -166,7 +167,7 @@ class MingjiStoreTest {
             }
             assertTrue(File(file.parentFile, "mingji.db.move").exists())
             SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { live ->
-                assertEquals(13, live.version)
+                assertEquals(14, live.version)
                 live.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
                     assertTrue(c.moveToFirst())
                     assertEquals(1, c.getInt(0))
@@ -183,20 +184,20 @@ class MingjiStoreTest {
         store.insertUserAction(MingjiStore.UserAction(NOW, UID, PKG, "disable"))
         store.close()
         val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 14 }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 15 }
         val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
         try {
             assertTrue(reopened.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
             assertTrue(reopened.managementLog(0, NOW + 1).isEmpty())
             assertTrue(reopened.insertAccess(reopened.writableDatabase, access(NOW + 1)))
-            val kept = File(file.parentFile, "mingji.db.kept-v14")
+            val kept = File(file.parentFile, "mingji.db.kept-v15")
             assertTrue(kept.exists())
             // Told once that the old record is still on the phone, then dismissed for good.
-            assertEquals("mingji.db.kept-v14", reopened.keptDatabaseNotice())
+            assertEquals("mingji.db.kept-v15", reopened.keptDatabaseNotice())
             reopened.dismissKeptDatabaseNotice()
             assertTrue(reopened.keptDatabaseNotice() == null)
             SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
-                assertEquals(14, old.version)
+                assertEquals(15, old.version)
                 old.rawQuery("SELECT action FROM user_action", null).use { c ->
                     assertTrue(c.moveToFirst())
                     assertEquals("disable", c.getString(0))
@@ -215,14 +216,14 @@ class MingjiStoreTest {
         val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
         file.parentFile?.mkdirs()
         store.close()
-        File(file.parentFile, "mingji.db.kept-v14").writeText("earlier")
+        File(file.parentFile, "mingji.db.kept-v15").writeText("earlier")
         val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
         try {
-            SQLiteDatabase.openOrCreateDatabase(file, null).use { it.version = 14 }
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { it.version = 15 }
             // Opening the helper renames the newer file next to the one already kept.
             reopened.writableDatabase
-            assertEquals("earlier", File(file.parentFile, "mingji.db.kept-v14").readText())
-            assertTrue(File(file.parentFile, "mingji.db.kept-v14.2").exists())
+            assertEquals("earlier", File(file.parentFile, "mingji.db.kept-v15").readText())
+            assertTrue(File(file.parentFile, "mingji.db.kept-v15.2").exists())
         } finally {
             reopened.close()
         }
@@ -294,6 +295,43 @@ class MingjiStoreTest {
         assertEquals(null, row.keepData)
         assertEquals(null, row.resetUpdates)
         assertEquals(listOf("disable"), store.userActions(0, NOW + 1).map { it.action })
+    }
+
+    @Test fun anAutomaticRefreezeStaysOutOfTheTimelineAndInTheAudit() {
+        store.insertUserAction(MingjiStore.UserAction(NOW, UID, PKG, "enable"))
+        store.insertUserAction(MingjiStore.UserAction(NOW + 100, UID, PKG, "disable",
+            ok = true, result = "DISABLED", identity = "shell", scope = "user", detail = "Success",
+            requested = "disable", keepData = false, resetUpdates = false, auto = true))
+        store.insertUserAction(MingjiStore.UserAction(NOW + 200, UID, PKG, "disable",
+            ok = false, result = "NOT_APPLIED", identity = "shell", auto = true))
+        // The timeline only shows what the user asked for.
+        assertEquals(listOf("enable"), store.userActions(0, NOW + 1_000).map { it.action })
+        // The audit keeps every attempt, and says which ones the app made on its own.
+        val log = store.managementLog(0, NOW + 1_000)
+        assertEquals(listOf(false, true, true), log.map { it.auto })
+        assertEquals(listOf("enable", "disable", "disable"), log.map { it.action })
+        assertEquals(listOf(null, "DISABLED", "NOT_APPLIED"), log.map { it.result })
+        assertEquals("Success", log[1].detail)
+        assertTrue(log[1].ok)
+        assertFalse(log[2].ok)
+        // Paged reads carry the same flag.
+        assertEquals(listOf(false, true, true), store.managementLogPage(10, 0).map { it.auto }.reversed())
+    }
+
+    @Test fun theNewestUnconfirmedUnfreezeIsFoundPerPackage() {
+        assertNull(store.latestUnconfirmedUnfreeze(PKG))
+        store.insertUserAction(MingjiStore.UserAction(NOW, UID, PKG, "disable", result = "DISABLED"))
+        store.insertUserAction(MingjiStore.UserAction(NOW + 10, UID, PKG, "enable",
+            ok = false, result = "UNVERIFIED", auto = false))
+        store.insertUserAction(MingjiStore.UserAction(NOW + 20, UID, PKG, "enable",
+            ok = false, result = "NOT_APPLIED"))
+        // A later confirmed result — the user froze it again — does not hide the uncertain attempt.
+        store.insertUserAction(MingjiStore.UserAction(NOW + 30, UID, PKG, "disable", result = "DISABLED"))
+        store.insertUserAction(MingjiStore.UserAction(NOW + 40, OTHER_UID, OTHER_PKG, "enable",
+            ok = false, result = "UNVERIFIED"))
+        assertEquals(NOW + 10, store.latestUnconfirmedUnfreeze(PKG))
+        assertEquals(NOW + 40, store.latestUnconfirmedUnfreeze(OTHER_PKG))
+        assertEquals(null, store.latestUnconfirmedUnfreeze("com.example.other"))
     }
 
     @Test fun recordsOlderThanTheWindowArePruned() {

@@ -7,6 +7,7 @@ import com.libai4hao.mingji.data.ManageAction
 import com.libai4hao.mingji.data.PackageFacts
 import com.libai4hao.mingji.probe.PackageChangeFailure
 import com.libai4hao.mingji.probe.IProbeService
+import com.libai4hao.mingji.probe.ProbeProtocol
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,16 +51,56 @@ class ManageAnswersTest {
 
     @Test
     fun aReadBackStateDecidesWhatALostAnswerMeans() {
+        // "enabled" is the integer pm state: 2 disabled, 3 disabled by the user, 0 enabled.
         assertEquals(PackageChangeFailure.UNVERIFIED,
-            ManageAnswers.lostFailure(ManageAction.DISABLE, true, false, true, false, facts(disabled = false)))
+            ManageAnswers.lostFailure(ManageAction.DISABLE, true, 2, true, false, facts(disabled = false)))
         assertEquals(PackageChangeFailure.UNVERIFIED,
-            ManageAnswers.lostFailure(ManageAction.UNSUSPEND, true, true, false, false, facts(suspended = true)))
-        assertNull(ManageAnswers.lostFailure(ManageAction.DISABLE, true, true, false, false, facts(disabled = false)))
+            ManageAnswers.lostFailure(ManageAction.UNSUSPEND, true, 0, false, false, facts(suspended = true)))
+        assertNull(ManageAnswers.lostFailure(ManageAction.DISABLE, true, 0, false, false, facts(disabled = false)))
         assertEquals(PackageChangeFailure.NOT_APPLIED,
-            ManageAnswers.lostFailure(ManageAction.REMOVE, true, null, null, false, facts(installed = true)))
+            ManageAnswers.lostFailure(ManageAction.REMOVE, true, 0, null, false, facts(installed = true)))
         assertEquals(PackageChangeFailure.RESET_ONLY,
-            ManageAnswers.lostFailure(ManageAction.REMOVE_SYSTEM, true, true, false, true,
+            ManageAnswers.lostFailure(ManageAction.REMOVE_SYSTEM, true, 2, false, true,
                 facts(installed = true, disabled = true)))
+    }
+
+    private fun lost(action: ManageAction, state: String, before: PackageFacts = facts()): JSONObject =
+        ManageAnswers.lostAnswer(service(state), "com.example.chat", action, false, before)
+
+    @Test
+    fun aLostDisableThatTookEffectIsUnverified() {
+        val answer = lost(ManageAction.DISABLE, """{"installed":true,"enabled":2,"suspended":false}""")
+        assertFalse(answer.getBoolean("ok"))
+        assertEquals("UNVERIFIED", answer.getString("failure"))
+    }
+
+    @Test
+    fun aLostDisableThatChangedNothingHasNoFailure() {
+        val answer = lost(ManageAction.DISABLE, """{"installed":true,"enabled":0,"suspended":false}""")
+        assertFalse(answer.getBoolean("ok"))
+        assertFalse(answer.has("failure"))
+    }
+
+    @Test
+    fun aLostEnableThatTookEffectIsUnverified() {
+        val answer = lost(ManageAction.ENABLE, """{"installed":true,"enabled":1,"suspended":false}""",
+            facts(disabled = true))
+        assertFalse(answer.getBoolean("ok"))
+        assertEquals("UNVERIFIED", answer.getString("failure"))
+    }
+
+    @Test
+    fun aMissingEnabledFieldAfterALostAnswerIsUnverified() {
+        val answer = lost(ManageAction.DISABLE, """{"installed":true}""")
+        assertFalse(answer.getBoolean("ok"))
+        assertEquals("UNVERIFIED", answer.getString("failure"))
+    }
+
+    @Test
+    fun anEmptyStateAfterALostAnswerIsUnverified() {
+        val answer = lost(ManageAction.DISABLE, "{}")
+        assertFalse(answer.getBoolean("ok"))
+        assertEquals("UNVERIFIED", answer.getString("failure"))
     }
 
     @Test
@@ -106,5 +147,20 @@ class ManageAnswersTest {
             rootSelected = true, runAsRoot = { _, _ -> ran = true; "ok" }
         ))
         assertFalse(ran)
+    }
+
+    @Test
+    fun theRootPathRefusesTheNeverChangeListBeforeRunningAnything() {
+        // The monitor refuses these on its shell path; the app's root shortcut must not run them either.
+        for (pkg in listOf("android", "com.android.systemui")) {
+            var ran = false
+            val answer = ManageAnswers.changeAsRoot(
+                service("""{"installed":true,"enabled":0}"""), pkg, ManageAction.DISABLE, 10,
+                rootSelected = true, runAsRoot = { _, _ -> ran = true; "ok" }
+            )
+            assertNull(answer)
+            assertFalse("$pkg must not be changed through the root shortcut", ran)
+            assertTrue(pkg in ProbeProtocol.NEVER_CHANGE_PACKAGES)
+        }
     }
 }

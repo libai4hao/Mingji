@@ -4,7 +4,7 @@
 
 ## 1. 存储位置与版本
 
-- 数据库：应用私有目录 `mingji.db`，当前版本 **13**（`MingjiStore.VERSION`）。
+- 数据库：应用私有目录 `mingji.db`，当前版本 **14**（`MingjiStore.VERSION`）。
 - 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件，App 读过即删。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件；私钥文件 `adb_key` 存的是由 Android Keystore 内 AES-256-GCM 密钥封装的密文（`MINGJI-ADB-KEY-V1` 头加 Base64），公钥在 `adb_key.pub`，旧版明文 PEM 首次加载时原地迁移。
 - 卸载备份：为「恢复已卸载应用」保留的安装包，写在应用外部文件目录 `getExternalFilesDir/backups/<包名>/`（`AppBackups.kt`），因为恢复时要由 shell 身份的探针读取并安装；权威的恢复清单仍在应用私有目录。
@@ -23,7 +23,7 @@
 | `dns` | 某应用对某域名的查询 | 无（按 `t`、`uid` 索引） |
 | `op_history` | 系统给出的分时段访问计数 | `(span_from, uid, pkg, op)` |
 | `session` | 一次监测：开始到停止 | 主键 `id` |
-| `monitor_event` | 探针的 start / alive / stop / lost / epoch / trace | `(t, state)` |
+| `monitor_event` | 探针的 start / alive / stop / lost / epoch / trace / proc | `(t, state)` |
 | `user_action` | 每次管理操作尝试（含失败与未执行），带结果、执行身份与范围 | 无（按 `pkg`、`t` 索引） |
 | `package_event` | 从本应用冻结后又被系统恢复等事件 | 无（按 `pkg`、`t` 索引） |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
@@ -56,8 +56,9 @@
 | `scope` | 影响范围：`user` 仅当前用户，`phone` 所有用户与工作资料 |
 | `keep_data`, `reset_updates` | 操作时选择的选项：是否保留数据、是否先移除更新（适用于卸载／移除；旧行为空） |
 | `detail` | 手机返回的原文或厂商拒绝证据（最多 4,000 字），为空表示没有 |
+| `auto` | 1 表示不是用户在此处发起、而是应用自行重试的操作（冻结失效后的自动重冻）；旧行为空，按 0 读取。这类尝试也写入审计并照常标记成败，但不进入 `userActions()` 时间线，避免把自动重冻当成用户刚做的冻结 |
 
-`userActions()` 只返回 `ok = 1` 的行供冻结/恢复/时间线等既有逻辑使用；`managementLog()` 返回全部尝试（升序），供导出 `raw/user_actions.csv` 使用；`managementLogPage(limit, offset)` 按时间与 rowid 倒序分页返回，供设置 › 应用管理 ›「管理操作日志」每次加载 50 条。版本 13 增加 `requested`、`keep_data`、`reset_updates` 三列。
+`userActions()` 只返回 `ok = 1`、且 `auto` 为 0（或空）的行供冻结/恢复/时间线等既有逻辑使用；`managementLog()` 返回全部尝试（升序），供导出 `raw/user_actions.csv` 使用；`managementLogPage(limit, offset)` 按时间与 rowid 倒序分页返回，供设置 › 应用管理 ›「管理操作日志」每次加载 50 条。版本 13 增加 `requested`、`keep_data`、`reset_updates` 三列；版本 14 增加 `auto` 列。`latestUnconfirmedUnfreeze(pkg)` 返回该应用最近一次结果为 `UNVERIFIED`（可能已生效）的解冻尝试时间，供冻结巡检在自动重冻前确认不会撤销用户刚做的解冻。
 
 ### call / connection / process_start
 
@@ -84,8 +85,9 @@
 ### session 与 monitor_event
 
 - `session` 从用户点“开始监测”到停止；期间探针重启、连接中断都不新开 session。
-- `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`、`epoch`、`trace`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断；同一次 session 内出现的 `start` 也按同一个间隔判，7.5 分钟以内的算重启（APK 被替换、supervisor 拉起崩溃的探针），不打断这段监测。
+- `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`、`epoch`、`trace`、`proc`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断；同一次 session 内出现的 `start` 也按同一个间隔判，7.5 分钟以内的算重启（APK 被替换、supervisor 拉起崩溃的探针），不打断这段监测。
 - `trace` 的 `reason` 记下失败的那一步（`trace start`、`trace read`、`trace kill`、`trace drain`、`trace write`）：那一段的调用没进记录，但探针仍在跑，所以不计中断、不扣监测时长，只单独计数。
+- `proc` 表示进程启动的事件日志读取中断、探针正在 30 秒后重起：这期间（以及与事件日志一起退出到重新接入之间）的进程启动没有记录，但探针本身仍在运行，所以同样不计中断、不扣监测时长，只单独计数；事件日志反复失败时每分钟最多记一条。
 - `alive` 的 `reason` 为 `slept` 时，表示上一条通知以来的间隔里设备在休眠、探针仍存活，这段间隔计入监测时长，不算中断。
 - `lost` 的 `reason` 记录丢失的条数，来自事件缓冲的序号缺口；只有上一次读到的位置属于同一个缓冲（epoch 相同）时才计。
 - `epoch` 的 `reason` 为 `changed` 时，表示事件缓冲换了一个（缓冲文件被替换，或应用数据被清空）：此前的记录无法与它对照，所以记下这件事，不计丢失。
@@ -101,7 +103,7 @@
 | `kind` | `access`、`active`、`call`、`net`、`proc_start`、`monitor`、`history` |
 | 其余 | 随 `kind` 变化，字段与对应表一致 |
 
-分段文件以首条序号命名；App 读完后删除已读分段。缓冲超过上限（默认按设置，0 为不限）或空间不足时丢弃最旧分段。
+分段文件以首条序号命名；App 读完后删除已读分段。分页读取时每段记住上次消费到的序号与字节偏移，下一页从该偏移继续，只有游标回退、文件变短或分段被删时才从头重扫。缓冲超过上限（默认按设置，0 为不限）或空间不足时丢弃最旧分段。
 
 ## 4. 系统记录的读取格式
 

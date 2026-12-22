@@ -36,28 +36,34 @@ internal class ProbeService(
     private val startedAt = SystemClock.elapsedRealtime()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val configFile = File(dataDirectory, "config.json")
-    @Volatile private var attachedToken: IBinder? = null
+    private val attachment = Attachment()
     @Volatile private var watchedOps: Set<String> = emptySet()
 
-    val isAttached: Boolean get() = attachedToken != null
+    val isAttached: Boolean get() = attachment.isAttached
 
     override fun protocolVersion(): Int = ProbeProtocol.VERSION
 
     override fun attach(token: IBinder) {
         enforceOwner()
-        attachedToken = token
+        attachment.adopt(token)
         runCatching {
             token.linkToDeath({
-                if (attachedToken === token) {
-                    attachedToken = null
-                    mainHandler.post(onDetached)
-                }
+                if (attachment.clearIf(token)) mainHandler.post(onDetached)
             }, 0)
             check(greet(token)) { "greeting not sent" }
         }.onFailure {
-            attachedToken = null
-            mainHandler.post(onDetached)
+            if (attachment.clearIf(token)) mainHandler.post(onDetached)
         }
+    }
+
+    /**
+     * Lets go of the current attachment before offering again. The app drops a greeting that arrives
+     * after its own wait (and with it the attachment it never adopted) while this side still holds
+     * the token; the app only asks for another offer when it has no monitor, so that attachment is
+     * stale and must not keep the offer from being sent.
+     */
+    fun dropAttachment() {
+        attachment.drop()
     }
 
     /**
@@ -791,32 +797,37 @@ internal class ProbeService(
         }
 
         val committed = runCatching { shell.run(listOf("pm", "install-commit", session), timeoutMs = 120_000) }.getOrNull()
-        if (committed == null) return false to "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
-        val commitReportedSuccess = committed.exitCode == 0 && !committed.truncated &&
-            committed.output.contains("Success", ignoreCase = true)
 
         // Read the installed app back and make sure it is the app the backup was taken from. The
         // monitor runs in the app's own Android user, so a restore into another user is reported as
         // unconfirmed rather than as a success.
         val installed = runCatching { context.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES) }.getOrNull()
-        if (installed == null) {
-            val listed = runCatching { readPackageDump("packages", user)?.userStates?.get(pkg)?.installed }.getOrNull()
-            return false to if (listed == true) {
-                "${UNVERIFIED_PREFIX}package is installed, but its identity could not be read back"
+        val identityMatches = installed?.let {
+            val signers = BackupIntegrity.certificateFingerprints(
+                it.signingInfo?.apkContentsSigners?.map { signer -> signer.toByteArray() }.orEmpty()
+            )
+            it.longVersionCode == verified.versionCode && signers.toSet() == verified.signerSha256
+        }
+        val listed = if (installed == null) {
+            runCatching { readPackageDump("packages", user)?.userStates?.get(pkg)?.installed }.getOrNull()
+        } else null
+        return when (commitVerdict(
+            exitCode = committed?.exitCode, output = committed?.output.orEmpty(), truncated = committed?.truncated == true,
+            installed = installed != null, listed = listed, identityMatches = identityMatches
+        )) {
+            CommitVerdict.DONE -> true to committed!!.output.take(MAX_OUTPUT)
+            CommitVerdict.NOT_APPLIED -> false to if (installed != null) {
+                "${NOT_APPLIED_PREFIX}the installed package does not match the backup identity"
             } else {
-                "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
+                "${NOT_APPLIED_PREFIX}install commit failed: ${committed?.output.orEmpty()}".take(MAX_OUTPUT)
+            }
+            CommitVerdict.UNVERIFIED -> false to when {
+                committed == null -> "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
+                installed != null -> "${UNVERIFIED_PREFIX}package is installed with the backed-up identity, but the install result was not confirmed: ${committed.output}".take(MAX_OUTPUT)
+                listed == true -> "${UNVERIFIED_PREFIX}package is installed, but its identity could not be read back"
+                else -> "${UNVERIFIED_PREFIX}install commit result unavailable; package state was not confirmed"
             }
         }
-        val signers = BackupIntegrity.certificateFingerprints(
-            installed.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
-        )
-        if (installed.longVersionCode != verified.versionCode || signers.toSet() != verified.signerSha256) {
-            return false to "${NOT_APPLIED_PREFIX}the installed package does not match the backup identity"
-        }
-        if (!commitReportedSuccess) {
-            return false to "${UNVERIFIED_PREFIX}package is installed with the backed-up identity, but the install result was not confirmed: ${committed.output}".take(MAX_OUTPUT)
-        }
-        return true to committed.output.take(MAX_OUTPUT)
     }
 
     /** Identity of an APK file, read from its own manifest and signing block. */
@@ -867,6 +878,66 @@ internal class ProbeService(
 }
 
 internal enum class PmVerdict { CLEAN, DENIED, FAILED, AMBIGUOUS }
+
+internal enum class CommitVerdict { DONE, NOT_APPLIED, UNVERIFIED }
+
+/**
+ * What the answer to `pm install-commit` means for a restored backup, once the package was looked
+ * up. [installed] is whether the app can read the package back; [listed] is what the user's package
+ * dump says (asked only when the package could not be read back, so null otherwise); [identityMatches]
+ * says whether the read-back package is the backup's app, null when it could not be read.
+ *
+ * A package that is installed with another identity did not come from this commit: [CommitVerdict.NOT_APPLIED].
+ * A package that is installed with the backed-up identity is [CommitVerdict.DONE] only when the commit
+ * reported Success and its answer was not cut short, otherwise unconfirmed. A package that is not
+ * installed is only [CommitVerdict.NOT_APPLIED] when the command explicitly failed (non-zero exit, a
+ * refusal the phone named, or a Failure line) — a commit that timed out or said nothing useful might
+ * still have been rolled back or still be settling, so it is [CommitVerdict.UNVERIFIED].
+ */
+internal fun commitVerdict(
+    exitCode: Int?, output: String, truncated: Boolean = false,
+    installed: Boolean, listed: Boolean?, identityMatches: Boolean?
+): CommitVerdict {
+    if (installed) {
+        if (identityMatches == false) return CommitVerdict.NOT_APPLIED
+        if (exitCode == null) return CommitVerdict.UNVERIFIED
+        val reported = exitCode == 0 && !truncated && output.contains("Success", ignoreCase = true)
+        return if (reported) CommitVerdict.DONE else CommitVerdict.UNVERIFIED
+    }
+    if (listed == true) return CommitVerdict.UNVERIFIED
+    if (exitCode == null) return CommitVerdict.UNVERIFIED
+    val failed = exitCode != 0 || PackageChangeFailure.fromCommandOutput(output.trim()) != null ||
+        output.contains("Failure", ignoreCase = true)
+    return if (failed) CommitVerdict.NOT_APPLIED else CommitVerdict.UNVERIFIED
+}
+
+/**
+ * The app token the monitor is attached to. The app may have dropped a greeting that arrived after
+ * its own wait (and the attachment with it) while this side still holds the token; an app start
+ * asking for another offer therefore drops the attachment first, so the offer is sent again instead
+ * of being taken for unnecessary. Kept apart from [ProbeService] so the state rules are tested on a
+ * plain JVM, where the binder stub cannot be built.
+ */
+internal class Attachment {
+    @Volatile private var token: IBinder? = null
+
+    val isAttached: Boolean get() = token != null
+
+    @Synchronized fun adopt(token: IBinder) {
+        this.token = token
+    }
+
+    /** Clears the attachment when it is still [token] (the app process died): true when it was. */
+    @Synchronized fun clearIf(token: IBinder): Boolean {
+        if (this.token !== token) return false
+        this.token = null
+        return true
+    }
+
+    @Synchronized fun drop() {
+        token = null
+    }
+}
 
 /**
  * Reads a package command's exit code ([exitCode] is null when it never answered: timeout, no process)
