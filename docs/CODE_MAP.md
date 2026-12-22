@@ -29,12 +29,12 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，531 例 |
-| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，198 例 |
+| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，546 例 |
+| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，204 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，126 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：尽力而为的 `ignoringFailure`（普通与接收者两种形式） | `src/test`，2 例 |
 
-测试合计 857 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 531 例、`:core:probe` 198 例、`:core:adb` 126 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 878 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 546 例、`:core:probe` 204 例、`:core:adb` 126 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -44,7 +44,8 @@ Mingji/
 ProbeMain（app_process 启动，shell）
   ├── AccessWatcher / AccessPolls / AppAccess       AppOps 访问（含前后台、屏幕状态、拒绝）
   ├── EventLogWatcher                              进程启动及启动原因（logcat event 标签，阻塞读取）
-  ├── ConnectionWatcher / ProcNet                  连接表快照（默认 5 秒）
+  ├── ConnectionWatcher / ProcNet                  连接表快照（默认 5 秒；采集档位可调 10/30 秒）
+  ├── UidStates / ScreenStateWatch                 屏幕状态（显示回调 + 兜底轮询）与进程重要性
   ├── PerfettoTracer / BinderCalls / NetworkPackets Binder 调用与 Android 14+ 按连接流量
   └── AppOpsHistory / DiscreteHistory               系统保留的计数与逐条历史
         │ 写入
@@ -101,7 +102,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | `MonitorLifecycle.kt` | 从控制器拆出的生命周期状态：忙/等待恢复计数/最近问题（`StateFlow`）、网络 ADB 端点检查（`StateFlow`）与重试任务、通知运行时状态（开始展示的会话、中断通知标记、应用前台、通知更新间隔）与后台通知更新任务 |
 | `MonitorSessionFlow.kt` | 从控制器拆出的会话生命周期编排：按无线/网络/Root/Shizuku 启动、恢复中断的会话、网络端点检查与重试、停止与强制结束；通过回调把会话开合、通知刷新与报告重建交给控制器 |
 | `MonitorReportFlow.kt` | 从控制器拆出的报告构建：`ReportBuilder`、位置提供方名单、范围/会话选择、窗口与覆盖计算、同步锁内的范围重建与会话切换即时展示、详情与导出报告、通知用会话报告 |
-| `MonitorNoticeFlow.kt` | 从控制器拆出的通知展示：常驻/摘要/提醒开关、`showIndicator`、中断与停止通知、后台通知更新任务、提醒去重与摘要刷新 |
+| `MonitorNoticeFlow.kt` | 从控制器拆出的通知展示：常驻/摘要/提醒开关、`showIndicator`、中断与停止通知、后台通知更新任务（只拉探针事件，`history=false`；仅在有新事件或前台重建过报告时重建摘要）、提醒去重与摘要刷新 |
 | `MonitorPackageCatalog.kt` | 从控制器拆出的包目录缓存：监控运行时的包/模块列表读取、`shell_packages.json` 原子写入、旧列表兜底、60 秒新鲜度与 UID 归属重建 |
 | `MonitorManageAnswers.kt` | 从控制器拆出的应用管理判定：管理回复的 output/vendor 保留、丢失回复后的回读判定（`lostFailure`/`lostAnswer`，`enabled` 按数值读取，缺字段判 `UNVERIFIED`）、root 路径的命令校验与结果核对（同样按数值读取 `enabled`，按动作校验所需字段） |
 | `MonitorManageFlow.kt` | 从控制器拆出的应用管理编排：动作是否可做、卸载前备份、经探针执行（按连接方式选 root/shell）、丢失答复回读与每次尝试审计；管理锁、包状态与刷新回调仍由控制器持有 |
@@ -126,8 +127,8 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 |---|---|
 | 存储 | `MingjiStore.kt`（SQLite 表结构 v14、迁移、查询、写入、清理，实现 `MingjiStorage`；打开前把更新版本的库文件连同 WAL 等以移动日志方式改名为 `mingji.db.kept-vN`，`onDowngrade` 不再清表，无法安全移开时抛 `DatabaseUnavailableException`，`MingjiApp` 停用控制器并在界面显示无法打开记录的说明页；成功移开后记住旧库文件名，记录打开后弹窗提示一次旧记录仍保留）；`MingjiStorage.kt`（控制器、同步、报告与导出使用的存储接口，测试用内存假实现驱动流程）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
 | 同步 | `MingjiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；系统逐条历史分页区分成功／不支持／失败／不完整，失败保留读取时间重试并上报诊断，不支持则不再请求；分时段计数写入） |
-| 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace/proc 缺口判定；缺口只单独计数，不扣时长；健康行优先显示真实中断）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
-| 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |
+| 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace/proc 缺口判定；`profile` 与 `epoch` 通知不参与判定；缺口只单独计数，不扣时长；健康行优先显示真实中断）；`CollectionGaps.kt`（按窗口前的最近一条 `profile` 通知与窗口内的通知，判断该窗口是否缺调用跟踪、逐包字节）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
+| 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配，按采集档位生成探针配置）；`CollectionProfile.kt`（采集档位：详细/标准/省电，决定调用跟踪、逐包字节与连接表间隔）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |
 | 证据 | `Evidence.kt`（四档 `reported`/`inferred`/`partial`/`unobserved` 与界面/导出口径） |
 | 应用管理 | `AppManagement.kt`（`ManageAction` 枚举、可执行性判断、保护名单与角色判断）；`Restrictions.kt`（联网、待机分组、省电豁免、后台 app-op 限制及回读状态）；`NetworkManagement.kt`（重启后重建用户选择的防火墙规则）；`SpecialAccess.kt` / `PermissionOverview.kt` / `PermissionGroups.kt`（特殊权限、权限概览与分组）；`OwnedChanges.kt`（“我改过的”只列已回读生效的项）；`Freezes.kt` / `FreezeWatch.kt`（自动停用回读与重冻结看护；自动重冻尝试成败均写审计，应用存在晚于最近冻结的未确认解冻尝试时跳过自动重冻）；`SessionBook.kt`（会话开合与改动计数） |
 | 备份 | `AppBackups.kt`（应用外部目录 `backups/<包名>/` 的 APK 备份与身份清单）；`BackupApks.kt`（探针列出的单个安装信息模型） |
@@ -145,7 +146,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ### 3.6 `ui/`（Compose 界面）
 
-三个顶层标签：`Tab.MONITOR`（监测）、`Tab.APPS`（应用）、`Tab.SETTINGS`（设置），由 `Tabs.kt` 的 `TabScaffold` 绘制。首次启动未完成引导时由 `SetupScreen` 占据根层；完成后页面栈路由在 `MainActivity.kt`：`app:`、`apex:`、`access:`、`log:`、`group:`、`attention:`、`settings:`、`theme`、`language`、`app-sort`、`spool`、`sessions`、`export`、`export-app:`、`profile:`、`background:`、`restrictions:`、`about`、`licenses`、`notice:`、`pairing`、`pairing-options`、`pairing-code`、`network-adb`、`monitoring-exclusions`、`network-management`、`permission-overview`、`special-access`、`owned-changes`。通知点击可携带 `ROUTE_MONITOR` 或 `ROUTE_ATTENTION*` 直达（`MonitorNotice.kt`）。
+三个顶层标签：`Tab.MONITOR`（监测）、`Tab.APPS`（应用）、`Tab.SETTINGS`（设置），由 `Tabs.kt` 的 `TabScaffold` 绘制。首次启动未完成引导时由 `SetupScreen` 占据根层；完成后页面栈路由在 `MainActivity.kt`：`app:`、`apex:`、`access:`、`log:`、`group:`、`attention:`、`settings:`、`theme`、`language`、`app-sort`、`spool`、`sessions`、`profile`（采集档位）、`export`、`export-app:`、`profile:`、`background:`、`restrictions:`、`about`、`licenses`、`notice:`、`pairing`、`pairing-options`、`pairing-code`、`network-adb`、`monitoring-exclusions`、`network-management`、`permission-overview`、`special-access`、`owned-changes`。通知点击可携带 `ROUTE_MONITOR` 或 `ROUTE_ATTENTION*` 直达（`MonitorNotice.kt`）。
 
 | 页面/区域 | 文件 |
 |---|---|
@@ -153,7 +154,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 监测标签（首页） | `HomeScreen.kt`（总览与范围切换）、`HomeMonitorStrip.kt`（监测状态卡/会话条）、`HomeCards.kt`（中断/服务/关注卡）、`ActivityChart.kt`（曲线与热力图）、`Timeline.kt`（时间线组件） |
 | 监测明细页 | `GroupScreen.kt`（按类型分组）、`AttentionScreen.kt`（关注项）、`LogDetailScreen.kt` / `LogRows.kt`（记录详情与行样式） |
 | 应用标签与详情 | `AppsScreen.kt`（分组/筛选/搜索/排序）、`AppListRows.kt`、`AppDetailScreen.kt`（应用总览）、`AppProfileScreen.kt`（应用档案）、`AppAccessScreen.kt`（权限管理与系统开关）、`AppBackgroundScreen.kt`（后台限制与运行状态）、`RestrictionScreen.kt`（单项限制详情）、`AppManagePanel.kt`（管理动作、确认框、备份/恢复/整机卸载说明） |
-| 设置 | `SettingsScreen.kt`（六节：连接、监测、通知、日志、应用管理、高级；以及主题/语言/关于入口；无线调试下的“重置本地 ADB 密钥”入口）、`SettingsSubScreens.kt`（主题、语言、应用排序、缓冲上限、监测记录列表）、`MonitoringExclusionsScreen.kt`、`SpecialAccessScreen.kt`、`PermissionOverviewScreen.kt`、`OwnedChangesScreen.kt`、`ManageLogScreen.kt`、`NetworkManagementScreen.kt`、`ExportScreen.kt` |
+| 设置 | `SettingsScreen.kt`（六节：连接、监测、通知、日志、应用管理、高级；以及主题/语言/关于入口；无线调试下的“重置本地 ADB 密钥”入口）、`SettingsSubScreens.kt`（主题、语言、应用排序、缓冲上限、采集档位、监测记录列表）、`MonitoringExclusionsScreen.kt`、`SpecialAccessScreen.kt`、`PermissionOverviewScreen.kt`、`OwnedChangesScreen.kt`、`ManageLogScreen.kt`、`NetworkManagementScreen.kt`、`ExportScreen.kt` |
 | 关于与更新 | `AboutScreen.kt`（版本、构建身份与切换/卸载前导出提醒、检查更新、手动下载页列表、开源许可列表） |
 | 通用组件 | `Components.kt`、`Charts.kt`、`EvidenceBadge.kt`、`FastScroller.kt`、`HidingTopBar.kt`、`LiquidGlass.kt`、`Strings.kt`、`AppLabels.kt`、`AccessUi.kt`；`theme/`（Color/IconSize/Shape/Theme/Typography）；`icons/MingjiIcons.kt` |
 
@@ -167,7 +168,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 事件缓冲 | `EventSpool.kt`（`/data/local/tmp/<包名>` 下按序号分段追加、分页读取（每段缓存上次消费序号与字节偏移，游标回退时从头重扫）、裁剪、epoch） |
 | AppOps 采集 | `AccessWatcher.kt`（约 5 秒轮询 AppOps，观察在其他应用上的权限使用）；`AccessPolls.kt`（无法观察时用前后快照差分推断新访问）；`AppAccess.kt`（应用管理的权限/app-op/防火墙/后台限制读写与回读）；`DiscreteHistory.kt`（Android 11 的 `--include-discrete` 读取）；`AppOpsHistory.kt` / `AppOpsHistoryTable.kt`（分时段历史计数解析与分页） |
 | 跟踪采集 | `PerfettoTracer.kt`（连续 Perfetto 会话、停止时以 SIGTERM 让当前会话提前落盘、失败写 `trace` 通知）；`BinderCalls.kt`（从 trace 提取 AIDL 调用与线程）；`NetworkPackets.kt`（Android 14+ 包元数据聚合为连接字节数） |
-| 连接与进程 | `ConnectionWatcher.kt`（内核 socket 表快照，默认 5 秒，可配 2–60 秒）；`ProcNet.kt`（`/proc/net` 解析）；`ProcessTreeScan.kt`；`EventLogWatcher.kt`（阻塞 logcat 读进程启动与原因；意外结束写 `proc` 缺口 note（60 秒节流）并等待 30 秒重启，计划内退出用 `dismiss()` 不记缺口）；`UidStates.kt` / `StateHistory.kt`（事件时刻的进程重要性/屏幕状态）；`ObservationBucket.kt`（相同状态下重复观察合并） |
+| 连接与进程 | `ConnectionWatcher.kt`（内核 socket 表快照，默认 5 秒，可配 2–60 秒）；`ProcNet.kt`（`/proc/net` 解析）；`ProcessTreeScan.kt`；`EventLogWatcher.kt`（阻塞 logcat 读进程启动与原因；意外结束写 `proc` 缺口 note（60 秒节流）并等待 30 秒重启，计划内退出用 `dismiss()` 不记缺口）；`UidStates.kt` / `StateHistory.kt` / `ScreenStateWatch.kt`（事件时刻的进程重要性/屏幕状态；屏幕切换优先显示回调，兜底 30 秒轮询，漏报回落每秒）；`ObservationBucket.kt`（相同状态下重复观察合并） |
 | 辅助 | `LocationProviders.kt`、`MonitoringExclusions.kt`（白名单共享格式）、`Shell.kt`（输出上限可按调用指定）、`ShellContext.kt`（shell 身份 Context/AttributionSource）、`DumpText.kt`、`ProtoCursor.kt`、`ParseFailures.kt`（解析失败计数，进 `diagnostics()` 的 `parseFailures`） |
 | 应用管理与恢复 | `PackageDump.kt`（`dumpsys package` 解析）、`PackageApks.kt`（安装 APK 列表与身份令牌，流式导出备份）、`PackageInventory.kt`、`PackagePermissions.kt`、`PackageProtection.kt`（仅识别 ColorOS 两条拒绝原文）、`PackageEnabledChange.kt`（变更前后身份核对）、`UidStates.kt`、`SystemRemoval.kt`（`IPackageInstaller.uninstall` 反射实现所有用户卸载与移除更新，回落 `pm uninstall`）、`BackupIntegrity.kt`（备份包名/版本/签名/哈希校验） |
 
