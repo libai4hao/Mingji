@@ -89,12 +89,8 @@ class DomainVpnService : VpnService() {
     private var requestedExclusions: Map<String, Int> = emptyMap()
     /** The message the foreground notification currently shows, so repeated callbacks do not repost it. */
     @Volatile private var noticeMessage: Int = -1
-    /** Identifies the tunnel now owned; a reader exit reported with an older value is ignored. */
-    private var tunnelGeneration = 0L
-    /** Elapsed time when the current TUN was established, for rate-limiting recovery. */
-    private var lastEstablishAt = 0L
-    /** Reader exits shortly after establishment; a long-lived tunnel resets the streak. */
-    private var rapidReaderExits = 0
+    /** Which tunnel is current, and how many reader exits in a row came right after establishment. */
+    private val readerWatch = ReaderExitWatch()
 
     private data class NetworkSnapshot(
         val network: Network?,
@@ -158,7 +154,17 @@ class DomainVpnService : VpnService() {
             closeTunnel()
         } else if (startRequested) {
             // A TUN whose reader is gone is no tunnel: close it before deciding whether to rebuild.
-            if (tun != null && (reader?.isAlive != true || excludedPackages != requestedExclusions)) closeTunnel()
+            // Its exit is counted exactly as the reader's posted report would count it, so a tick
+            // that wins the race with that report cannot skip the rapid-exit streak.
+            if (tun != null && reader?.isAlive != true) {
+                val exits = accountReaderExitLocked(readerWatch.generation, cause = null)
+                if (exits != null && readerExitRecovery(exits) == ReaderExitRecovery.Fail) {
+                    failServiceLocked()
+                    return
+                }
+            } else if (tun != null && excludedPackages != requestedExclusions) {
+                closeTunnel()
+            }
             if (tun == null && !establish(requestedExclusions)) {
                 _failed.value = true
                 removeForeground()
@@ -351,8 +357,7 @@ class DomainVpnService : VpnService() {
                 .establish()
         }.getOrNull() ?: return false
         excludedPackages = exclusions
-        val generation = ++tunnelGeneration
-        lastEstablishAt = SystemClock.elapsedRealtime()
+        val generation = readerWatch.established(SystemClock.elapsedRealtime())
         tun = fd
         output = FileOutputStream(fd.fileDescriptor)
         val input = FileInputStream(fd.fileDescriptor)
@@ -393,28 +398,42 @@ class DomainVpnService : VpnService() {
     }
 
     private fun onReaderExited(generation: Long, cause: Throwable?) = synchronized(lifecycleLock) {
-        if (!readerExitApplies(generation, tunnelGeneration, startRequested)) return@synchronized
         val now = SystemClock.elapsedRealtime()
-        val exits = nextRapidReaderExits(rapidReaderExits, now - lastEstablishAt)
-        rapidReaderExits = exits
-        readerExits.incrementAndGet()
-        Log.w(TAG, "dns-vpn reader exited unexpectedly (exit $exits); closing tunnel", cause)
-        // closeTunnel advances the generation, so the deliberate close's own reader exit is ignored.
-        closeTunnel()
+        val exits = accountReaderExitLocked(generation, cause) ?: return@synchronized
         when (readerExitRecovery(exits)) {
-            ReaderExitRecovery.Fail -> {
-                startRequested = false
-                _failed.value = true
-                removeForeground()
-                stopSelf()
-            }
+            ReaderExitRecovery.Fail -> failServiceLocked()
             ReaderExitRecovery.Rebuild -> {
                 val domainsOn = (application as MingjiApp).domains.enabled.value
                 // Rate-limit rebuilds: a reader that dies right after establishment is retried by the
                 // next one-second refreshNow() tick, not in a tight loop here.
-                if (domainsOn && now - lastEstablishAt >= NETWORK_RECHECK_MS) chooseLocked()
+                if (domainsOn && now - readerWatch.establishedAt >= NETWORK_RECHECK_MS) chooseLocked()
             }
         }
+    }
+
+    /**
+     * Counts an unexpected reader exit and closes its tunnel. Both the reader's posted report and
+     * [chooseLocked]'s own detection of a dead reader come here, so whichever runs first accounts
+     * for the exit and the other then sees a stale generation instead of skipping the streak.
+     * Caller holds [lifecycleLock], and the tunnel named by [generation] has not been closed yet.
+     */
+    private fun accountReaderExitLocked(generation: Long, cause: Throwable?): Int? {
+        if (!readerExitApplies(generation, readerWatch.generation, startRequested)) return null
+        val now = SystemClock.elapsedRealtime()
+        val exits = readerWatch.onReaderExit(generation, now) ?: return null
+        readerExits.incrementAndGet()
+        Log.w(TAG, "dns-vpn reader exited unexpectedly (exit $exits); closing tunnel", cause)
+        // Advances the generation, so a late report from this same reader is ignored.
+        closeTunnel()
+        return exits
+    }
+
+    /** Stops recording after the reader failed again and again; shares the failure path with setup refusals. */
+    private fun failServiceLocked() {
+        startRequested = false
+        _failed.value = true
+        removeForeground()
+        stopSelf()
     }
 
     private fun submit(task: () -> Unit): Boolean = try {
@@ -598,7 +617,9 @@ class DomainVpnService : VpnService() {
     /** Removes only the DNS VPN. The foreground service and network callbacks remain alive so a
      * Private DNS or network-state change can safely resume recording without another user action. */
     private fun closeTunnel() {
-        tunnelGeneration++
+        // Nothing to close while paused: repeated ticks must not churn the generation or the streak.
+        if (tun == null && reader == null && tcpEndpoint == null) return
+        readerWatch.closed(SystemClock.elapsedRealtime())
         reader?.interrupt(); reader = null
         ignoringFailure { tun?.close() }; tun = null; output = null
         tcpEndpoint?.clear(); tcpEndpoint = null
@@ -609,15 +630,18 @@ class DomainVpnService : VpnService() {
         synchronized(lifecycleLock) {
             startRequested = false
             closeTunnel()
-            flusher?.shutdownNow(); flusher = null
+            val scheduler = flusher
+            flusher = null
             _serviceActive.value = false
             _privateDnsPaused.value = false
             _waitingForNetwork.value = false
             synchronized(upstreamLock) {
                 snapshot = NetworkSnapshot(network = null, servers = emptyList(), allowPlainDns = false)
             }
-            // The last chance to write what the store refused earlier; it waits for no retry interval.
-            ignoringFailure { recorder.flush(force = true) }
+            // The last chance to write what the store refused earlier waits for no retry interval.
+            // It runs off the caller's thread, on the flusher thread, so a busy database cannot
+            // block the main-thread service callback or hold the lifecycle lock while it waits.
+            runFinalFlush(scheduler) { ignoringFailure { recorder.flush(force = true) } }
         }
     }
 
@@ -749,6 +773,56 @@ internal fun <N : Any, C : Any, L : Any> refreshTracked(
         val link = fresh?.second
         if (caps == null || link == null) tracked.remove(network) else tracked[network] = caps to link
     }
+}
+
+/**
+ * Which tunnel a late reader-exit report belongs to, and how many exits in a row came shortly after
+ * establishment. Kept separate from the service so the interleaving of a reader's posted report with
+ * the periodic check that noticed the same dead reader can be tested without Android.
+ */
+internal class ReaderExitWatch {
+    var generation = 0L
+        private set
+    /** Elapsed time when the current TUN was established, for rate-limiting recovery. */
+    var establishedAt = 0L
+        private set
+    private var rapidExits = 0
+
+    /** Records a newly established tunnel and returns the generation its reader reports with. */
+    fun established(now: Long): Long {
+        generation++
+        establishedAt = now
+        return generation
+    }
+
+    /** Counts an exit of the current tunnel; null for a stale or already-counted report. */
+    fun onReaderExit(exitGeneration: Long, now: Long): Int? {
+        if (exitGeneration != generation) return null
+        rapidExits = nextRapidReaderExits(rapidExits, now - establishedAt)
+        return rapidExits
+    }
+
+    /**
+     * A tunnel was closed, normally or after its exit was counted: advance the generation so any
+     * report for it is ignored, and end the streak when the tunnel had lived past the rapid window.
+     */
+    fun closed(now: Long) {
+        generation++
+        if (now - establishedAt > DomainVpnService.RAPID_READER_EXIT_MS) rapidExits = 0
+    }
+}
+
+/**
+ * Hands the last flush to [scheduler] (stopping its periodic tasks) or, when none is usable any
+ * more, to a one-off thread, so the caller never waits for the database. A shutdown executor rejects
+ * the task; the fallback still runs the flush.
+ */
+internal fun runFinalFlush(scheduler: ScheduledExecutorService?, flush: Runnable) {
+    if (scheduler != null && runCatching {
+            scheduler.execute(flush)
+            scheduler.shutdown()
+        }.isSuccess) return
+    Thread(flush, "dns-last-flush").start()
 }
 
 internal enum class ReaderExitRecovery { Rebuild, Fail }

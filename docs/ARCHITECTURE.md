@@ -33,7 +33,7 @@ App 侧负责启动的类与入口：
 - `MonitorNoticeRules`：常驻通知的判定（何时清掉"已通知过"标记、何时报中断、何时改报停止、每种问题用哪句话），纯函数，由 `MonitorNoticeFlow.showIndicator` 调用。
 - `MonitorRefreshRules`：刷新节奏的判定（何时清理旧记录、实时拉取何时值得重建、会话范围是否已直接显示当前会话、建好的报告是否仍属于当前视图），纯函数，由 `MonitorController.refresh` 与 `MonitorReportFlow.rebuild` 调用。
 - `access/AccessMethod`、`RootShell`、`ShizukuShell`：按所选方式启动探针。
-- `AirModePairingManager`（`core/adb`）：无线调试的配对、发现与重连编排；配对状态保存在 App 私有目录，本地 ADB 私钥（PKCS#8）由 Android Keystore 内不可导出的 AES-256-GCM 密钥封装后存放，旧版明文 PEM 首次加载时原地迁移为同一把密钥；一次连接尝试的细节（候选端点顺序、密钥、健康与身份校验、回环端口核对）在 `AdbConnectAttempt`。
+- `AirModePairingManager`（`core/adb`）：无线调试的配对、发现与重连编排；配对状态保存在 App 私有目录，本地 ADB 私钥（PKCS#8）由 Android Keystore 内不可导出的 AES-256-GCM 密钥封装后存放，旧版明文 PEM 首次加载时原地迁移为同一把密钥（Keystore 暂时不可用或封装失败时报密钥不可用并保留原文件，不视为密钥损坏）；一次连接尝试的细节（候选端点顺序、密钥、健康与身份校验、回环端口核对）在 `AdbConnectAttempt`。
 - `ProbeLaunch`：探针启动参数（包名、协议版本、APK 路径）与启动前的前置检查。
 - 包名形状由 `ProbeProtocol.isPackageName` 一处判定，启动侧与探针侧各查一次：`ProbeLaunch` 拼 shell 命令前查，`ProbeMain` 在把包名拼成 spool 路径、查包之前再查，所以一条不是包名的参数既进不了命令，也说不出探针往哪写。
 

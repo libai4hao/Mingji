@@ -6,6 +6,10 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- A temporary Android Keystore failure no longer replaces the local ADB key. Only a sealed value that fails authentication or is malformed (or whose wrapping key is gone for good) counts as an invalid key; Keystore errors while opening the key, and any failure while sealing a valid key during the legacy migration, are reported as the key being unavailable and leave the stored file untouched, even when the caller allows replacing an invalid key. Reading the sealed value never creates a Keystore key, and a sealed header must carry the 12-byte GCM nonce the writer produces.
+- A DNS VPN reader exit is now counted no matter which path notices it first. The reader's posted report and `chooseLocked()`'s own detection of a dead reader share one accounting function under the lifecycle lock, so a periodic check that wins the race no longer advances the generation before the report arrives and skips the rapid-exit streak (which could otherwise keep rebuilding the tunnel forever). Closing a tunnel that lived past the five-second rapid window also clears the streak, so a healthy run followed by a normal switch no longer leaves an old count behind, and closing while already paused is a no-op.
+- The final domain-lookup flush when the DNS VPN service shuts down is handed to the flusher thread (with a one-off thread fallback) instead of running on the main thread while holding the lifecycle lock, so a busy database can no longer stall service callbacks or block the main thread during stop.
+
 ## [0.17.0] - 2026-12-22
 
 - Domain recording's pending queue now keeps its 4,096-entry limit on every path: normal observations and a refused batch being put back share one bounded insert, existing names are merged before any capacity check, and a full queue evicts the entry with the oldest observation rather than the first key inserted. Drops are counted separately for new observations and for requeued batches, the later answer decides a merged row's rcode even across a requeue, and the old cross-lock read of the drop counter is gone.

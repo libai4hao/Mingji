@@ -29,12 +29,12 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，495 例 |
+| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，501 例 |
 | `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，183 例 |
-| `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，120 例 |
+| `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，122 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：尽力而为的 `ignoringFailure`（普通与接收者两种形式） | `src/test`，2 例 |
 
-测试合计 796 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 495 例、`:core:probe` 179 例、`:core:adb` 120 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 804 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 501 例、`:core:probe` 179 例、`:core:adb` 122 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -137,7 +137,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ### 3.4 `dns/`（可选域名记录）
 
-`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；上游与策略跟随系统默认网络并监听默认网络变化；Android 要求加密 DNS 或候选网络隐私状态冲突时撤下隧道并保持前台服务与网络监听；回到应用或排除项变化时重新读取系统网络状态并原地重判；读取线程带 generation 上报退出，由生命周期锁统一关闭/限速重建，累计计数进诊断）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（上游 DNS 选择与 Private DNS 策略判定：默认网络优先，无默认网络时按 validated/Wi‑Fi 顺序兜底，候选网络隐私状态冲突时暂停，返回 `Decision`）、`DomainNotice.kt`（域名记录独立通知，标题区分记录中与已暂停，内容含暂停与等待网络状态；状态选择纯函数）、`DomainRecordingNote.kt`（设置页域名记录说明的状态选择与优先级）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
+`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；上游与策略跟随系统默认网络并监听默认网络变化；Android 要求加密 DNS 或候选网络隐私状态冲突时撤下隧道并保持前台服务与网络监听；回到应用或排除项变化时重新读取系统网络状态并原地重判；读线程退出由上报与每秒巡检共用同一记账入口（`ReaderExitWatch`，按 generation 去重，连续快速退出熔断），存活超过 5 秒的隧道关闭时清零连击，最后落库交后台 flusher 线程）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（上游 DNS 选择与 Private DNS 策略判定：默认网络优先，无默认网络时按 validated/Wi‑Fi 顺序兜底，候选网络隐私状态冲突时暂停，返回 `Decision`）、`DomainNotice.kt`（域名记录独立通知，标题区分记录中与已暂停，内容含暂停与等待网络状态；状态选择纯函数）、`DomainRecordingNote.kt`（设置页域名记录说明的状态选择与优先级）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
 
 ### 3.5 `update/`（更新与分发）
 
@@ -178,7 +178,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 分组 | 文件与职责 |
 |---|---|
 | 配对编排 | `AirModePairingManager.kt`（约 815 行：配对、发现、通知、重连、持久化与恢复的总编排）；`AdbConnectAttempt.kt`（一次开 shell 尝试：候选端点顺序、密钥、健康/身份校验、回环端口核对，带代际守卫）；`AdbConnectAttempt` 的纯规则在 `AirAdbPortPolicy.kt` / `AirAdbConnectionFailurePolicy.kt` |
-| 协议与密钥 | `AirPairingClient.kt`（ADB 无线配对协议：TLS → keying material → SPAKE2 → PeerInfo）；`AirAdbClient.kt`（ADB 连接/认证/shell 命令与退出码）；`AirAdbKey.kt`（ADB 密钥生成与签名）；`AdbKeyProtector.kt` / `AndroidKeystoreAdbKeyProtector.kt`（私钥以 Android Keystore 的 AES-256-GCM 密钥封装存储，旧 PEM 原地迁移）；`AirAdbKey`/`libadb.so` 与 `third_party/libadb` 溯源对应 |
+| 协议与密钥 | `AirPairingClient.kt`（ADB 无线配对协议：TLS → keying material → SPAKE2 → PeerInfo）；`AirAdbClient.kt`（ADB 连接/认证/shell 命令与退出码）；`AirAdbKey.kt`（ADB 密钥生成与签名；仅认证失败/格式错误/封装密钥丢失算无效密钥，Keystore 暂时不可用与封装失败报密钥不可用并保留原文件）；`AdbKeyProtector.kt` / `AndroidKeystoreAdbKeyProtector.kt`（私钥以 Android Keystore 的 AES-256-GCM 密钥封装存储，旧 PEM 原地迁移，读取不创建 Keystore 密钥）；`AirAdbKey`/`libadb.so` 与 `third_party/libadb` 溯源对应 |
 | 发现 | `AirMdnsDiscovery.kt`（Android 14+ 用 `registerServiceInfoCallback`，11–13 回落 `resolveService`）；`PairingSearch.kt`（配对对话框搜索生命周期：实例、重扫节奏、代际守卫）；`PairingSearchRules`（同文件） |
 | 状态与信任 | `PairingStateMachine.kt`（纯状态机）；`PairingTrust.kt`（配对信任与端口记忆）；`LoopbackRecords.kt`（本机端口记录与 `LoopbackPortRules`、`LoopbackAdbPort.kt`）；`EarlyConnectWatch.kt`（配对期间旁听连接广播，只观察不开 TCP）；`PairingLog.kt` |
 | 网络调试 | `NetworkAdb.kt`（连接本机已开启的经典 ADB 端口，不改 adbd）；`PortOwner.kt`（`ConnectivityManager.getConnectionOwnerUid` 判断对端是否普通应用，`isAnotherApp` 排除自身与 root/shell） |
