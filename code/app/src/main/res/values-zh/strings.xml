@@ -277,6 +277,10 @@
     <string name="notification_domains_private_dns_paused">Android「私人 DNS」要求加密，或无法确认当前网络的私人 DNS 状态，已暂停记录；当前由 Android 直接解析，条件解除后会自动恢复。</string>
     <string name="notification_domains_waiting_network">正在等待具有可用 DNS 服务器的网络；当前由 Android 直接解析，网络可用后会自动恢复记录。</string>
     <string name="notification_domains_stop">停止记录</string>
+    <string name="notification_domains_stopped_title">域名记录已停止</string>
+    <string name="notification_domains_stopped_text">隧道连续多次异常，明迹已停止记录域名。打开明迹查看详情，或关闭后重新开启域名记录。</string>
+    <string name="kept_record_title">旧记录已保留</string>
+    <string name="kept_record_message">此版本明迹无法直接读取较新版本留下的记录，因此没有改动它，而是新建了一份记录。旧记录仍保存在应用文件中（文件名 %1$s），不会显示在列表里。</string>
     <string name="notification_interrupted_text">打开明迹恢复监测，或结束这次监测。</string>
     <string name="notification_apps_more">%1$s 等 %2$s 个应用</string>
     <string name="section_notifications">通知</string>
@@ -733,6 +737,11 @@
     <string name="settings_usb_debugging_off">USB 调试未开启。系统关闭无线调试时（例如断开或切换 Wi-Fi），正在运行的监测会随之结束。开启 USB 调试可以避免。</string>
     <string name="settings_secure_settings_desc">明迹会获得 WRITE_SECURE_SETTINGS 权限：无线调试被系统关掉后，你再次连接时它会重新打开并找回端口；手机重启后不会自己打开，需要在设置里开一次。不会改动其他系统设置。</string>
     <string name="settings_adb_persistence">使用本机备用连接</string>
+    <string name="settings_reset_adb_key">重置本地 ADB 密钥</string>
+    <string name="settings_reset_adb_key_desc">删除明迹在本机保存的 ADB 密钥并清除配对状态。下次连接需要重新输入配对码；已有记录会保留。</string>
+    <string name="settings_reset_adb_key_title">重置本地 ADB 密钥？</string>
+    <string name="settings_reset_adb_key_text">当前 ADB 连接会断开，配对状态会被清除，下次启动需要用无线调试里的新配对码重新配对。本机已有记录会保留。</string>
+    <string name="settings_reset_adb_key_action">重置密钥</string>
     <string name="settings_adb_persistence_desc">适用于系统已配置本机专用 ADB 端口的手机。连上无线调试时，明迹会检查这条连接是否可用。</string>
     <string name="settings_adb_persistence_usb_required">需要开启 USB 调试，点此前往开发者选项。</string>
     <string name="settings_adb_persistence_next_start">尚未验证本机备用连接。下次连上无线调试时，明迹会检查手机上已有的端口。</string>

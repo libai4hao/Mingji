@@ -9,6 +9,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.content.edit
 import com.libai4hao.mingji.probe.MonitoringExclusions
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -26,8 +27,27 @@ import java.nio.file.StandardCopyOption
 class MingjiStore(context: Context, private val exclusionState: StateFlow<MonitoringExclusions>) :
     SQLiteOpenHelper(context, "mingji.db", null, VERSION), MingjiStorage {
     override val exclusions: MonitoringExclusions get() = exclusionState.value
+    private val appContext = context.applicationContext
+    private val preferences: android.content.SharedPreferences
+        get() = appContext.getSharedPreferences("mingji_store", Context.MODE_PRIVATE)
 
     override fun database(): SQLiteDatabase = writableDatabase
+
+    /**
+     * Name of the file holding a record set aside from a newer build, until the user has been told
+     * about it once; null when nothing was set aside or the notice was already dismissed.
+     */
+    fun keptDatabaseNotice(): String? = preferences.getString(KEY_KEPT_DATABASE, null)
+
+    /** The user has seen the notice that an older record was kept aside; do not show it again. */
+    fun dismissKeptDatabaseNotice() {
+        preferences.edit { remove(KEY_KEPT_DATABASE) }
+    }
+
+    /** Remembers which kept file to tell the user about; committed so a later process still shows it. */
+    private fun rememberKeptDatabase(kept: File) {
+        preferences.edit(commit = true) { putString(KEY_KEPT_DATABASE, kept.name) }
+    }
 
     data class Access(
         val t: Long, val end: Long, val op: String, val uid: Int, val pkg: String?, val attr: String?,
@@ -207,6 +227,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
                 "A record written by a newer Mingji (version $onDisk) could not be set aside; it was left for the next start.", e
             )
         }
+        rememberKeptDatabase(kept)
         android.util.Log.w(TAG, "database at version $onDisk, this build reads $VERSION: kept as ${kept.name}, starting the record over")
         recordedIdentities.clear()
         checkedForNewerDatabase = true
@@ -265,6 +286,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
                 "A newer record could not be set aside while finishing an earlier move; it was left unchanged.", e
             )
         }
+        rememberKeptDatabase(kept)
         android.util.Log.w(TAG, "finished moving a newer database aside: ${kept.name}")
         recordedIdentities.clear()
     }
@@ -899,6 +921,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
         const val VERSION = 13
+        const val KEY_KEPT_DATABASE = "kept_database_notice"
         /** Held while checking for, setting aside and opening the database: two helpers must not race. */
         private val databaseOpenLock = Any()
         /** Companions moved with the main file; the main file itself goes last. */

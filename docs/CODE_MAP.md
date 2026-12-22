@@ -29,12 +29,12 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，501 例 |
+| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，504 例 |
 | `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，183 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，122 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：尽力而为的 `ignoringFailure`（普通与接收者两种形式） | `src/test`，2 例 |
 
-测试合计 804 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 501 例、`:core:probe` 179 例、`:core:adb` 122 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 807 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 504 例、`:core:probe` 179 例、`:core:adb` 122 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -124,7 +124,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 分组 | 文件与职责 |
 |---|---|
-| 存储 | `MingjiStore.kt`（SQLite 表结构 v13、迁移、查询、写入、清理，实现 `MingjiStorage`；打开前把更新版本的库文件连同 WAL 等以移动日志方式改名为 `mingji.db.kept-vN`，`onDowngrade` 不再清表，无法安全移开时抛 `DatabaseUnavailableException`，`MingjiApp` 停用控制器并在界面显示无法打开记录的说明页）；`MingjiStorage.kt`（控制器、同步、报告与导出使用的存储接口，测试用内存假实现驱动流程）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
+| 存储 | `MingjiStore.kt`（SQLite 表结构 v13、迁移、查询、写入、清理，实现 `MingjiStorage`；打开前把更新版本的库文件连同 WAL 等以移动日志方式改名为 `mingji.db.kept-vN`，`onDowngrade` 不再清表，无法安全移开时抛 `DatabaseUnavailableException`，`MingjiApp` 停用控制器并在界面显示无法打开记录的说明页；成功移开后记住旧库文件名，记录打开后弹窗提示一次旧记录仍保留）；`MingjiStorage.kt`（控制器、同步、报告与导出使用的存储接口，测试用内存假实现驱动流程）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
 | 同步 | `MingjiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；系统逐条历史分页区分成功／不支持／失败／不完整，失败保留读取时间重试并上报诊断，不支持则不再请求；分时段计数写入） |
 | 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace 缺口判定）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
 | 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |
@@ -137,7 +137,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ### 3.4 `dns/`（可选域名记录）
 
-`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；上游与策略跟随系统默认网络并监听默认网络变化；Android 要求加密 DNS 或候选网络隐私状态冲突时撤下隧道并保持前台服务与网络监听；回到应用或排除项变化时重新读取系统网络状态并原地重判；读线程退出由上报与每秒巡检共用同一记账入口（`ReaderExitWatch`，按 generation 去重，连续快速退出熔断），存活超过 5 秒的隧道关闭时清零连击，最后落库交后台 flusher 线程）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（上游 DNS 选择与 Private DNS 策略判定：默认网络优先，无默认网络时按 validated/Wi‑Fi 顺序兜底，候选网络隐私状态冲突时暂停，返回 `Decision`）、`DomainNotice.kt`（域名记录独立通知，标题区分记录中与已暂停，内容含暂停与等待网络状态；状态选择纯函数）、`DomainRecordingNote.kt`（设置页域名记录说明的状态选择与优先级）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
+`DomainCapture.kt`（用户开关与授权状态持久化，暴露前台服务与暂停状态流）、`DomainVpnService.kt`（仅承载 DNS 的本地 VPN 前台服务，UDP/TCP 转发与记录；上游与策略跟随系统默认网络并监听默认网络变化；Android 要求加密 DNS 或候选网络隐私状态冲突时撤下隧道并保持前台服务与网络监听；回到应用或排除项变化时重新读取系统网络状态并原地重判；读线程退出由上报与每秒巡检共用同一记账入口（`ReaderExitWatch`，按 generation 去重，连续快速退出熔断，意外退出后一个巡检间隔内不重建），存活超过 5 秒的隧道关闭时清零连击，最后落库交后台 flusher 线程，停止后 `record()` 不再入队；回灌队列满时一次合并并按最新截断到 4,096 项）、`DnsPacket.kt`（IPv4/UDP/DNS 报文解析与构造）、`DnsTcp.kt`（发往本机内核的 TCP 终点）、`DomainUpstream.kt`（上游 DNS 选择与 Private DNS 策略判定：默认网络优先，无默认网络时按 validated/Wi‑Fi 顺序兜底，候选网络隐私状态冲突时暂停，返回 `Decision`）、`DomainNotice.kt`（域名记录独立通知，标题区分记录中与已暂停，内容含暂停与等待网络状态；状态选择纯函数；持续失败停止服务后另发可划掉的“域名记录已停止”通知，重新开始或停止记录时清除）、`DomainRecordingNote.kt`（设置页域名记录说明的状态选择与优先级）、`DomainResume.kt`（重启/更新后是否自动启动前台服务）。
 
 ### 3.5 `update/`（更新与分发）
 
@@ -153,7 +153,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 监测标签（首页） | `HomeScreen.kt`（总览与范围切换）、`HomeMonitorStrip.kt`（监测状态卡/会话条）、`HomeCards.kt`（中断/服务/关注卡）、`ActivityChart.kt`（曲线与热力图）、`Timeline.kt`（时间线组件） |
 | 监测明细页 | `GroupScreen.kt`（按类型分组）、`AttentionScreen.kt`（关注项）、`LogDetailScreen.kt` / `LogRows.kt`（记录详情与行样式） |
 | 应用标签与详情 | `AppsScreen.kt`（分组/筛选/搜索/排序）、`AppListRows.kt`、`AppDetailScreen.kt`（应用总览）、`AppProfileScreen.kt`（应用档案）、`AppAccessScreen.kt`（权限管理与系统开关）、`AppBackgroundScreen.kt`（后台限制与运行状态）、`RestrictionScreen.kt`（单项限制详情）、`AppManagePanel.kt`（管理动作、确认框、备份/恢复/整机卸载说明） |
-| 设置 | `SettingsScreen.kt`（六节：连接、监测、通知、日志、应用管理、高级；以及主题/语言/关于入口）、`SettingsSubScreens.kt`（主题、语言、应用排序、缓冲上限、监测记录列表）、`MonitoringExclusionsScreen.kt`、`SpecialAccessScreen.kt`、`PermissionOverviewScreen.kt`、`OwnedChangesScreen.kt`、`ManageLogScreen.kt`、`NetworkManagementScreen.kt`、`ExportScreen.kt` |
+| 设置 | `SettingsScreen.kt`（六节：连接、监测、通知、日志、应用管理、高级；以及主题/语言/关于入口；无线调试下的“重置本地 ADB 密钥”入口）、`SettingsSubScreens.kt`（主题、语言、应用排序、缓冲上限、监测记录列表）、`MonitoringExclusionsScreen.kt`、`SpecialAccessScreen.kt`、`PermissionOverviewScreen.kt`、`OwnedChangesScreen.kt`、`ManageLogScreen.kt`、`NetworkManagementScreen.kt`、`ExportScreen.kt` |
 | 关于与更新 | `AboutScreen.kt`（版本、构建身份与切换/卸载前导出提醒、检查更新、手动下载页列表、开源许可列表） |
 | 通用组件 | `Components.kt`、`Charts.kt`、`EvidenceBadge.kt`、`FastScroller.kt`、`HidingTopBar.kt`、`LiquidGlass.kt`、`Strings.kt`、`AppLabels.kt`、`AccessUi.kt`；`theme/`（Color/IconSize/Shape/Theme/Typography）；`icons/MingjiIcons.kt` |
 

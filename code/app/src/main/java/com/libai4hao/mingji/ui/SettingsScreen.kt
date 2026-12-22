@@ -242,6 +242,7 @@ internal fun SettingsSectionScreen(
                         val usbOn = remember(persistence, state.pairingState) { controller.usbDebuggingEnabled() }
                         val needsUsb = persistence && usbOn == false
                         val context = androidx.compose.ui.platform.LocalContext.current
+                        var confirmResetKey by remember { mutableStateOf(false) }
                         Card {
                             ListRow(
                                 stringResource(R.string.row_pairing),
@@ -276,6 +277,13 @@ internal fun SettingsSectionScreen(
                             ) {
                                 MingjiSwitch(persistence, onCheckedChange = controller::setAdbPersistence)
                             }
+                            InsetDivider()
+                            ListRow(
+                                stringResource(R.string.settings_reset_adb_key),
+                                subtitle = stringResource(R.string.settings_reset_adb_key_desc),
+                                leading = { IconTile(MingjiIcons.Lock) },
+                                onClick = { confirmResetKey = true }
+                            )
                         }
                         GroupFooter(stringResource(when {
                             needsUsb -> R.string.settings_adb_persistence_usb_required
@@ -286,6 +294,27 @@ internal fun SettingsSectionScreen(
                         }), warning = needsUsb)
                         if (controller.localPortClosePending && !state.running) Card {
                             ListRow(stringResource(R.string.settings_close_legacy_adb), onClick = { controller.setAdbPersistence(false) })
+                        }
+                        if (confirmResetKey) {
+                            AlertDialog(
+                                onDismissRequest = { confirmResetKey = false },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                title = { Text(stringResource(R.string.settings_reset_adb_key_title)) },
+                                text = { Text(stringResource(R.string.settings_reset_adb_key_text)) },
+                                confirmButton = {
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        confirmResetKey = false
+                                        controller.unpair()
+                                    }) {
+                                        Text(stringResource(R.string.settings_reset_adb_key_action), color = MaterialTheme.colorScheme.error)
+                                    }
+                                },
+                                dismissButton = {
+                                    androidx.compose.material3.TextButton(onClick = { confirmResetKey = false }) {
+                                        Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            )
                         }
                     }
                     // Both ways of reaching a debugging port go through the same owner check.

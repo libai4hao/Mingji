@@ -70,6 +70,22 @@ class DomainVpnServiceLifecycleTest {
         assertEquals("a quick exit after a healthy run starts a fresh streak", 1, watch.onReaderExit(next, now = 20_100))
     }
 
+    @Test fun rebuildingWaitsARecheckIntervalAfterAnUnexpectedExitOnly() {
+        val watch = ReaderExitWatch()
+        assertTrue("nothing to wait for before any exit", watch.canRebuild(1_000))
+
+        val generation = watch.established(now = 1_000)
+        assertEquals(1, watch.onReaderExit(generation, now = 2_500))
+        watch.closed(now = 2_500)
+        assertFalse(watch.canRebuild(2_600))
+        assertFalse(watch.canRebuild(2_500 + DomainVpnService.NETWORK_RECHECK_MS - 1))
+        assertTrue(watch.canRebuild(2_500 + DomainVpnService.NETWORK_RECHECK_MS))
+
+        watch.established(now = 4_000)
+        watch.closed(now = 5_000)
+        assertTrue("a deliberate close leaves no wait behind", watch.canRebuild(5_000))
+    }
+
     @Test fun aReportFromADeliberatelyClosedTunnelIsIgnored() {
         val watch = ReaderExitWatch()
         val generation = watch.established(now = 1_000)

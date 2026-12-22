@@ -135,6 +135,7 @@ class MingjiStoreTest {
             assertFalse(File(file.parentFile, "mingji.db.move").exists())
             val kept = File(file.parentFile, "mingji.db.kept-v14")
             assertTrue(kept.exists())
+            assertEquals("mingji.db.kept-v14", reopened.keptDatabaseNotice())
             SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
                 assertEquals(14, old.version)
                 old.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
@@ -190,6 +191,10 @@ class MingjiStoreTest {
             assertTrue(reopened.insertAccess(reopened.writableDatabase, access(NOW + 1)))
             val kept = File(file.parentFile, "mingji.db.kept-v14")
             assertTrue(kept.exists())
+            // Told once that the old record is still on the phone, then dismissed for good.
+            assertEquals("mingji.db.kept-v14", reopened.keptDatabaseNotice())
+            reopened.dismissKeptDatabaseNotice()
+            assertTrue(reopened.keptDatabaseNotice() == null)
             SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
                 assertEquals(14, old.version)
                 old.rawQuery("SELECT action FROM user_action", null).use { c ->

@@ -330,6 +330,61 @@ class DomainRecorderTest {
         assertEquals(1L, counters.writeFailures)
     }
 
+    @Test fun aRefusedBatchNewerThanTheQueueReplacesTheOldestObservations() {
+        val written = ArrayList<List<MingjiStore.Lookup>>()
+        var fail = true
+        lateinit var recorder: DomainRecorder
+        recorder = DomainRecorder { batch ->
+            if (fail) {
+                fail = false
+                // The queue fills with older observations while the newer batch is being refused.
+                repeat(DomainRecorder.MAX_PENDING) { recorder.ask("held$it.example", at = NOW) }
+                throw IllegalStateException("disk full")
+            }
+            written += batch
+        }
+        repeat(DomainRecorder.MAX_PENDING) { recorder.ask("batch$it.example", at = NOW + 10_000) }
+        recorder.flush(NOW)
+
+        val counters = recorder.counters()
+        assertEquals("no new observation was dropped on add", 0L, counters.droppedOnAdd)
+        assertEquals("the requeue pushed out the older held rows", DomainRecorder.MAX_PENDING.toLong(), counters.droppedFromRequeue)
+
+        recorder.flush(NOW + 10_000)
+        val stored = written.single()
+        assertEquals(DomainRecorder.MAX_PENDING, stored.size)
+        assertTrue("the newer refused batch survives", stored.all { it.domain.startsWith("batch") })
+    }
+
+    @Test fun aMixedRequeueOnAFullQueueKeepsTheNewestAndCountsEveryDropAsRequeue() {
+        val written = ArrayList<List<MingjiStore.Lookup>>()
+        var fail = true
+        lateinit var recorder: DomainRecorder
+        recorder = DomainRecorder { batch ->
+            if (fail) {
+                fail = false
+                repeat(DomainRecorder.MAX_PENDING) { recorder.ask("held$it.example", at = NOW + 1_000) }
+                throw IllegalStateException("disk full")
+            }
+            written += batch
+        }
+        repeat(DomainRecorder.MAX_PENDING) { recorder.ask("batch$it.example", at = NOW + if (it < 2_048) 0 else 2_000) }
+        recorder.flush(NOW)
+
+        recorder.flush(NOW + 10_000)
+        val stored = written.single()
+        assertEquals(DomainRecorder.MAX_PENDING, stored.size)
+        val names = stored.map { it.domain }.toSet()
+        // The older half of the batch and the oldest half of the held rows make room for the newer half.
+        assertTrue((2_048 until DomainRecorder.MAX_PENDING).all { "batch$it.example" in names })
+        assertTrue((0 until 2_048).none { "batch$it.example" in names })
+        assertTrue((2_048 until DomainRecorder.MAX_PENDING).all { "held$it.example" in names })
+        assertTrue((0 until 2_048).none { "held$it.example" in names })
+        val counters = recorder.counters()
+        assertEquals(0L, counters.droppedOnAdd)
+        assertEquals(DomainRecorder.MAX_PENDING.toLong(), counters.droppedFromRequeue)
+    }
+
     private companion object {
         const val NOW = 1_000_000L
         /** Past the first wait after a failure, which is one flush long. */

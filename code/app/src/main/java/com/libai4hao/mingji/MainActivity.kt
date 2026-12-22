@@ -127,6 +127,18 @@ class MainActivity : AppCompatActivity() {
                     RecordGateScreen(unavailable = storeState is MingjiApp.StoreState.Unavailable)
                     return@MingjiTheme
                 }
+                // A downgrade keeps a newer database aside instead of opening it. Say so once, so an
+                // empty list does not read as lost records.
+                var keptRecord by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(Unit) {
+                    keptRecord = (application as MingjiApp).store.keptDatabaseNotice()
+                }
+                keptRecord?.let { name ->
+                    com.libai4hao.mingji.ui.KeptRecordDialog(name, onClose = {
+                        (application as MingjiApp).store.dismissKeptDatabaseNotice()
+                        keptRecord = null
+                    })
+                }
                 // Pages above the tabs: "app:uid|package", "group:id", "attention:id", "log:id", "theme",
                 // "language", "spool", "sessions", "export", "about", "licenses", "notice:index", "pairing".
                 var stack by rememberSaveable { mutableStateOf(listOf<String>()) }

@@ -283,6 +283,10 @@
     <string name="notification_domains_private_dns_paused">Paused because Android Private DNS requires encryption, or because the current network\'s Private DNS state could not be confirmed. Android is resolving DNS directly; recording resumes once the policy no longer requires encryption.</string>
     <string name="notification_domains_waiting_network">Waiting for a network with usable DNS servers. Android is resolving DNS directly; recording resumes when one is available.</string>
     <string name="notification_domains_stop">Stop recording</string>
+    <string name="notification_domains_stopped_title">Domain recording stopped</string>
+    <string name="notification_domains_stopped_text">The tunnel kept failing, so Mingji stopped recording domains. Open Mingji for details, or turn domain recording off and on again.</string>
+    <string name="kept_record_title">Older record kept</string>
+    <string name="kept_record_message">The record on this phone was written by a newer version of Mingji, so this version started a new record instead of changing it. Your older record is still saved in the app\'s files as %1$s and is not shown here.</string>
     <string name="notification_interrupted_text">Open Mingji to resume monitoring or end the session.</string>
     <string name="notification_apps_more">%2$s apps, including %1$s</string>
     <string name="section_notifications">Notifications</string>
@@ -742,6 +746,11 @@
     <string name="settings_usb_debugging_off">USB debugging is off. When Android turns Wireless debugging off (on leaving or changing Wi-Fi, for example), a running monitor ends with it. Turning on USB debugging avoids this.</string>
     <string name="settings_secure_settings_desc">Mingji is granted WRITE_SECURE_SETTINGS so that, once Wireless debugging has been turned off by the system, it can turn it back on and find the port again when you connect. It does not turn it on by itself after a restart; that one toggle is yours. It changes no other system setting.</string>
     <string name="settings_adb_persistence">Use a local backup connection</string>
+    <string name="settings_reset_adb_key">Reset local ADB key</string>
+    <string name="settings_reset_adb_key_desc">Deletes Mingji\'s ADB key on this phone and forgets the pairing. The next connection needs a new pairing code; the record is kept.</string>
+    <string name="settings_reset_adb_key_title">Reset local ADB key?</string>
+    <string name="settings_reset_adb_key_text">The current ADB connection ends and the pairing is forgotten. The next start needs a new pairing code from Wireless debugging. Your record on this phone is kept.</string>
+    <string name="settings_reset_adb_key_action">Reset key</string>
     <string name="settings_adb_persistence_desc">For phones with a system-configured ADB port restricted to this phone. Mingji checks it when Wireless debugging connects.</string>
     <string name="settings_adb_persistence_usb_required">Needs USB debugging on; tap to open Developer options.</string>
     <string name="settings_adb_persistence_next_start">No local backup connection verified yet. Mingji will check existing ports the next time Wireless debugging connects.</string>

@@ -4,11 +4,9 @@
 package com.libai4hao.mingji.dns
 
 import com.libai4hao.mingji.util.ignoringFailure
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -24,8 +22,8 @@ import android.os.SystemClock
 import android.system.OsConstants
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.app.ServiceCompat
 import com.libai4hao.mingji.MingjiApp
 import com.libai4hao.mingji.R
 import com.libai4hao.mingji.data.MingjiStore
@@ -85,7 +83,8 @@ class DomainVpnService : VpnService() {
     private val upstreamLock = Any()
     /** Serializes network callbacks with start/stop and tunnel lifecycle transitions. */
     private val lifecycleLock = Any()
-    private var startRequested = false
+    /** Unlike the lifecycle fields, read from query worker threads in [record]. */
+    @Volatile private var startRequested = false
     private var requestedExclusions: Map<String, Int> = emptyMap()
     /** The message the foreground notification currently shows, so repeated callbacks do not repost it. */
     @Volatile private var noticeMessage: Int = -1
@@ -165,13 +164,14 @@ class DomainVpnService : VpnService() {
             } else if (tun != null && excludedPackages != requestedExclusions) {
                 closeTunnel()
             }
-            if (tun == null && !establish(requestedExclusions)) {
-                _failed.value = true
-                removeForeground()
-                stopSelf()
+            // One gate for every caller: after a tunnel's reader died, neither this check nor a
+            // network callback rebuilds it until a second has passed; the next tick retries then.
+            val waitForRebuild = tun == null && !readerWatch.canRebuild(SystemClock.elapsedRealtime())
+            if (tun == null && !waitForRebuild && !establish(requestedExclusions)) {
+                failServiceLocked()
                 return
             }
-            _failed.value = false
+            if (!waitForRebuild) _failed.value = false
         }
         updateNotification()
     }
@@ -230,11 +230,8 @@ class DomainVpnService : VpnService() {
         val state = domainNoticeState(_privateDnsPaused.value, _waitingForNetwork.value)
         val message = DomainNotice.messageRes(state)
         if (message == noticeMessage) return
+        if (!DomainNotice.allowed(this)) return
         val manager = NotificationManagerCompat.from(this)
-        val allowed = (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
-            manager.areNotificationsEnabled()
-        if (!allowed) return
         val notification = DomainNotice.forState(this, state)
         // Remember the message only once it was posted: after a failed post the next update for the
         // same state must try again instead of taking the message for already shown.
@@ -272,6 +269,7 @@ class DomainVpnService : VpnService() {
         if (intent?.action == ACTION_STOP) {
             // Stopped from the notification: the setting follows, or it would read as on with
             // nothing recorded and start again the next time the app comes to the screen.
+            DomainNotice.cancelStopped(this)
             (application as MingjiApp).domains.onStopped()
             shutdown()
             removeForeground()
@@ -286,6 +284,8 @@ class DomainVpnService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // An explicit start clears the notice left by an earlier failure.
+        DomainNotice.cancelStopped(this)
         // In the foreground from the first moment: an ordinary background service is stopped once the
         // app leaves the screen, and the setting would stay on with nothing recorded. Start with the
         // policy state already applied so a cold start under Private DNS opens paused.
@@ -398,15 +398,12 @@ class DomainVpnService : VpnService() {
     }
 
     private fun onReaderExited(generation: Long, cause: Throwable?) = synchronized(lifecycleLock) {
-        val now = SystemClock.elapsedRealtime()
         val exits = accountReaderExitLocked(generation, cause) ?: return@synchronized
         when (readerExitRecovery(exits)) {
             ReaderExitRecovery.Fail -> failServiceLocked()
             ReaderExitRecovery.Rebuild -> {
-                val domainsOn = (application as MingjiApp).domains.enabled.value
-                // Rate-limit rebuilds: a reader that dies right after establishment is retried by the
-                // next one-second refreshNow() tick, not in a tight loop here.
-                if (domainsOn && now - readerWatch.establishedAt >= NETWORK_RECHECK_MS) chooseLocked()
+                // chooseLocked() waits out the recheck interval after the exit before rebuilding.
+                if ((application as MingjiApp).domains.enabled.value) chooseLocked()
             }
         }
     }
@@ -428,11 +425,16 @@ class DomainVpnService : VpnService() {
         return exits
     }
 
-    /** Stops recording after the reader failed again and again; shares the failure path with setup refusals. */
+    /**
+     * Stops recording after the reader failed again and again, or the tunnel could not be set up.
+     * The foreground notification is removed with the service, so a plain dismissible notice says
+     * recording stopped while the app is in the background.
+     */
     private fun failServiceLocked() {
         startRequested = false
         _failed.value = true
         removeForeground()
+        DomainNotice.notifyStopped(this)
         stopSelf()
     }
 
@@ -485,6 +487,9 @@ class DomainVpnService : VpnService() {
     }
 
     private fun record(t: Long, uid: Int, message: ByteArray, reply: ByteArray?) {
+        // A query that was already in flight when the service stopped must not add lookups after
+        // the final flush has drained the recorder.
+        if (!startRequested) return
         if ((application as MingjiApp).monitoring.exclusions.value.blocks(uid, null, t)) return
         val query = DnsPacket.readMessage(message) ?: return
         val name = query.name ?: return
@@ -748,6 +753,8 @@ class DomainVpnService : VpnService() {
 
         fun stop(context: Context) {
             _failed.value = false
+            // Turning recording off in the app also clears any "stopped after a failure" notice.
+            DomainNotice.cancelStopped(context)
             if (!_serviceActive.value) {
                 // Nothing to send the stop to yet: it is kept, so that an attempt under way stops as
                 // soon as its foreground service starts instead of recording with the setting off.
@@ -787,11 +794,14 @@ internal class ReaderExitWatch {
     var establishedAt = 0L
         private set
     private var rapidExits = 0
+    /** When the last unexpected exit was counted; rebuilding waits one recheck interval after it. */
+    private var lastUnexpectedExitAt = Long.MIN_VALUE
 
     /** Records a newly established tunnel and returns the generation its reader reports with. */
     fun established(now: Long): Long {
         generation++
         establishedAt = now
+        lastUnexpectedExitAt = Long.MIN_VALUE
         return generation
     }
 
@@ -799,8 +809,13 @@ internal class ReaderExitWatch {
     fun onReaderExit(exitGeneration: Long, now: Long): Int? {
         if (exitGeneration != generation) return null
         rapidExits = nextRapidReaderExits(rapidExits, now - establishedAt)
+        lastUnexpectedExitAt = now
         return rapidExits
     }
+
+    /** False for one recheck interval after an unexpected exit, so no path rebuilds in a tight loop. */
+    fun canRebuild(now: Long): Boolean =
+        lastUnexpectedExitAt == Long.MIN_VALUE || now - lastUnexpectedExitAt >= DomainVpnService.NETWORK_RECHECK_MS
 
     /**
      * A tunnel was closed, normally or after its exit was counted: advance the generation so any
@@ -934,6 +949,39 @@ class DomainRecorder(private val write: (List<MingjiStore.Lookup>) -> Unit) {
         pending[key] = Entry(l, nextSeq++)
     }
 
+    /**
+     * Puts a refused batch back in one pass: merge what came in meanwhile, add the rest, then trim
+     * once to [MAX_PENDING]. Merging first means no row costs a slot before its duplicate is folded
+     * in. Trimming once keeps the newest observations by the same rule [insertBoundedLocked] uses
+     * (largest end first; on a tie a new observation beats a requeued one, then the later insertion
+     * wins), in O(n log n) over at most 2 * [MAX_PENDING] entries instead of scanning the full
+     * queue once per requeued key. Every trimmed entry was pushed out by the requeue, so the
+     * overflow is counted as dropped from the refused batch, as the one-by-one path counted it.
+     */
+    private fun requeueLocked(batch: List<MingjiStore.Lookup>) {
+        val requeued = HashSet<Triple<Int, String, Int>>()
+        for (l in batch) {
+            val key = Triple(l.uid, l.domain, l.type)
+            val seen = pending[key]
+            if (seen != null) {
+                pending[key] = seen.copy(lookup = merge(seen.lookup, l, Source.Requeue))
+            } else {
+                pending[key] = Entry(l, nextSeq++)
+                requeued += key
+            }
+        }
+        val overflow = pending.size - MAX_PENDING
+        if (overflow <= 0) return
+        val victims = pending.entries.sortedWith(
+            compareBy<Map.Entry<Triple<Int, String, Int>, Entry>> { it.value.lookup.end }
+                .thenBy { if (it.key in requeued) 0 else 1 }
+                .thenBy { it.value.seq }
+        ).take(overflow)
+        for (victim in victims) pending.remove(victim.key)
+        droppedFromRequeue += overflow
+        totalDroppedFromRequeue += overflow
+    }
+
     /** Merges two observations of one name: time range and count add up, the later answer decides rcode. */
     private fun merge(seen: MingjiStore.Lookup, incoming: MingjiStore.Lookup, source: Source): MingjiStore.Lookup {
         val incomingIsLater = incoming.end > seen.end || (incoming.end == seen.end && source == Source.New)
@@ -975,8 +1023,7 @@ class DomainRecorder(private val write: (List<MingjiStore.Lookup>) -> Unit) {
             }
             .onFailure { e ->
                 val drops = synchronized(pending) {
-                    // Oldest first, so equal end times keep the later batch order on the insertion tie-break.
-                    for (l in batch.sortedBy { it.end }) insertBoundedLocked(l, Source.Requeue)
+                    requeueLocked(batch)
                     DropCounters(droppedOnAdd, droppedFromRequeue)
                 }
                 failures++
