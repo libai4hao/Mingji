@@ -15,8 +15,13 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.security.GeneralSecurityException
 import java.security.KeyPairGenerator
+import java.security.KeyStoreException
+import java.security.ProviderException
 import java.security.SecureRandom
+import java.security.UnrecoverableKeyException
 import java.util.Base64
+import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -133,18 +138,68 @@ class AirAdbKeyTest {
         val reported = ArrayList<String>()
 
         try {
-            AirAdbKey.loadOrCreate(privateFile, publicFile, protector) { reported += it.diagnostic }
+            // Even a caller that may replace a broken key must not replace a valid one whose sealing
+            // failed for the moment: the legacy file stays exactly as it was.
+            AirAdbKey.loadOrCreate(privateFile, publicFile, protector, replaceInvalidKey = true) {
+                reported += it.diagnostic
+            }
             fail("a key that could not be sealed was accepted")
-        } catch (_: InvalidAdbPrivateKeyException) {
+        } catch (error: AdbKeyUnavailableException) {
+            assertEquals("seal: GeneralSecurityException", error.diagnostic)
         }
-        assertTrue(reported.single().startsWith("seal: "))
+        assertTrue(reported.isEmpty())
         assertEquals(original, privateFile.readText(Charsets.UTF_8))
         assertFalse(publicFile.exists())
 
         protector.failProtect = false
-        val key = AirAdbKey.loadOrCreate(privateFile, publicFile, protector)
+        val key = AirAdbKey.loadOrCreate(privateFile, publicFile, protector, replaceInvalidKey = true)
         assertTrue(privateFile.readText(Charsets.UTF_8).startsWith("MINGJI-ADB-KEY-V1\n"))
         assertArrayEquals(key.publicKeyBytes, airFormat(publicFile.readText(Charsets.UTF_8)))
+        val token = ByteArray(20) { (it + 1).toByte() }
+        val signature = key.signToken(token)
+        val plain = Cipher.getInstance("RSA/ECB/NoPadding").run {
+            init(Cipher.DECRYPT_MODE, pair.public)
+            doFinal(signature)
+        }
+        assertArrayEquals("the migrated key is still the same key", token, plain.copyOfRange(236, 256))
+    }
+
+    @Test
+    fun aTemporaryUnsealFailureKeepsTheStoredKeyEvenWhenReplacementIsAllowed() {
+        val (privateFile, publicFile) = keyFiles()
+        val protector = FakeProtector()
+        val original = AirAdbKey.loadOrCreate(privateFile, publicFile, protector)
+        val sealed = privateFile.readText(Charsets.UTF_8)
+        val publicText = publicFile.readText(Charsets.UTF_8)
+        val reported = ArrayList<String>()
+        protector.failUnprotect = KeyStoreException("keystore busy")
+
+        try {
+            AirAdbKey.loadOrCreate(privateFile, publicFile, protector, replaceInvalidKey = true) {
+                reported += it.diagnostic
+            }
+            fail("a key that could not be opened for a moment was replaced")
+        } catch (error: AdbKeyUnavailableException) {
+            assertEquals("unseal: KeyStoreException", error.diagnostic)
+        }
+        assertTrue("a temporary failure is not reported as an invalid key", reported.isEmpty())
+        assertEquals(sealed, privateFile.readText(Charsets.UTF_8))
+        assertEquals(publicText, publicFile.readText(Charsets.UTF_8))
+
+        protector.failUnprotect = null
+        val reloaded = AirAdbKey.loadOrCreate(privateFile, publicFile, protector, replaceInvalidKey = true)
+        assertArrayEquals("the same key is still there after the Keystore recovers", original.publicKeyBytes, reloaded.publicKeyBytes)
+    }
+
+    @Test
+    fun onlyPermanentSealedKeyFailuresCountAsInvalid() {
+        assertTrue(isInvalidSealedKey(AEADBadTagException("tag mismatch")))
+        assertTrue(isInvalidSealedKey(BadPaddingException("bad padding")))
+        assertTrue(isInvalidSealedKey(IllegalArgumentException("unknown sealed key format")))
+        assertTrue(isInvalidSealedKey(MissingWrappingKeyException()))
+        assertFalse(isInvalidSealedKey(KeyStoreException("busy")))
+        assertFalse(isInvalidSealedKey(ProviderException("keystore failed")))
+        assertFalse(isInvalidSealedKey(UnrecoverableKeyException("try again")))
     }
 
     @Test
@@ -187,6 +242,7 @@ class AirAdbKeyTest {
     private class FakeProtector(seed: Int = 7) : AdbKeyProtector {
         private val key = SecretKeySpec(ByteArray(32) { ((it + seed) * 31).toByte() }, "AES")
         var failProtect = false
+        var failUnprotect: Throwable? = null
 
         override fun protect(plain: ByteArray): ByteArray {
             if (failProtect) throw GeneralSecurityException("keystore key unavailable")
@@ -198,6 +254,7 @@ class AirAdbKeyTest {
         }
 
         override fun unprotect(sealed: ByteArray): ByteArray {
+            failUnprotect?.let { throw it }
             require(sealed.size > 13 && sealed[0] == 1.toByte()) { "invalid sealed key" }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 1, 12))

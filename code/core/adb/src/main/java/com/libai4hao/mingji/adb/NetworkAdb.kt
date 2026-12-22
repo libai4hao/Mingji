@@ -62,7 +62,9 @@ class NetworkAdb(
                     log.event("network ADB rebuilding invalid local key: ${error.diagnostic}")
                 }
             } catch (error: IOException) {
-                val diagnostic = (error as? InvalidAdbPrivateKeyException)?.diagnostic ?: error.javaClass.simpleName
+                val diagnostic = (error as? InvalidAdbPrivateKeyException)?.diagnostic
+                    ?: (error as? AdbKeyUnavailableException)?.diagnostic
+                    ?: error.javaClass.simpleName
                 log.event("network ADB key unavailable: $diagnostic")
                 return@withLock Result.KeyUnavailable
             }

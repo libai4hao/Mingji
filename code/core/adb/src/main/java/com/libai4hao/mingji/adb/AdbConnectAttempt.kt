@@ -125,6 +125,11 @@ internal class AdbConnectAttempt(
                 throw error
             } catch (_: InvalidAdbPrivateKeyException) {
                 sink.pairingRequired(attemptGeneration, "stage=local_key reason=invalid")
+            } catch (error: AdbKeyUnavailableException) {
+                sink.failed(
+                    attemptGeneration, AirPairingFailure.PAIRING_KEY_UNAVAILABLE,
+                    "stage=local_key reason=unavailable: ${error.diagnostic}"
+                )
             } catch (error: Exception) {
                 sink.failed(
                     attemptGeneration, AirPairingFailure.ADB_CONNECTION_FAILED,

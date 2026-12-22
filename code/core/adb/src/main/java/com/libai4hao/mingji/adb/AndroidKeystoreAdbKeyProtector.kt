@@ -37,10 +37,18 @@ internal class AndroidKeystoreAdbKeyProtector(
     override fun unprotect(sealed: ByteArray): ByteArray {
         require(sealed.size > 2 && sealed[0] == VERSION) { "unknown sealed key format" }
         val ivSize = sealed[1].toInt() and 0xff
-        require(ivSize in 1..MAX_IV_BYTES && sealed.size > 2 + ivSize) { "truncated sealed key" }
+        require(ivSize == IV_BYTES && sealed.size > 2 + ivSize) { "truncated sealed key" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed, 2, ivSize))
+        // Reading never creates a KeyStore key: a missing wrapping key means the stored ciphertext
+        // can no longer be opened, while a Keystore error below leaves that question open.
+        cipher.init(Cipher.DECRYPT_MODE, existingKey(), GCMParameterSpec(TAG_BITS, sealed, 2, ivSize))
         return cipher.doFinal(sealed, 2 + ivSize, sealed.size - 2 - ivSize)
+    }
+
+    private fun existingKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
+        return (keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.secretKey
+            ?: throw MissingWrappingKeyException()
     }
 
     private fun key(): SecretKey {
@@ -62,7 +70,10 @@ internal class AndroidKeystoreAdbKeyProtector(
         const val DEFAULT_ALIAS = "mingji.adb.key"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val VERSION: Byte = 1
-        const val MAX_IV_BYTES = 32
+        const val IV_BYTES = 12
         const val TAG_BITS = 128
     }
 }
+
+/** The Keystore key that sealed the stored value is gone; the ciphertext can never be opened again. */
+internal class MissingWrappingKeyException : IllegalStateException("ADB wrapping key is missing from Android Keystore")

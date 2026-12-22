@@ -32,6 +32,7 @@ import java.security.spec.RSAPrivateKeySpec
 import java.security.spec.RSAPublicKeySpec
 import java.util.Arrays
 import java.util.Base64
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
@@ -150,15 +151,19 @@ class AirAdbKey private constructor(
                 KeyPairGenerator.getInstance("RSA").apply { initialize(KEY_LENGTH_BITS) }
                     .generateKeyPair().private.encoded
             } catch (error: GeneralSecurityException) {
-                throw InvalidAdbPrivateKeyException("generate RSA key", error)
+                throw AdbKeyUnavailableException("generate RSA key", error)
             } catch (error: ProviderException) {
-                throw InvalidAdbPrivateKeyException("generate RSA key", error)
+                throw AdbKeyUnavailableException("generate RSA key", error)
             } catch (error: IllegalArgumentException) {
-                throw InvalidAdbPrivateKeyException("generate RSA key", error)
-            } ?: throw InvalidAdbPrivateKeyException("RSA provider did not export a private key")
+                throw AdbKeyUnavailableException("generate RSA key", error)
+            } ?: throw AdbKeyUnavailableException("RSA provider did not export a private key")
             try {
                 // Check the exact bytes that future starts will read before replacing the stored key.
-                val keys = decodePrivateKey(bytes)
+                val keys = try {
+                    decodePrivateKey(bytes)
+                } catch (error: InvalidAdbPrivateKeyException) {
+                    throw AdbKeyUnavailableException("generate RSA key", error)
+                }
                 writeSealedKey(privateKeyFile, bytes, protector)
                 return keys
             } finally {
@@ -178,7 +183,10 @@ class AirAdbKey private constructor(
                 val plain = try {
                     protector.unprotect(sealed)
                 } catch (error: Exception) {
-                    throw InvalidAdbPrivateKeyException("unseal", error)
+                    // Only a value that cannot authenticate or is malformed means the stored key is
+                    // unusable. A busy or locked Keystore is temporary: keep the file and report it.
+                    if (isInvalidSealedKey(error)) throw InvalidAdbPrivateKeyException("unseal", error)
+                    throw AdbKeyUnavailableException("unseal", error)
                 }
                 return try {
                     decodePrivateKey(plain)
@@ -207,19 +215,21 @@ class AirAdbKey private constructor(
         }
 
         private fun writeSealedKey(file: File, bytes: ByteArray, protector: AdbKeyProtector) {
+            // The key bytes themselves are fine here; failing to seal them is a storage problem.
+            // Reporting it as an unavailable key keeps the caller from replacing a valid key.
             val sealed = try {
                 protector.protect(bytes)
             } catch (error: Exception) {
-                throw InvalidAdbPrivateKeyException("seal", error)
+                throw AdbKeyUnavailableException("seal", error)
             }
             val roundTrip = try {
                 protector.unprotect(sealed)
             } catch (error: Exception) {
-                throw InvalidAdbPrivateKeyException("seal", error)
+                throw AdbKeyUnavailableException("seal", error)
             }
             try {
                 if (!roundTrip.contentEquals(bytes)) {
-                    throw InvalidAdbPrivateKeyException("seal: round trip mismatch")
+                    throw AdbKeyUnavailableException("seal: round trip mismatch")
                 }
             } finally {
                 Arrays.fill(roundTrip, 0)
@@ -437,3 +447,26 @@ internal class InvalidAdbPrivateKeyException(private val stage: String, cause: T
         stage, (cause as? InvalidAdbPrivateKeyException)?.diagnostic ?: cause?.javaClass?.simpleName
     ).joinToString(": ")
 }
+
+/**
+ * The stored key could not be opened or sealed for a reason that may go away (Keystore busy or
+ * unavailable, key generation failed). The stored file is left untouched; callers report the key
+ * as unavailable instead of replacing it.
+ */
+internal class AdbKeyUnavailableException(private val stage: String, cause: Throwable? = null) :
+    IOException("Local ADB key unavailable", cause) {
+    val diagnostic: String get() = listOfNotNull(
+        stage,
+        (cause as? InvalidAdbPrivateKeyException)?.diagnostic
+            ?: (cause as? AdbKeyUnavailableException)?.diagnostic
+            ?: cause?.javaClass?.simpleName
+    ).joinToString(": ")
+}
+
+/**
+ * Whether a failure opening the sealed value means the stored key itself is unusable: the ciphertext
+ * failed authentication (tampered, or sealed by another Keystore key), the header or encoding is
+ * malformed, or the Keystore wrapping key no longer exists so it can never be opened again.
+ */
+internal fun isInvalidSealedKey(error: Throwable): Boolean =
+    error is BadPaddingException || error is IllegalArgumentException || error is MissingWrappingKeyException
