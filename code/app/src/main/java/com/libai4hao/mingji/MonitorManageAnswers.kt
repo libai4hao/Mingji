@@ -108,10 +108,11 @@ internal object ManageAnswers {
         val result = JSONObject().put("output", output.orEmpty().take(MAX_COMMAND_OUTPUT)).put("root", true)
         output?.let(PackageChangeFailure::fromCommandOutput)?.let { return result.put("ok", false).put("failure", it.name) }
         val state = runCatching { JSONObject(service.packageState(pkg, checkRunning)) }.getOrNull()
-            ?.takeIf { it.has("enabled") }
             ?: return result.put("ok", false).put("failure", PackageChangeFailure.UNVERIFIED.name)
-        val installed = state.optBoolean("installed")
-        val enabled = state.optInt("enabled", -1)
+        fun unverified() = result.put("ok", false).put("failure", PackageChangeFailure.UNVERIFIED.name)
+        val installed = state.opt("installed") as? Boolean ?: return unverified()
+        val enabled = (state.opt("enabled") as? Number)?.toInt()
+        if ((action == ManageAction.DISABLE || action == ManageAction.ENABLE) && enabled == null) return unverified()
         val applied = when (action) {
             ManageAction.DISABLE -> installed && Management.isDisabled(enabled)
             ManageAction.ENABLE -> installed && enabled == PackageManager.COMPONENT_ENABLED_STATE_ENABLED

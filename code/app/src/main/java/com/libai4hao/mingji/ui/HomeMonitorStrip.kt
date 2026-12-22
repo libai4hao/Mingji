@@ -189,9 +189,10 @@ internal fun SessionStrip(state: MonitorController.UiState, controller: MonitorC
             detail = {
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp)) { Figures(figures) }
                 val health = when {
+                    // Real interruptions change the counted time, so they lead over the gap notes.
+                    session.coverage.interruptions > 0 -> stringResource(R.string.monitor_health_interrupted, session.coverage.interruptions)
                     session.coverage.traceGaps > 0 -> stringResource(R.string.monitor_health_trace)
                     session.coverage.procGaps > 0 -> stringResource(R.string.monitor_health_proc)
-                    session.coverage.interruptions > 0 -> stringResource(R.string.monitor_health_interrupted, session.coverage.interruptions)
                     else -> stringResource(R.string.monitor_health_ok)
                 }
                 Text(health, style = MaterialTheme.typography.bodySmall, color = Ink.secondary,

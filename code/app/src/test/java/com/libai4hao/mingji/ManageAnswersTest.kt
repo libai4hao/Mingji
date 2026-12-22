@@ -150,6 +150,45 @@ class ManageAnswersTest {
     }
 
     @Test
+    fun theRootPathTreatsAMissingOrUnreadableStateAsUnverified() {
+        val missingInstalled = ManageAnswers.changeAsRoot(
+            service("""{"enabled":3}"""), "com.example.chat", ManageAction.DISABLE, 10,
+            rootSelected = true, runAsRoot = { _, _ -> "Package com.example.chat new state: disabled" }
+        )
+        assertEquals(PackageChangeFailure.UNVERIFIED.name, missingInstalled!!.getString("failure"))
+        assertFalse(missingInstalled.getBoolean("ok"))
+        for (state in listOf("""{"installed":true,"enabled":null}""", """{"installed":true,"enabled":"3"}""")) {
+            val answer = ManageAnswers.changeAsRoot(
+                service(state), "com.example.chat", ManageAction.DISABLE, 10,
+                rootSelected = true, runAsRoot = { _, _ -> "Package com.example.chat new state: disabled" }
+            )
+            assertEquals(PackageChangeFailure.UNVERIFIED.name, answer!!.getString("failure"))
+            assertFalse(answer.getBoolean("ok"))
+        }
+        val noState = ManageAnswers.changeAsRoot(
+            service(null), "com.example.chat", ManageAction.DISABLE, 10,
+            rootSelected = true, runAsRoot = { _, _ -> "ok" }
+        )
+        assertEquals(PackageChangeFailure.UNVERIFIED.name, noState!!.getString("failure"))
+    }
+
+    @Test
+    fun theRootPathRemovalNeedsOnlyTheInstalledState() {
+        // An uninstalled package has no enabled value; the read-back still shows the removal worked.
+        val state = service("""{"installed":false,"suspended":false}""")
+        val answer = ManageAnswers.changeAsRoot(
+            state, "com.example.chat", ManageAction.REMOVE, 10,
+            rootSelected = true, runAsRoot = { _, _ -> "Success" }
+        )
+        assertTrue(answer!!.getBoolean("ok"))
+        val stillThere = ManageAnswers.changeAsRoot(
+            service("""{"installed":true}"""), "com.example.chat", ManageAction.REMOVE, 10,
+            rootSelected = true, runAsRoot = { _, _ -> "Success" }
+        )
+        assertEquals(PackageChangeFailure.NOT_APPLIED.name, stillThere!!.getString("failure"))
+    }
+
+    @Test
     fun theRootPathRefusesTheNeverChangeListBeforeRunningAnything() {
         // The monitor refuses these on its shell path; the app's root shortcut must not run them either.
         for (pkg in listOf("android", "com.android.systemui")) {
