@@ -76,6 +76,16 @@ internal class EventLogWatcher(
         check(!isAlive) { "Event log could not be drained" }
     }
 
+    /**
+     * Stops watching for a planned exit that does not wait for the thread (the APK is being
+     * replaced): the reader ending then is not a gap in watching and must not be noted as one.
+     */
+    fun dismiss() {
+        finishing = true
+        child?.destroy()
+        interrupt()
+    }
+
     private fun handle(line: String) {
         val start = parse(line) ?: return
         if (start.process == ownPackage) onOwnStart()

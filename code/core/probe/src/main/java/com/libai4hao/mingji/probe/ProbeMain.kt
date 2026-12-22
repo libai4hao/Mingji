@@ -138,6 +138,9 @@ object ProbeMain {
                 override fun run() {
                     if (identity.state(context) != PackageIdentity.State.CURRENT) {
                         recordState("stop", "apk_changed")
+                        // Planned handover: the reader is stopped here, not lost, so no process-start
+                        // gap is noted for the seconds until the new monitor's reader starts.
+                        eventLog.dismiss()
                         exit(0, "APK changed or removed")
                     }
                     // A tracer that can no longer trace leaves this monitor recording calls nowhere,
