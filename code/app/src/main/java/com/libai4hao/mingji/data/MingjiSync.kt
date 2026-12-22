@@ -176,6 +176,7 @@ class MingjiSync(
         return store.replaceOpCounts(counts, since, slots)
     }
 
+    @Suppress("TooGenericExceptionCaught") // a malformed page can fail as JSON, SQLite or check() alike
     fun pullEvents(service: IProbeService): Int {
         val exclusions = store.exclusions
         var stored = 0
@@ -191,81 +192,94 @@ class MingjiSync(
                 onFailure("monitor events not read", error)
                 return stored
             }
-            val pageEpoch = page.getLong("epoch")
-            val last = page.getLong("last")
-            val more = page.getBoolean("more")
-            val events = page.getJSONArray("events")
-            // The spool answers from its start unless the cursor is one of its own epoch, inside its
-            // sequence. Only a cursor it honoured says which events were dropped before this read:
-            // with another epoch, or a record that never read this spool, the events before the first
-            // one read may have been read already, so nothing among them is called lost.
-            val cursorValid = pageEpoch == epoch && after in 0..last
-            if (!cursorValid) after = 0L
-            if (events.length() == 0 && after == last && cursorValid) break
-            check(!more || events.length() > 0) { "Empty event page with more rows" }
-            val db = store.database()
-            db.beginTransaction()
             try {
-                var lost = 0L
-                var lossTime = 0L
-                for (i in 0 until events.length()) {
-                    val event = events.getJSONObject(i)
-                    val sequence = event.optLong("seq", Long.MIN_VALUE)
-                    val validSequence = sequence > after && sequence <= last
-                    // One bad event is reported and rolled back on its own; the cursor still moves
-                    // past it so a poisoned spool entry cannot stall every later sync.
-                    db.execSQL("SAVEPOINT event")
-                    val error = runCatching {
-                        check(validSequence) { "Invalid event sequence" }
-                        if (cursorValid && sequence - after > 1L) {
-                            lost += sequence - after - 1
-                            if (lossTime == 0L) lossTime = event.getLong("t")
+                val pageEpoch = page.getLong("epoch")
+                val last = page.getLong("last")
+                val more = page.getBoolean("more")
+                val events = page.getJSONArray("events")
+                // The spool answers from its start unless the cursor is one of its own epoch, inside its
+                // sequence. Only a cursor it honoured says which events were dropped before this read:
+                // with another epoch, or a record that never read this spool, the events before the first
+                // one read may have been read already, so nothing among them is called lost.
+                val cursorValid = pageEpoch == epoch && after in 0..last
+                if (!cursorValid) after = 0L
+                if (events.length() == 0 && after == last && cursorValid) break
+                check(!more || events.length() > 0) { "Empty event page with more rows" }
+                val db = store.database()
+                db.beginTransaction()
+                try {
+                    var lost = 0L
+                    var lossTime = 0L
+                    for (i in 0 until events.length()) {
+                        // A non-object entry is as poisoned as a missing sequence: report it and go on
+                        // with the rest of the page rather than stalling every later sync.
+                        val event = events.optJSONObject(i)
+                        if (event == null) {
+                            reportEventFailure(IllegalStateException("Invalid monitor event"))
+                            continue
                         }
-                        // A uid the monitor could not resolve names no app, so no rule about one can
-                        // block what it recorded.
-                        val resolved = !event.has("uid") || event.getInt("uid") >= 0
-                        if (!resolved || !exclusions.blocksEvent(event)) {
-                            if (apply(db, event)) stored++
+                        val sequence = event.optLong("seq", Long.MIN_VALUE)
+                        if (sequence <= after || sequence > last) {
+                            reportEventFailure(IllegalStateException("Invalid event sequence"))
+                            continue
                         }
-                    }.exceptionOrNull()
-                    if (error == null) {
-                        db.execSQL("RELEASE SAVEPOINT event")
-                    } else {
-                        db.execSQL("ROLLBACK TO SAVEPOINT event")
-                        db.execSQL("RELEASE SAVEPOINT event")
-                        android.util.Log.w(TAG, "monitor event not read", error)
-                        onFailure("monitor event not read", error)
-                    }
-                    if (validSequence) {
+                        // One bad event is reported and rolled back on its own; the cursor still moves
+                        // past it so a poisoned spool entry cannot stall every later sync.
+                        db.execSQL("SAVEPOINT event")
+                        val error = runCatching {
+                            if (cursorValid && sequence - after > 1L) {
+                                lost += sequence - after - 1
+                                if (lossTime == 0L) lossTime = event.getLong("t")
+                            }
+                            // A uid the monitor could not resolve names no app, so no rule about one can
+                            // block what it recorded.
+                            val resolved = !event.has("uid") || event.getInt("uid") >= 0
+                            if (!resolved || !exclusions.blocksEvent(event)) {
+                                if (apply(db, event)) stored++
+                            }
+                        }.exceptionOrNull()
+                        if (error == null) {
+                            db.execSQL("RELEASE SAVEPOINT event")
+                        } else {
+                            db.execSQL("ROLLBACK TO SAVEPOINT event")
+                            db.execSQL("RELEASE SAVEPOINT event")
+                            reportEventFailure(error)
+                        }
                         after = sequence
-                    } else {
-                        // Without a usable sequence the rest of the page cannot be ordered: move
-                        // past the whole page rather than reading the same poison again.
-                        after = last
-                        break
                     }
+                    if (!more && last > after) {
+                        if (cursorValid) lost += last - after
+                        after = last
+                        if (lossTime == 0L) lossTime = System.currentTimeMillis()
+                    }
+                    if (lost > 0 && store.insertMonitorEvent(db, MingjiStore.MonitorEvent(lossTime, "lost", lost.toString())) != -1L) stored++
+                    if (pageEpoch != epoch && epoch != 0L) {
+                        // The spool is not the one this record was read from: the events before this read
+                        // cannot be told from the ones it already holds, so the record says so instead.
+                        if (store.insertMonitorEvent(db, MingjiStore.MonitorEvent(System.currentTimeMillis(), EPOCH_CHANGED, "changed")) != -1L) stored++
+                    }
+                    epoch = pageEpoch
+                    store.setMeta(db, KEY_EVENT_EPOCH, epoch)
+                    store.setMeta(db, KEY_EVENT_SEQ, after)
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
                 }
-                if (!more && last > after) {
-                    if (cursorValid) lost += last - after
-                    after = last
-                    if (lossTime == 0L) lossTime = System.currentTimeMillis()
-                }
-                if (lost > 0 && store.insertMonitorEvent(db, MingjiStore.MonitorEvent(lossTime, "lost", lost.toString())) != -1L) stored++
-                if (pageEpoch != epoch && epoch != 0L) {
-                    // The spool is not the one this record was read from: the events before this read
-                    // cannot be told from the ones it already holds, so the record says so instead.
-                    if (store.insertMonitorEvent(db, MingjiStore.MonitorEvent(System.currentTimeMillis(), EPOCH_CHANGED, "changed")) != -1L) stored++
-                }
-                epoch = pageEpoch
-                store.setMeta(db, KEY_EVENT_EPOCH, epoch)
-                store.setMeta(db, KEY_EVENT_SEQ, after)
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
+                if (!more) break
+            } catch (error: Exception) {
+                // A page this record cannot make sense of is reported once; the pages already stored stay
+                // and their cursor is kept, and the caller still gets the count of what was stored.
+                android.util.Log.w(TAG, "monitor events not read", error)
+                onFailure("monitor events not read", error)
+                return stored
             }
-            if (!more) break
         }
         return stored
+    }
+
+    private fun reportEventFailure(error: Throwable) {
+        android.util.Log.w(TAG, "monitor event not read", error)
+        onFailure("monitor event not read", error)
     }
 
     /** Applies one event; false when it was a note the record already held and nothing was stored. */

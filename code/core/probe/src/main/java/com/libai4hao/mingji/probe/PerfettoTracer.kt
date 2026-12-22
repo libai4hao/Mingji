@@ -212,7 +212,9 @@ internal class PerfettoTracer(
             // Bounded: a process that will not be reaped must not hold the tracer thread forever.
             val ended = session.process.waitFor(REAP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             if (!ended) session.process.destroyForcibly()
-            check(ended) { "Perfetto did not finish successfully" }
+            // A non-zero exit (an error, or a kill this side did not ask for) is an incomplete trace even
+            // when the file has some bytes: only a session that finished on its own exit 0 counts.
+            check(ended && session.process.exitValue() == 0) { "Perfetto did not finish successfully" }
             check(session.file.isFile && session.file.length() > 0L) { "Perfetto did not produce a trace" }
             record(session.file.readBytes(), session.startedAt)
         } catch (error: Exception) {

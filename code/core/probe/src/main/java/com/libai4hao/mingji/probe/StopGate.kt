@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
 package com.libai4hao.mingji.probe
 
 import java.util.concurrent.CountDownLatch
@@ -10,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * to ~25s), so the single-run guarantee lives here instead: later callers wait for the first one's
  * outcome and never run a second stop.
  */
-class StopGate(private val waitMs: Long = 30_000L) {
+internal class StopGate(private val waitMs: Long = 30_000L) {
     private val claimed = AtomicBoolean(false)
     private val done = CountDownLatch(1)
     @Volatile private var outcome: Boolean? = null

@@ -28,6 +28,8 @@ import org.json.JSONObject
 /** One user has this many UIDs in the range Android assigns to apps. */
 internal const val PER_USER_RANGE = 100_000
 
+private const val TAG = "MingjiManage"
+
 /**
  * How long a change waits for another one to finish; past it the change is not attempted at all and
  * is recorded as BUSY. It does not bound the change itself once started.
@@ -74,15 +76,18 @@ internal class MonitorManageFlow(
         fun record(answer: MonitorController.ManageResult, identity: String? = null, detail: String? = null): MonitorController.ManageResult {
             val ok = answer.status == MonitorController.ManageStatus.DONE ||
                 answer.status == MonitorController.ManageStatus.DISABLED || answer.status == MonitorController.ManageStatus.REMOVED
-            store.insertUserAction(
-                MingjiStore.UserAction(
-                    started, auditUid, pkg,
-                    if (ok) Management.recordedAction(action, answer.scope) else action.id,
-                    ok = ok, result = answer.status.name, identity = identity,
-                    scope = Management.recordedScope(action, answer.scope), detail = detail,
-                    requested = action.id, keepData = keepData, resetUpdates = resetUpdates
+            // A store that will not take the row must not hide the outcome of the action that already ran.
+            runCatching {
+                store.insertUserAction(
+                    MingjiStore.UserAction(
+                        started, auditUid, pkg,
+                        if (ok) Management.recordedAction(action, answer.scope) else action.id,
+                        ok = ok, result = answer.status.name, identity = identity,
+                        scope = Management.recordedScope(action, answer.scope), detail = detail,
+                        requested = action.id, keepData = keepData, resetUpdates = resetUpdates
+                    )
                 )
-            )
+            }.onFailure { android.util.Log.w(TAG, "audit row not recorded", it) }
             return answer
         }
         val first = managed(pkg)

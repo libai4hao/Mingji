@@ -167,16 +167,30 @@ class AppBackups(private val context: Context) {
             return
         }
         val currentReadable = read(dir, pkg) != null
+        // Without a saved previous identity (a crash before it was written, or a backup carried over
+        // from an older build), the trusted identity still names the old backup when the new one
+        // never committed, so it is accepted as the expected identity as well.
         val previousIdentityReadable = oldIdentity?.takeIf { read(previous, pkg, it) != null }
+            ?: runCatching {
+                File(identities, "$pkg.json").takeIf { it.isFile && it.length() in 1..(64 * 1024L) }
+                    ?.let { trusted -> trusted.readText(Charsets.UTF_8).takeIf { read(previous, pkg, it) != null } }
+            }.getOrNull()
         when {
             currentReadable -> {
                 previous.deleteRecursively()
                 previousIdentity.delete()
             }
-            previousIdentityReadable != null && (!dir.exists() || dir.deleteRecursively()) && move(previous, dir) -> {
+            previousIdentityReadable != null -> {
                 // The trusted identity may already point at the broken new backup; restore the old one.
-                File(identities, "$pkg.json").writeText(previousIdentityReadable)
-                previousIdentity.delete()
+                // The identity is written before the directory moves: if the write fails the old backup
+                // stays where it is and the next attempt can still find it. A failed move or delete never
+                // discards the previous backup; only a failed restore check does.
+                val identityRestored = runCatching {
+                    File(identities, "$pkg.json").writeText(previousIdentityReadable)
+                }.isSuccess
+                if (identityRestored && (!dir.exists() || dir.deleteRecursively()) && move(previous, dir)) {
+                    previousIdentity.delete()
+                }
             }
             else -> {
                 previous.deleteRecursively()

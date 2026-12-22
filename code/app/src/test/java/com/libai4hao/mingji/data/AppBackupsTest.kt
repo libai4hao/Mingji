@@ -95,6 +95,21 @@ class AppBackupsTest {
     }
 
     @Test
+    fun `aPreviousBackupWithoutItsOwnIdentityFileIsStillRestoredAgainstTheTrustedIdentity`() {
+        // A crash before the previous identity was written (or a backup left by an older build):
+        // no `.previous-<pkg>.json`, and the trusted identity still names the old backup.
+        val oldMeta = "{\"label\":\"Old\",\"uid\":1000,\"t\":1}"
+        val newMeta = "{\"label\":\"New\",\"uid\":1000,\"t\":2}"
+        val previous = writeBackup(".previous-$pkg", oldMeta)
+        writeBackup(pkg, newMeta, withApk = false)
+        File(identities, "$pkg.json").writeText(oldMeta)
+
+        assertEquals("Old", backups.get(pkg)?.label)
+        assertEquals(oldMeta, File(identities, "$pkg.json").readText())
+        assertTrue(previous.exists().not())
+    }
+
+    @Test
     fun `aReadableNewBackupDropsThePreviousBackupAndItsIdentity`() {
         val oldMeta = "{\"label\":\"Old\",\"uid\":1000,\"t\":1}"
         val newMeta = "{\"label\":\"New\",\"uid\":1000,\"t\":2}"

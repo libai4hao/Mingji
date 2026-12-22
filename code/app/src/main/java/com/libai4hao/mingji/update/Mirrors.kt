@@ -7,10 +7,10 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * One place an update can come from: [provider] says how to turn the two addresses into files,
+ * One place an update can come from: [provider] says how to turn the addresses into files,
  * [apk] the package and [code] a share code, for a platform that asks for one before it answers; no
- * provider this build has asks. [manifest] is kept for an entry that names the notes, but only this
- * repository's own release is read for them: a mirror supplies the package alone.
+ * provider this build has asks. Only this repository's own release is read for the release notes: a
+ * mirror supplies the package alone, and [manifest] is kept only so an old entry still parses.
  *
  * The addresses are the ones the platform shows, not direct links, because a direct link lives for
  * about an hour and cannot be kept in a configuration file.
@@ -87,10 +87,10 @@ object Mirrors {
             require(mirror.apk.isBlank() || mirror.apk.startsWith("https://")) {
                 "mirror ${mirror.id} has an apk that is not https"
             }
-            // A mirror may carry either file alone: where the notes are readable is not always where
-            // the package is reachable. It has to carry one of them.
-            require(mirror.provider == "github" || mirror.hasManifest || mirror.hasApk) {
-                "mirror ${mirror.id} gives neither a manifest nor an apk"
+            // Only the package is read from a mirror: the release notes come from this repository's
+            // own release alone, so an entry with no package would be accepted and do nothing.
+            require(mirror.provider == "github" || mirror.hasApk) {
+                "mirror ${mirror.id} gives no apk"
             }
         }
         return mirrors

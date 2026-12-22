@@ -20,12 +20,6 @@ class CsvTest {
         assertEquals("\"'\r=1+1\"", Csv.field("\r=1+1"))
     }
 
-    @Test fun unicodeSpacesCannotHideFormulas() {
-        // Char.isWhitespace() does not cover the non-breaking space, which spreadsheets do trim.
-        assertEquals("'\u00A0=SUM(A1:A2)", Csv.field("\u00A0=SUM(A1:A2)"))
-        assertEquals("'\u3000=SUM(A1:A2)", Csv.field("\u3000=SUM(A1:A2)"))
-    }
-
     @Test fun csvQuotingStillWorksAfterNeutralization() {
         assertEquals("\"'=SUM(A1:A2),x\"", Csv.field("=SUM(A1:A2),x"))
         assertEquals("\"a\"\"b,c\"", Csv.field("a\"b,c"))

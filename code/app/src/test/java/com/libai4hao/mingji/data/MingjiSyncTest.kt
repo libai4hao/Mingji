@@ -142,16 +142,30 @@ class MingjiSyncTest {
         assertEquals(NOW, store.meta("system_counts_read_at"))
     }
 
-    @Test fun anInvalidEventSequenceIsReportedAndTheCursorMovesPastThePage() {
+    @Test fun anInvalidEventSequenceIsReportedAndLaterEventsOnThePageStillSync() {
         knownPosition(seq = 1)
         val reported = mutableListOf<String>()
         val syncing = MingjiSync(store, rules) { what, _ -> reported += what }
+        // The first event repeats the cursor already read; the second one is new and must be kept.
         val probe = FakeProbe(page(last = 3, events = listOf(accessEvent(1), accessEvent(2))))
-        assertEquals(0, syncing.pullEvents(probe))
+        assertEquals(2, syncing.pullEvents(probe))
         assertEquals(listOf("monitor event not read"), reported)
         assertEquals(3L, store.meta("event_seq"))
-        assertTrue(store.accesses(0, Long.MAX_VALUE).isEmpty())
+        assertEquals(1, store.accesses(0, Long.MAX_VALUE).size)
+        assertEquals("1", store.monitorEvents(0, Long.MAX_VALUE).single().reason)
         assertEquals(0, syncing.pullEvents(probe))
+    }
+
+    @Test fun aPageWithPoisonEntriesStillSyncsTheValidEventsAfterThem() {
+        knownPosition(seq = 1)
+        val reported = mutableListOf<String>()
+        val syncing = MingjiSync(store, rules) { what, _ -> reported += what }
+        val events = JSONArray().put("not an object").put(accessEvent(2).apply { remove("seq") }).put(accessEvent(3, NOW + 1_000))
+        val page = JSONObject().put("epoch", EPOCH).put("first", 1L).put("last", 3L).put("more", false).put("events", events).toString()
+        assertEquals(2, syncing.pullEvents(FakeProbe(page)))
+        assertEquals(2, reported.count { it == "monitor event not read" })
+        assertEquals(3L, store.meta("event_seq"))
+        assertEquals(NOW + 1_000, store.accesses(0, Long.MAX_VALUE).single().t)
     }
 
     @Test fun anEventWhoseUidIsUnknownIsKeptEvenWhenRulesExist() {

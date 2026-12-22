@@ -495,8 +495,14 @@ class MonitorController(
         canFreeze = { pkg -> managedNow(pkg)?.actions?.contains(ManageAction.DISABLE) == true },
         unconfirmedUnfreezeAt = { pkg -> store.latestUnconfirmedUnfreeze(pkg) },
         shellListStale = { catalog.invalidateAge() },
-        record = { t, uid, pkg, event -> store.insertPackageEvent(t, uid, pkg, event) },
-        audit = { row -> store.insertUserAction(row) }
+        record = { t, uid, pkg, event ->
+            runCatching { store.insertPackageEvent(t, uid, pkg, event) }
+                .onFailure { android.util.Log.w(TAG, "package event not recorded", it); note("package event not recorded", it) }
+        },
+        audit = { row ->
+            runCatching { store.insertUserAction(row) }
+                .onFailure { android.util.Log.w(TAG, "audit row not recorded", it); note("audit row not recorded", it) }
+        }
     )
 
     private val manageFlow = MonitorManageFlow(

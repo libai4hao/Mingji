@@ -48,11 +48,11 @@ class MirrorsTest {
         assertTrue(Mirrors.parse(config(entry(id = "github", provider = "github", manifest = "", apk = ""))).isNotEmpty())
     }
 
-    /** Either file may come from a mirror alone; an address that is there must still be HTTPS. */
-    @Test fun aDirectEntryNeedsAnHttpsAddress() {
+    /** A mirror supplies the package alone: an address that is there must be HTTPS, and a package is required. */
+    @Test fun aDirectEntryNeedsAnHttpsApkAddress() {
         assertTrue(Mirrors.parse(config(entry(manifest = "https://host/release.json", apk = "https://host/a.apk"))).single().hasApk)
-        assertTrue(Mirrors.parse(config(entry(apk = ""))).single().hasManifest)
         assertTrue(Mirrors.parse(config(entry(manifest = ""))).single().hasApk)
+        assertThrows(IllegalArgumentException::class.java) { Mirrors.parse(config(entry(apk = ""))) }
         assertThrows(IllegalArgumentException::class.java) { Mirrors.parse(config(entry(manifest = "", apk = ""))) }
         assertThrows(IllegalArgumentException::class.java) {
             Mirrors.parse(config(entry(manifest = "http://host/release.json", apk = "https://host/a.apk")))

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
 package com.libai4hao.mingji.probe
 
 import org.junit.Assert.assertEquals
