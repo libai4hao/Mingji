@@ -221,8 +221,9 @@ class MonitorFlowTest {
         assertEquals(1, controller.state.value.ledger!!.apps.first { it.key.pkg == pkg }.accesses)
 
         controller.timelineScrolling(owner, false)
-        controller.refresh()
         await("report rebuilt with both accesses") {
+            // The refresh is launched on the controller's scope; ask again while it starts under load.
+            controller.refresh()
             controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 2
         }
     }
