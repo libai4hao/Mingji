@@ -4,7 +4,7 @@ Notable changes to Mingji, newest first. The English in-app update notes come fr
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.17.1] - 2026-12-22
 
 - Management answers whose reply was lost now read the monitor's numeric `packageState` `enabled` value and treat a missing field as unverified instead of never matching a boolean. The root read-back also reads `enabled` as a number and checks only the fields the action needs, so removing a preinstalled app as root no longer reports unverified when the uninstalled package has no enabled state.
 - Automatic refreeze now skips an app whose latest unfreeze attempt ended unconfirmed after the last freeze, and every automatic refreeze attempt is written to the management audit with its result and identity; the new `user_action.auto` column (database v14) keeps automatic attempts in the management log and export while leaving them out of the user timeline.
