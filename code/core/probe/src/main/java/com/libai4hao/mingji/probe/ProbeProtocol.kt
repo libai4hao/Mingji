@@ -12,8 +12,9 @@ object ProbeProtocol {
      * 38: the app proved the monitor with challenge(nonce) before it attached or sent anything.
      * 39: the app adopts a monitor only after it greets the one-time token handed over in one-way
      * attach, and that call comes from the shell uid.
+     * 40: capabilities() reports what this phone and configuration let the monitor see.
      */
-    const val VERSION = 39
+    const val VERSION = 40
     const val STOP_PARTIAL_TRACE = "partial_trace"
     /**
      * A note with this state says the tracer failed at the step in its reason ("trace read", "trace
@@ -36,6 +37,12 @@ object ProbeProtocol {
      * whether the monitor ran, so the coverage walk leaves it out of its arithmetic like [TRACE_GAP].
      */
     const val COLLECTION_CHANGED = "profile"
+    /**
+     * Written by the app: a JSON snapshot of what this phone and the configuration in effect let the
+     * monitor see (see IProbeService.capabilities). Like [COLLECTION_CHANGED] it says nothing about
+     * whether the monitor ran, so the coverage walk leaves it out of its arithmetic.
+     */
+    const val CAPABILITY = "capability"
     /** On an alive note: the device slept since the previous note, so the gap is not an interruption. */
     const val ALIVE_AFTER_SLEEP = "slept"
     const val SHELL_UID = 2000

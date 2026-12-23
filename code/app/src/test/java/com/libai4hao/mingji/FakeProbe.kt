@@ -4,6 +4,7 @@
 package com.libai4hao.mingji
 
 import com.libai4hao.mingji.probe.IProbeService
+import com.libai4hao.mingji.probe.ProbeProtocol
 import java.lang.reflect.Proxy
 
 /**
@@ -29,6 +30,7 @@ class FakeProbe {
     }
     var locationProviders: () -> String? = { "[]" }
     var footprint: () -> String? = { "" }
+    var capabilities: () -> String? = { DEFAULT_CAPABILITIES }
     var finishRecording: () -> Boolean = { true }
     var configure: (String) -> Unit = {}
     var shutdown: () -> Unit = {}
@@ -72,6 +74,7 @@ class FakeProbe {
                 calls += "footprint"
                 footprint()
             }
+            "capabilities" -> capabilities()
             "finishRecording" -> {
                 calls += "finishRecording"
                 finishRecording()
@@ -86,7 +89,7 @@ class FakeProbe {
                 shutdown()
                 Unit
             }
-            "protocolVersion" -> 1
+            "protocolVersion" -> ProbeProtocol.VERSION
             "toString" -> "FakeProbe"
             "hashCode" -> System.identityHashCode(proxy)
             "equals" -> proxy === args?.firstOrNull()
@@ -101,4 +104,12 @@ class FakeProbe {
             }
         }
     } as IProbeService
+
+    companion object {
+        /** A phone where every source works and the full profile is chosen. */
+        const val DEFAULT_CAPABILITIES =
+            """{"sdk":34,"access":{"noted":"watch","active":"watch"},"tracer":{"perfetto":true,"callsWanted":true,""" +
+                """"callsOn":true,"packetsWanted":true,"packetsOn":true,"packetSource":true},""" +
+                """"connections":{"enabled":true,"intervalMs":5000,"readable":true},"processStarts":true}"""
+    }
 }

@@ -31,6 +31,18 @@ class CoverageTest {
         assertEquals(1_200_000L, r.lastSeen)
     }
 
+    @Test fun aCapabilitySnapshotChangesNeitherCoveredTimeNorInterruptions() {
+        // A snapshot written between heartbeats is not a stop or a restart of the monitor.
+        val r = compute(
+            0, 600_000, now = Long.MAX_VALUE,
+            note(0, "start"), note(200_000, ProbeProtocol.CAPABILITY, "{}"),
+            note(300_000, "alive"), note(600_000, "stop")
+        )
+        assertEquals(600_000L, r.coveredMs)
+        assertEquals(0, r.interruptions)
+        assertEquals(listOf(0L..600_000L), r.spans)
+    }
+
     @Test fun aSilentGapBreaksTheSpanAndCountsAsAnInterruption() {
         // 7 minutes of heartbeats, then 11:40 of silence, then heartbeats again.
         val r = compute(

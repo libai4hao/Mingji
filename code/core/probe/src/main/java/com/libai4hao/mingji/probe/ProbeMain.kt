@@ -97,6 +97,7 @@ object ProbeMain {
                 handler.post { if (service.isRecording && !service.isAttached) offer.offerUntilAttached() }
             }.also { it.start() }
             service.finishEventLog = eventLog::finishRecording
+            service.eventLogAlive = { eventLog.reading }
             // The app coming into use is when it needs the monitor; offer then rather than wait for a round.
             states.onChange = { uid, state ->
                 if (uid == identity.uid && state in appInUse) handler.post { if (service.isRecording && !service.isAttached) offer.offerUntilAttached() }

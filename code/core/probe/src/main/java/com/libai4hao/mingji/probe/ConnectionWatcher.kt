@@ -33,6 +33,12 @@ internal class ConnectionWatcher(
     @Volatile private var intervalMs = DEFAULT_INTERVAL_MS
     /** Set while the packet trace runs; events then carry byte counts, otherwise none. */
     @Volatile var countingBytes = false
+    /** Whether the watcher is configured to read connections now, and how often. */
+    val watching: Boolean get() = enabled
+    val currentIntervalMs: Long get() = intervalMs
+
+    /** Whether the kernel socket table can be opened by the monitor's uid at all. */
+    fun tablesReadable(): Boolean = TABLES.any { (path, _) -> File(path).let { it.exists() && it.canRead() } }
 
     private class Contact(val event: JSONObject, val first: Long, val counted: Boolean) {
         var last = first

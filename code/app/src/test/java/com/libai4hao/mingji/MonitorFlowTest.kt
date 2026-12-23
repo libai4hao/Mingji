@@ -135,7 +135,8 @@ class MonitorFlowTest {
         controller.refresh()
 
         await("cursor advanced past the gap") { storage.metaValues["event_seq"] == 4L }
-        val lost = storage.monitorEvents.single()
+        // The same refresh also writes the capability snapshot; the lost note is the one this test is about.
+        val lost = storage.monitorEvents.single { it.state == "lost" }
         assertEquals("lost", lost.state)
         assertEquals("1", lost.reason)
         val journal = storage.journal

@@ -4,6 +4,10 @@ Notable changes to Mingji, newest first. The English in-app update notes come fr
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Monitoring now checks what this phone and the chosen collection profile let it see (probe protocol 40): the app asks the monitor for which sources listen directly and which fall back to polling, whether Perfetto and the packet data source exist, whether the socket table is readable and whether call tracing, per-connection bytes, connections and process starts are on, and adds whether domain recording is on, running or paused by Private DNS. The result is written to `monitor_event` as a `capability` snapshot when it changes, shows as a line under the monitor card (opening a panel with every source), opens once after the first successful check so an unavailable source is not read as nothing having happened, and appears as a table in the export's `summary.md`. Snapshots do not change covered time or interruptions. Probe protocol 40 does not accept probes from earlier builds: after updating from 0.17.2 or earlier, stop and start monitoring once if it was already running so the probe restarts on protocol 40.
+
 ## [0.17.2] - 2026-12-23
 
 - Binder calls the kernel trace buffer dropped are now noted as a calls gap, so a quiet stretch is not read as no app having called anything. Losses are the per-CPU difference between the latest END snapshot and the first START snapshot, since the kernel counters are cumulative.

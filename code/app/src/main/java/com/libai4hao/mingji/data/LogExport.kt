@@ -60,11 +60,12 @@ class LogExport(
         readme: String,
         diagnostics: Map<String, ByteArray> = emptyMap(),
         only: AppKey? = null,
-        profile: AppProfile? = null
+        profile: AppProfile? = null,
+        capability: Capability.Report? = null
     ) {
         val scratch = File.createTempFile("mingji-export-", ".zip")
         writeAtomically(out, scratch) { target ->
-            writeZip(target, from, to, report, sessions, readme, diagnostics, only, profile)
+            writeZip(target, from, to, report, sessions, readme, diagnostics, only, profile, capability)
         }
     }
 
@@ -78,7 +79,8 @@ class LogExport(
         readme: String,
         diagnostics: Map<String, ByteArray> = emptyMap(),
         only: AppKey? = null,
-        profile: AppProfile? = null
+        profile: AppProfile? = null,
+        capability: Capability.Report? = null
     ) {
         val shown = if (only == null) report else Report(report.from, report.groups, report.apps.filter { it.key == only },
             report.attention, report.timeline.filter { it.key == only }, report.groupOf, report.groupIcons, report.routineKinds,
@@ -103,7 +105,8 @@ class LogExport(
 
             text("README.txt", if (only == null) readme else readme + "\n" + only.pkg + " " + label(only) + "\n")
             val starts = store.processStarts(from, to, uid)
-            text("summary.md", summary(shown, from, to, label, only, about(profile), starts.filter { only == null || it.appKey == only }))
+            text("summary.md", summary(shown, from, to, label, only, about(profile), starts.filter { only == null || it.appKey == only },
+                capability = capabilitySection(capability, name)))
             profile?.let { text("app/profile.json", it.toJson().toString(2)) }
             csv("timeline.csv", TIMELINE_HEADER) { emit -> timelineRows(shown, label, name).forEach(emit) }
             csv("sessions.csv", listOf("id", "start", "end", "covered_minutes", "interruptions", "lost_records", "last_seen")) { emit ->
@@ -211,7 +214,8 @@ class LogExport(
          */
         fun summary(report: Report, from: Long, to: Long, label: (AppKey) -> String, only: AppKey? = null,
                     about: List<Pair<String, String>> = emptyList(),
-                    starts: List<MingjiStore.ProcessStart> = emptyList()): String = buildString {
+                    starts: List<MingjiStore.ProcessStart> = emptyList(),
+                    capability: String = ""): String = buildString {
             appendLine("# Mingji record summary")
             appendLine()
             appendLine("- Window: " + if (from <= 0) "every record kept, up to ${Csv.time(to)}"
@@ -254,6 +258,10 @@ class LogExport(
                 Evidence.PARTIAL.meaning + ". " + Evidence.UNOBSERVED.id.replaceFirstChar { it.uppercase() } + ": " +
                 Evidence.UNOBSERVED.meaning + ".")
             appendLine()
+            if (capability.isNotBlank()) {
+                appendLine(capability.trimEnd())
+                appendLine()
+            }
             val startsByKey = starts.groupBy { it.appKey }
             appendLine("| app | package | uid | kind | accesses | calls | refused | background | process_starts | destinations | sent_bytes | received_bytes | kinds_of_data |")
             appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
@@ -297,6 +305,30 @@ class LogExport(
                     .take(MAX_STARTS).forEach { (k, count) ->
                         appendLine("| ${cell(label(k.first))} | ${cell(k.second.ifEmpty { "-" })} | ${cell(k.third.ifEmpty { "-" })} | $count |")
                     }
+            }
+        }
+
+        /**
+         * The capability snapshot as a summary section: what this phone and the profile in effect let
+         * the monitor see at the latest check. An item that is off or unavailable was not recorded,
+         * so an empty table or list there does not mean nothing happened.
+         */
+        fun capabilitySection(report: Capability.Report?, name: (prefix: String, id: String) -> String?): String = buildString {
+            appendLine("## What this phone could see (latest snapshot)")
+            appendLine()
+            if (report == null) {
+                appendLine("No capability snapshot was recorded for this record (it predates the check).")
+                return@buildString
+            }
+            appendLine("What this phone and the collection profile let the monitor see at the latest check. A source that")
+            appendLine("is off or unavailable was not recorded: an empty list there does not mean nothing happened.")
+            appendLine()
+            appendLine("| source | status |")
+            appendLine("|---|---|")
+            report.items.forEach { item ->
+                val label = name("cap_", Capability.labelId(item.id)) ?: item.id
+                val status = name("capstatus_", Capability.statusId(item.status)) ?: item.status.id
+                appendLine("| ${cell(label)} | ${cell(status)} |")
             }
         }
 

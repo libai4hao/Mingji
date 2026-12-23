@@ -33,6 +33,12 @@ internal class AccessWatcher(context: Context, private val spool: EventSpool, pr
         context.checkSelfPermission(WATCH_APPOPS) == PackageManager.PERMISSION_GRANTED
     private var polledOps: Array<String> = emptyArray()
     private var polls: AccessPolls? = null
+    /** How the last [watch] receives each kind: "watch" (system listener), "poll" or "none". */
+    @Volatile private var notedMode = "none"
+    @Volatile private var activeMode = "none"
+
+    /** How noted and active accesses are received under the configuration in effect. */
+    fun modes(): Pair<String, String> = notedMode to activeMode
     private val poll = object : Runnable {
         override fun run() {
             val current = polls ?: return
@@ -52,21 +58,22 @@ internal class AccessWatcher(context: Context, private val spool: EventSpool, pr
         if (finishing) return@post
         stop()
         val supported = ops.filter { op -> runCatching { opCode(op) >= 0 }.getOrDefault(false) }
-        if (supported.isEmpty()) return@post
+        if (supported.isEmpty()) { notedMode = "none"; activeMode = "none"; return@post }
         val noted = if (watchesOthers) runCatching { watchNoted(supported) }
             .onFailure { ProbeMain.log("noted watch failed: ${it.cause?.javaClass?.simpleName ?: it.javaClass.simpleName}") }
             .getOrNull() else null
         val active = if (watchesOthers) runCatching { watchActive(supported) }
             .onFailure { ProbeMain.log("active watch failed: ${it.cause?.javaClass?.simpleName ?: it.javaClass.simpleName}") }
             .getOrNull() else null
+        notedMode = if (noted == null) "poll" else "watch"
+        activeMode = if (active == null) "poll" else "watch"
         listeners = listOfNotNull(noted, active)
         if (noted == null || active == null) {
             polledOps = supported.toTypedArray()
             polls = AccessPolls(System.currentTimeMillis(), includeNoted = noted == null, includeActive = active == null)
             handler.post(poll)
         }
-        ProbeMain.log("AppOps ${supported.size} operations: noted=${if (noted == null) "poll" else "watch"}, " +
-            "active=${if (active == null) "poll" else "watch"}")
+        ProbeMain.log("AppOps ${supported.size} operations: noted=$notedMode, active=$activeMode")
     }
 
     fun finishRecording() {

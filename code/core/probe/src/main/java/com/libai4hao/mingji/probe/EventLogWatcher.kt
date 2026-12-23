@@ -24,6 +24,9 @@ internal class EventLogWatcher(
     /** When the last gap note was written, by the wall clock; 0 before the first one. */
     private var lastGapAt = 0L
 
+    /** Whether the reader thread is running and has not been told to end. */
+    val reading: Boolean get() = isAlive && !finishing
+
     override fun run() {
         while (!finishing) {
             val ended = runCatching {

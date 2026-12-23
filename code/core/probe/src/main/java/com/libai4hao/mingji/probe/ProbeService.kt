@@ -332,6 +332,28 @@ internal class ProbeService(
             .toString()
     }
 
+    /** Whether the process-start reader thread is running; set once the monitor wires it in. */
+    @Volatile var eventLogAlive: () -> Boolean = { false }
+
+    override fun capabilities(): String {
+        enforceOwner()
+        val (noted, active) = accessWatcher.modes()
+        return JSONObject()
+            .put("sdk", Build.VERSION.SDK_INT)
+            .put("access", JSONObject().put("noted", noted).put("active", active))
+            .put("tracer", JSONObject()
+                .put("perfetto", tracer.perfettoAvailable)
+                .put("callsWanted", tracer.callsRequested).put("callsOn", tracer.callsRecorded)
+                .put("packetsWanted", tracer.packetsRequested).put("packetsOn", tracer.packetsRecorded)
+                .put("packetSource", tracer.packetSourceRegistered))
+            .put("connections", JSONObject()
+                .put("enabled", connectionWatcher.watching)
+                .put("intervalMs", connectionWatcher.currentIntervalMs)
+                .put("readable", connectionWatcher.tablesReadable()))
+            .put("processStarts", eventLogAlive())
+            .toString()
+    }
+
     private var stopPartial: Boolean? = null
     @Volatile private var stopping = false
     /** A collector would not finish, so this monitor could not complete its stop. */

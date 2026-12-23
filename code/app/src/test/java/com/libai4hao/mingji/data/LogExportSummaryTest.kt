@@ -191,4 +191,40 @@ class LogExportSummaryTest {
         assertTrue(!text.contains("## Behavior by kind of data"))
         assertTrue(text.contains("## Process starts by reason"))
     }
+
+    @Test
+    fun theSummaryListsWhatThePhoneCouldSeeAtTheLatestCheck() {
+        val report = Capability.Report(Capability.ITEMS.map { id ->
+            Capability.Item(id, if (id == "trace.packets") Capability.Status.UNAVAILABLE else Capability.Status.OK)
+        })
+        val names = mapOf(
+            "cap_trace_packets" to "Per-connection bytes", "capstatus_unavailable" to "Unavailable",
+            "cap_access_noted" to "Access records", "capstatus_ok" to "Normal"
+        )
+        val section = LogExport.capabilitySection(report) { prefix, id -> names[prefix + id] }
+
+        assertTrue(section.contains("## What this phone could see (latest snapshot)"))
+        assertTrue(section.contains("| Per-connection bytes | Unavailable |"))
+        assertTrue(section.contains("| Access records | Normal |"))
+        // An id without a name of its own is shown as itself rather than dropped.
+        assertTrue(section.contains("| dns |"))
+    }
+
+    @Test
+    fun aRecordWithNoCapabilitySnapshotSaysSo() {
+        val section = LogExport.capabilitySection(null) { _, _ -> null }
+
+        assertTrue(section.contains("## What this phone could see (latest snapshot)"))
+        assertTrue(section.contains("No capability snapshot was recorded"))
+    }
+
+    @Test
+    fun theCapabilitySectionSitsBeforeTheTotalsTableAndAfterHowNumbersWereSeen() {
+        val report = Capability.Report(Capability.ITEMS.map { Capability.Item(it, Capability.Status.OK) })
+        val text = LogExport.summary(report(summary()), 0, 60_000, { "微信" }, only = key, about = emptyList(),
+            starts = emptyList(), capability = LogExport.capabilitySection(report) { prefix, id -> "$prefix$id" })
+
+        assertTrue(text.indexOf("## How these numbers were seen") < text.indexOf("## What this phone could see"))
+        assertTrue(text.indexOf("## What this phone could see") < text.indexOf("| app | package | uid |"))
+    }
 }

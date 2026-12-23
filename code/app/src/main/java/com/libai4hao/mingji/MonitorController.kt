@@ -48,6 +48,7 @@ import com.libai4hao.mingji.data.LogExport
 import com.libai4hao.mingji.data.NetworkUsage
 import com.libai4hao.mingji.data.AppKinds
 import com.libai4hao.mingji.data.AttentionRules
+import com.libai4hao.mingji.data.Capability
 import com.libai4hao.mingji.data.CollectionProfile
 import com.libai4hao.mingji.data.Freezes
 import com.libai4hao.mingji.data.FreezeWatch
@@ -160,7 +161,11 @@ class MonitorController(
         val method: com.libai4hao.mingji.access.AccessMethod = com.libai4hao.mingji.access.AccessMethod.WIRELESS,
         val ready: Boolean = false,
         val shizuku: com.libai4hao.mingji.access.ShizukuState = com.libai4hao.mingji.access.ShizukuState(),
-        val root: RootShell.State = RootShell.State.UNCHECKED
+        val root: RootShell.State = RootShell.State.UNCHECKED,
+        /** What this phone and the current configuration let the monitor see, as last checked. */
+        val capability: Capability.Report? = null,
+        /** The capability panel is open (the first check opens it once, the home line opens it again). */
+        val capabilityPanel: Boolean = false
     ) {
         /** Freezing, removing and restoring apps run as root: the Root way, or Shizuku started with root, once ready. */
         val manageAsRoot: Boolean get() = ready && (method == com.libai4hao.mingji.access.AccessMethod.ROOT ||
@@ -197,7 +202,9 @@ class MonitorController(
         val allowRemovePreinstalled: Boolean = false,
         val expertMode: Boolean = false,
         val autoRefreeze: Boolean = false,
-        val notices: Notices = Notices()
+        val notices: Notices = Notices(),
+        val capability: Capability.Report? = null,
+        val capabilityPanel: Boolean = false
     )
 
     private val settings = context.getSharedPreferences("mingji_settings", Context.MODE_PRIVATE)
@@ -745,7 +752,7 @@ class MonitorController(
         UiState(pairingState, e.trust, failure, service != null, lifecycleState.busy,
             lifecycleState.awaiting > 0 && service == null, problem, l.footprint, l.range,
             l.ledger, l.profile, l.session, l.spoolLimitMb, l.window, l.spans, l.live, l.liveApps, l.activity, l.shownRange, l.allowRemovePreinstalled, l.expertMode,
-            l.autoRefreeze, l.notices, e.method, ready, e.shizuku, e.root)
+            l.autoRefreeze, l.notices, e.method, ready, e.shizuku, e.root, l.capability, l.capabilityPanel)
     }.stateIn(scope, SharingStarted.Eagerly, UiState())
 
     /**
@@ -754,6 +761,18 @@ class MonitorController(
      * and it read a session book that did not exist yet.
      */
     private fun startCollectors() {
+        scope.launch(Dispatchers.IO) {
+            // A change in what domain recording can see (turned on, paused by Private DNS, another
+            // VPN) is part of the capability snapshot, so it is written again when it changes.
+            val capture = domainCapture ?: return@launch
+            combine(capture.enabled, capture.running, capture.privateDnsPaused, capture.waitingForNetwork, capture.vpnPresent) {
+                    recording, running, paused, waiting, vpnOther ->
+                Capability.Domains(recording, running, paused, waiting, vpnOther)
+            }.drop(1).collect {
+                val service = probeService() ?: return@collect
+                syncState.withLock { refreshCapability(service) }
+            }
+        }
         scope.launch(Dispatchers.IO) {
             // What the last run left of the location providers, read off the main thread; it does not
             // replace a read the monitor has already answered.
@@ -1041,6 +1060,7 @@ class MonitorController(
                     reportFlow.rebuild()
                 } else {
                     configure(service)
+                    refreshCapability(service)
                     // Show what the monitor recorded before reading the phone's own history, which can
                     // page through days of access records: the first screen should not wait for it.
                     val events = runCatching { sync.pullEvents(service) > 0 }
@@ -1124,6 +1144,58 @@ class MonitorController(
         }
     }
 
+    private val domainCapture: com.libai4hao.mingji.dns.DomainCapture?
+        get() = (context.applicationContext as? MingjiApp)?.domains
+
+    private fun domainState(): Capability.Domains? = domainCapture?.let { d ->
+        Capability.Domains(d.enabled.value, d.running.value, d.privateDnsPaused.value, d.waitingForNetwork.value, d.vpnPresent.value)
+    }
+
+    /** Opens the panel listing what this phone and the chosen profile let the monitor see. */
+    fun showCapabilities() = local.update { it.copy(capabilityPanel = true) }
+
+    fun hideCapabilities() = local.update { it.copy(capabilityPanel = false) }
+
+    /**
+     * Asks the monitor what this phone and the configuration let it see and keeps the snapshot for
+     * the home card, the panel and the export. A snapshot is written to monitor_event (state
+     * [Capability.STATE]) when the value differs from the latest one or a new session has begun; the
+     * first check of a fresh install opens the panel once so the user sees what will be seen.
+     */
+    private fun refreshCapability(service: com.libai4hao.mingji.probe.IProbeService) {
+        runCatching {
+            val probe = runCatching { JSONObject(service.capabilities()) }.getOrNull() ?: return
+            val report = Capability.report(probe, domainState())
+            local.update { it.copy(capability = report) }
+            if (!settings.getBoolean(KEY_CAPABILITY_INTRO, false)) {
+                settings.edit { putBoolean(KEY_CAPABILITY_INTRO, true) }
+                local.update { it.copy(capabilityPanel = true) }
+            }
+            val json = report.toJson()
+            val now = System.currentTimeMillis()
+            val openStart = store.sessions().firstOrNull()?.takeIf { it.end == null }?.start ?: 0L
+            val last = store.lastMonitorEvent(Capability.STATE, Long.MAX_VALUE)
+            if (last != null && last.reason == json && last.t >= openStart) return
+            val db = store.database()
+            db.beginTransaction()
+            try {
+                var t = maxOf(now, openStart)
+                var row = store.insertMonitorEvent(db, MingjiStore.MonitorEvent(t, Capability.STATE, json))
+                if (row == -1L) {
+                    // Another note of this state in the same millisecond: the next one is kept.
+                    t = maxOf(t + 1, (last?.t ?: 0L) + 1)
+                    store.insertMonitorEvent(db, MingjiStore.MonitorEvent(t, Capability.STATE, json))
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }.onFailure {
+            android.util.Log.w(TAG, "capability check failed", it)
+            note("capability check failed", it)
+        }
+    }
+
     /** Writes the collection note reports read to say which data was collected from [t] on. */
     private fun recordCollectionNote(profile: CollectionProfile, t: Long) {
         runCatching {
@@ -1179,13 +1251,15 @@ class MonitorController(
             val sessions = store.sessions().filter { s -> s.start <= to && (s.end ?: now) >= from }
                 .map { LogExport.SessionRow(it, reportFlow.coverage(it, now)) }
             val pairingLog = java.io.File(context.filesDir, "logs/adb.log").takeIf { it.isFile }?.readBytes()
+            // The capability snapshot in effect at the end of the window, for summary.md.
+            val capability = store.lastMonitorEvent(Capability.STATE, to)?.reason?.let(Capability.Report::parse)
             // What the phone says about the app, alongside its records: the two are kept apart in the zip.
             val profile = only?.pkg?.let { AppProfile.read(context.packageManager, it) }
             (context.contentResolver.openOutputStream(uri)
                 ?: throw java.io.IOException("no output stream for export")).use { out ->
                 LogExport(store, label, name).write(out, from, to, reportFlow.report(from, to), sessions, readme,
                     listOfNotNull(pairingLog?.let { "pairing.log" to it }, "monitor.txt" to monitorDiagnostics().toByteArray()).toMap(),
-                    only, profile)
+                    only, profile, capability)
             }
         }.onFailure { android.util.Log.w(TAG, "export failed", it) }.isSuccess
     }
@@ -1223,6 +1297,8 @@ class MonitorController(
         const val SHIZUKU_TAG = "MingjiShizuku"
         const val KEY_SPOOL_MB = "spool_limit_mb"
         const val KEY_PROFILE = "collection_profile"
+        /** The first capability check has opened its panel once. */
+        const val KEY_CAPABILITY_INTRO = "capability_intro_seen"
         const val KEY_ALLOW_REMOVE = "allow_remove_preinstalled"
         const val KEY_EXPERT = "expert_mode"
         const val DEFAULT_SPOOL_MB = 256

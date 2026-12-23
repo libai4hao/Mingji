@@ -55,6 +55,8 @@ object Coverage {
             // A note that a collection profile took effect says which data was collected from then
             // on, not whether the monitor ran: neither covered time nor an interruption.
             if (e.state == ProbeProtocol.COLLECTION_CHANGED) continue
+            // A capability snapshot says what the phone could see, not whether the monitor ran: same.
+            if (e.state == ProbeProtocol.CAPABILITY) continue
             // The monitor usually starts just before the session opens: it was running at the start.
             if (e.t < start) {
                 if (start - e.t <= MAX_GAP_MS && e.state != "lost") { last = start; stopped = e.state == "stop" }

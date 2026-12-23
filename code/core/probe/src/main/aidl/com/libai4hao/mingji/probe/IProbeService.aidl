@@ -43,6 +43,17 @@ interface IProbeService {
     /** The monitor's own resource use. Returns JSON. */
     String footprint();
     /**
+     * What this phone and the configuration in effect let the monitor see; no recorded events and no
+     * transient faults. JSON {"sdk":n,"access":{"noted":"watch"|"poll"|"none","active":...},
+     * "tracer":{"perfetto":bool,"callsWanted":bool,"callsOn":bool,"packetsWanted":bool,
+     * "packetsOn":bool,"packetSource":bool},"connections":{"enabled":bool,"intervalMs":n,
+     * "readable":bool},"processStarts":bool}. "watch" comes from the system's own listener, "poll"
+     * from reading AppOps at an interval, "none" when no operation is watched. "packetSource" only
+     * says whether the platform registered the packet data source; "packetsOn" adds Android 14+ and
+     * the chosen profile.
+     */
+    String capabilities();
+    /**
      * For a problem report: JSON {"uid","pid","context" (its SELinux context),"uptimeMs",
      * "parseFailures" (per-source counts of system output or callbacks it could not read, omitted
      * until something failed),"log" (the end of its own log: collectors started or refused, exits)}.

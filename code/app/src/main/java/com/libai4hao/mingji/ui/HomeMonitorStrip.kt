@@ -6,6 +6,7 @@ package com.libai4hao.mingji.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +49,7 @@ import com.libai4hao.mingji.MonitorController
 import com.libai4hao.mingji.MonitorController.Busy
 import com.libai4hao.mingji.R
 import com.libai4hao.mingji.allowsEndAnyway
+import com.libai4hao.mingji.data.Capability
 import com.libai4hao.mingji.data.CollectionGaps
 import com.libai4hao.mingji.ui.theme.AppShapes
 import com.libai4hao.mingji.ui.theme.Ink
@@ -168,6 +171,77 @@ private fun clock(ms: Long): String {
     return "%d:%02d:%02d".format(total / 3600, total / 60 % 60, total % 60)
 }
 
+/** The quiet counts under the home card: only the statuses this snapshot actually has. */
+@Composable
+private fun capabilitySummary(report: Capability.Report): String {
+    val parts = ArrayList<String>()
+    if (report.ok > 0) parts += stringResource(R.string.cap_summary_ok, report.ok)
+    if (report.degraded > 0) parts += stringResource(R.string.cap_summary_degraded, report.degraded)
+    if (report.off > 0) parts += stringResource(R.string.cap_summary_off, report.off)
+    if (report.unavailable > 0) parts += stringResource(R.string.cap_summary_unavailable, report.unavailable)
+    val unknown = report.count(Capability.Status.UNKNOWN)
+    if (unknown > 0) parts += stringResource(R.string.cap_summary_unknown, unknown)
+    return parts.joinToString(" · ")
+}
+
+@Composable
+private fun capabilityItemName(id: String): String {
+    val res = when (id) {
+        "access.noted" -> R.string.cap_access_noted
+        "access.active" -> R.string.cap_access_active
+        "system.history" -> R.string.cap_system_history
+        "system.counts" -> R.string.cap_system_counts
+        "trace.calls" -> R.string.cap_trace_calls
+        "trace.packets" -> R.string.cap_trace_packets
+        "connections" -> R.string.cap_connections
+        "process.starts" -> R.string.cap_process_starts
+        "dns" -> R.string.cap_dns
+        else -> return id
+    }
+    return stringResource(res)
+}
+
+@Composable
+private fun capabilityStatusName(status: Capability.Status): String = stringResource(
+    when (status) {
+        Capability.Status.OK -> R.string.capstatus_ok
+        Capability.Status.DEGRADED -> R.string.capstatus_degraded
+        Capability.Status.OFF -> R.string.capstatus_off
+        Capability.Status.UNAVAILABLE -> R.string.capstatus_unavailable
+        Capability.Status.UNKNOWN -> R.string.capstatus_unknown
+    }
+)
+
+/**
+ * What this phone and the current profile let the monitor see, source by source. Opened once after
+ * the first successful check and again from the home card's line, so an empty list for a source
+ * here is not read as nothing having happened.
+ */
+@Composable
+internal fun CapabilityDialog(report: Capability.Report, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.cap_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.cap_intro), style = MaterialTheme.typography.bodySmall, color = Ink.secondary)
+                Spacer(Modifier.height(12.dp))
+                report.items.forEach { item ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(capabilityItemName(item.id), style = MaterialTheme.typography.bodyMedium,
+                            color = Ink.primary, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        val warning = item.status == Capability.Status.DEGRADED || item.status == Capability.Status.UNAVAILABLE
+                        Text(capabilityStatusName(item.status), style = MaterialTheme.typography.bodySmall,
+                            color = if (warning) StatusWarning else Ink.secondary)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cap_close)) } }
+    )
+}
+
 /**
  * Says which kinds of data a collection profile in effect over the shown period did not collect,
  * so an empty calls list or empty byte counts are not read as nothing having happened.
@@ -232,6 +306,12 @@ internal fun SessionStrip(state: MonitorController.UiState, controller: MonitorC
                 }
                 Text(health, style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
                     modifier = Modifier.padding(top = 4.dp))
+                // What this phone and the chosen profile let the monitor see; opens the panel with every source.
+                state.capability?.let { report ->
+                    Text(stringResource(R.string.cap_home_line, capabilitySummary(report)),
+                        style = MaterialTheme.typography.bodySmall, color = Ink.primary,
+                        modifier = Modifier.padding(top = 4.dp).clickable(onClick = controller::showCapabilities))
+                }
             },
             message = if (state.busy == Busy.STOPPING) stringResource(R.string.monitor_saving) else statusMessage(state)
         )

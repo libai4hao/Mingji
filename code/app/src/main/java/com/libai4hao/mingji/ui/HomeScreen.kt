@@ -318,6 +318,7 @@ internal fun HomeScreen(
             trailingItems = if (filterSpacing > 0) 1 else 0)
     }
     }
+    if (state.capabilityPanel) state.capability?.let { CapabilityDialog(it, controller::hideCapabilities) }
     }
 }
 

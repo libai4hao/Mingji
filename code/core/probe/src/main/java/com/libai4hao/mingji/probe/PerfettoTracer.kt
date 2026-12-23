@@ -30,12 +30,28 @@ internal class PerfettoTracer(
     private val lock = java.lang.Object()
     @Volatile private var callsOn = false
     @Volatile private var packetsOn = false
-    /** Whether the platform registered the packet data source; asked once, as the capability check does. */
-    private val packetSourceRegistered: Boolean by lazy {
-        runCatching { Shell.run(listOf("perfetto", "--query")).output.contains(PACKET_SOURCE) }.getOrDefault(false)
+    /** What the last configuration asked for, before the platform's limits are applied. */
+    @Volatile private var callsWanted = false
+    @Volatile private var packetsWanted = false
+
+    private class Perfetto(val available: Boolean, val packetSource: Boolean)
+    /** Asked once, as the capability check does; warmed on this thread so a binder call never blocks on it. */
+    private val perfetto: Perfetto by lazy {
+        runCatching {
+            val result = Shell.run(listOf("perfetto", "--query"))
+            Perfetto(available = result.exitCode == 0, packetSource = result.exitCode == 0 && result.output.contains(PACKET_SOURCE))
+        }.getOrDefault(Perfetto(false, false))
     }
+    /** Whether the platform registered the packet data source at all. */
+    val packetSourceRegistered: Boolean get() = perfetto.packetSource
+    /** Whether this phone has a working Perfetto. */
+    val perfettoAvailable: Boolean get() = perfetto.available
     /** What a configuration asked for; a thread that has ended cannot serve it any more. */
     val enabled: Boolean get() = callsOn || packetsOn
+    val callsRequested: Boolean get() = callsWanted
+    val packetsRequested: Boolean get() = packetsWanted
+    val callsRecorded: Boolean get() = callsOn
+    val packetsRecorded: Boolean get() = packetsOn
     /** False once the thread has ended or been told to: no configuration can make it trace again. */
     val canRecord: Boolean get() = isAlive && !finishing
     @Volatile private var methods: Set<String> = emptySet()
@@ -76,6 +92,8 @@ internal class PerfettoTracer(
                 .map { it.removePrefix(PROVIDER_PREFIX).substringBeforeLast('.') }.toSet()
             providerCodes = providerOperations
             interfaces = selected.filter { it.endsWith(".*") }.map { it.removeSuffix(".*") }.toSet()
+            callsWanted = calls
+            packetsWanted = packets
             callsOn = calls && selected.isNotEmpty()
             // Some ROMs ship Android 14+ without the data source; byte counts are then unknown, not zero.
             packetsOn = packets && android.os.Build.VERSION.SDK_INT >= 34 && packetSourceRegistered
@@ -88,6 +106,8 @@ internal class PerfettoTracer(
 
     override fun run() {
         removeLeftoverTraces()
+        // Pays for the one-time platform query here, off the binder thread that capabilities() runs on.
+        runCatching { perfetto }
         var running: Session? = null
         while (!finishing) {
             if (!enabled) {
