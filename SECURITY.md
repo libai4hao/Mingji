@@ -51,6 +51,7 @@
 - 更新检查（默认开启、可关闭）与更新包下载会连接 jsDelivr CDN 或 GitHub，这些网络服务可能看到你的 IP 与请求时间（请求不包含监测记录或统计信息）；
 - 未读的事件缓冲（默认上限 256 MB，设置 › 日志 ›「缓冲上限」可调，0 为不限）与探针日志、`reoffer`、`probe.lock` 留在 `/data/local/tmp/<包名>`，在明迹读走或探针下次清理前一直存在；这期间任何 shell 身份程序或已授权 Shizuku 应用都能**读、改、删**这些文件（包括伪造、抹掉或延迟记录），而不只是明迹的探针。普通应用与未授权应用读不到；加密只能挡住「读」，挡不住同身份的改写与删除；
 - 更新依赖的 CDN 或 GitHub 被攻破或不可用时，可以阻止或延迟更新，或返回旧清单；安装前的大小、SHA-256、包名、签名一致与版本号递增校验保证不会因此装上恶意包或降级包，App 也会保留缓存中较新的清单，但更新仍可能滞后（GitHub 是兜底来源）；
+- 更新清单（`release.json`）目前只从 GitHub 读取，没有独立于 APK 签名的清单签名：GitHub 不可达时收不到新版本提示，也不能安全地改由镜像分发；安装前的包名校验与 APK 签名一致校验仍能挡住被替换的包。若以后加入清单独立签名（ECDSA P-256，独立签名文件覆盖清单原始字节），签名只防篡改，不防回放一份更早的有效清单；届时需同时说明这一新鲜度边界（已有“保留较新缓存清单”只保护见过新版的客户端）；
 - 被导出的文件离开手机后不再受明迹保护。
 
 ## 关注范围
@@ -125,6 +126,7 @@ The components and their lifecycle are described in [docs/ARCHITECTURE.md](docs/
 - the update check (on by default, can be turned off) and a package download contact the jsDelivr CDN or GitHub, so those services may see your IP address and request time (the requests carry no monitoring records or analytics);
 - unread event buffer segments (default cap 256 MB, adjustable in Settings › Logs › Buffer limit, 0 means no limit) and the monitor's `probe.log`, `reoffer` and `probe.lock` stay in `/data/local/tmp/<package>` until the app reads them or the monitor next cleans them up; until then any program running as shell, or an authorised Shizuku app, can **read, alter or delete** them (including forging, wiping or delaying records), not only Mingji's monitor. Ordinary apps and unauthorised apps cannot reach them; encryption would only stop reading, not alteration or deletion by the same identity;
 - if the CDN or GitHub behind updates is compromised or unavailable, it can block or delay updates or serve an older manifest; the size, SHA-256, package, signer-match and version-increase checks before installation mean this cannot cause a malicious or downgraded package to be installed, and the app keeps a newer cached manifest over an older one, but updates may still lag (GitHub is the fallback source);
+- the update manifest (`release.json`) is currently read from GitHub only and carries no signature independent of the APK signing key: when GitHub is unreachable no update notice arrives, and it cannot safely be served from a mirror; the package-name check and APK signer match before installation still stop a swapped package. If a manifest signature is added later (ECDSA P-256, a separate signature file over the manifest's raw bytes), it would stop tampering but not replay of an older valid manifest; that freshness boundary must be stated with it (the existing preference for a newer cached manifest only protects clients that have seen a newer one);
 - an exported file is outside Mingji's protection once it leaves the phone.
 
 ### Scope

@@ -193,7 +193,7 @@
 
 | 编号 | 需求 | 验收口径 |
 |---|---|---|
-| UPD-01（P0） | 更新检查 | 打开应用时最多每 6 小时检查一次，可关闭；只读取 `release.json` 清单（不调用 GitHub API），清单只从本仓 GitHub `releases/latest/download/release.json` 读取（镜像不提供清单：清单决定下哪份包、校验哪个摘要，能改清单的人就能把检查指向自己的包），包体 `mingji.apk` 由发布工作流放在 `release-assets` 分支同一提交；清单校验 tag=version、包名、APK 名、大小、SHA-256 后可信；文档须说明该请求会连接 GitHub 或 jsDelivr，可能暴露 IP 与请求时间，但不携带监测记录或统计信息 |
+| UPD-01（P0） | 更新检查 | 打开应用时最多每 6 小时检查一次，可关闭；只读取 `release.json` 清单（不调用 GitHub API），清单只从本仓 GitHub `releases/latest/download/release.json` 读取（镜像不提供清单：清单决定下哪份包、校验哪个摘要，能改清单的人就能把检查指向自己的包），包体 `mingji.apk` 由发布工作流放在 `release-assets` 分支同一提交；清单校验 tag=version、包名、APK 名、大小、SHA-256 后可信；文档须说明该请求会连接 GitHub 或 jsDelivr，可能暴露 IP 与请求时间，但不携带监测记录或统计信息；清单独立签名（使镜像可安全分发清单）尚未实施，已知边界见 SECURITY 残余风险 |
 | UPD-02（P0） | 下载与安装 | 仅用户选择更新后下载 APK：优先 jsDelivr 镜像分支 `release-assets` 的稳定 `mingji.apk`，失败回退 GitHub Release 资产；同一次下载的重试保留已接收字节并用 HTTP `Range` 续传（服务端忽略 `Range` 时从头重下，全部来源与重试都失败则清除部分文件）；校验精确大小、SHA-256、包名、版本号与签名证书；系统版本低于 `minSdk` 时不提供更新；校验通过后交系统安装器，安装 Intent 通过 `ClipData` 携带读授权 |
 | UPD-03（P1） | 手动下载页 | 更新弹窗提供「或从 <平台> 下载」和关于页列出下载页；地址来自已发布清单的 `download_pages`，读不到时退回出厂兜底（仅本仓 Releases 页，不含单包链接）；无清单缓存时也能显示兜底页；单条无效页只隐藏自身；当前手动页为 jsDelivr 镜像（蓝奏云于 2026-12-17 停用） |
 | UPD-04（P0） | 镜像配置 | `mirrors.json` 的 `mirrors` 条目只允许 `github`/`direct` 两类 provider，`direct` 条目必须带 `https` 包体地址（`manifest` 字段仅为兼容旧配置保留，不再被读取）；当前包体来源为 jsDelivr 镜像分支 `release-assets` 的稳定 `mingji.apk` 优先、GitHub Release 资产回退；未知 provider、缺 https 地址或 `direct` 条目无包体使整份配置被拒并退回仅 GitHub；`pan123` 为占位且关闭，启用前需解析器与平台凭证 |
