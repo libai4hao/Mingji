@@ -17,8 +17,10 @@ object ProbeProtocol {
     const val STOP_PARTIAL_TRACE = "partial_trace"
     /**
      * A note with this state says the tracer failed at the step in its reason ("trace read", "trace
-     * start"): the calls of that session are missing from the record. It says nothing about whether
-     * the monitor ran, so the coverage walk leaves it out of its arithmetic and counts it apart.
+     * start"), or that the kernel's ftrace ring buffer dropped events ("trace lost"): the calls of
+     * that stretch are missing from the record (with "trace lost" the calls that were recorded
+     * stay). It says nothing about whether the monitor ran, so the coverage walk leaves it out of
+     * its arithmetic and counts it apart.
      */
     const val TRACE_GAP = "trace"
     /**
