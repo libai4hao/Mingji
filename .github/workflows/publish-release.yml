@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Runs when a non-prerelease draft is published, or on demand with a published tag after the download
-# pages changed: puts the release's verified APK and release.json on the release-assets mirror branch in
-# one commit, so jsDelivr serves a matching pair from one branch; writes the same manifest into
-# docs/release.json on main, checks the repository contracts against it, and purges the jsDelivr entries.
-# A prerelease stays out of the mirror: the app reads jsDelivr first and would offer it to everyone.
+# pages changed: puts the release's verified APK, release.json and its detached signature
+# release.json.sig on the release-assets mirror branch in one commit, so jsDelivr serves a matching
+# set from one branch; verifies the manifest signature against the keys built into the app, writes
+# the same manifest and signature into docs/ on main, checks the repository contracts against it, and
+# purges the jsDelivr entries. A prerelease stays out of the mirror.
 name: Publish release mirror
 on:
   release:
@@ -45,7 +46,9 @@ jobs:
           assets="$RUNNER_TEMP/publish"
           mkdir -p "$assets"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$assets" \
-            --pattern "mingji-${version}.apk" --pattern "release.json"
+            --pattern "mingji-${version}.apk" --pattern "release.json" --pattern "release.json.sig"
+          python3 code/scripts/release.py verify-manifest --manifest "$assets/release.json" \
+            --signature "$assets/release.json.sig" --keys code/app/src/main/assets/update/manifest_keys.json
           python3 code/scripts/release.py verify-published --tag "$RELEASE_TAG" \
             --manifest "$assets/release.json" --apk "$assets/mingji-${version}.apk" \
             --trusted docs/release.json
@@ -53,6 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           cp "$RUNNER_TEMP/publish/release.json" docs/release.json
+          cp "$RUNNER_TEMP/publish/release.json.sig" docs/release.json.sig
           python3 code/scripts/check_repository.py --generated "$RUNNER_TEMP/publish/release.json"
       - name: Publish the mirror branch and commit the manifest to main
         env:
@@ -70,12 +74,13 @@ jobs:
           git -C "$mirror" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           cp "$RUNNER_TEMP/publish/mingji-${version}.apk" "$mirror/mingji.apk"
           cp "$RUNNER_TEMP/publish/release.json" "$mirror/release.json"
-          git -C "$mirror" add mingji.apk release.json
-          git -C "$mirror" commit -m "Publish ${RELEASE_TAG} APK and manifest for the jsDelivr mirror"
+          cp "$RUNNER_TEMP/publish/release.json.sig" "$mirror/release.json.sig"
+          git -C "$mirror" add mingji.apk release.json release.json.sig
+          git -C "$mirror" commit -m "Publish ${RELEASE_TAG} APK, manifest and signature for the jsDelivr mirror"
           git -C "$mirror" push --force "$remote" release-assets:refs/heads/release-assets
           # Purge the mirror before touching main: a later failure on main must not leave jsDelivr on the
           # previous release's cache while release-assets already carries this one.
-          for path in "release-assets/mingji.apk" "release-assets/release.json"; do
+          for path in "release-assets/mingji.apk" "release-assets/release.json" "release-assets/release.json.sig"; do
             for attempt in 1 2 3; do
               if curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@${path}" >/dev/null; then
                 break
@@ -85,7 +90,7 @@ jobs:
             done
           done
           # The manifest snapshot on main; a manifest already naming this release is left as it is.
-          git add docs/release.json
+          git add docs/release.json docs/release.json.sig
           if git diff --cached --quiet; then
             echo "docs/release.json already carries ${RELEASE_TAG}"
           else
@@ -104,10 +109,12 @@ jobs:
       - name: Purge the jsDelivr manifest snapshot on main
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do
-            if curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/docs/release.json" >/dev/null; then
-              break
-            fi
-            if [ "$attempt" = 3 ]; then echo "jsDelivr purge failed: main/docs/release.json"; exit 1; fi
-            sleep 3
+          for path in "main/docs/release.json" "main/docs/release.json.sig"; do
+            for attempt in 1 2 3; do
+              if curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@${path}" >/dev/null; then
+                break
+              fi
+              if [ "$attempt" = 3 ]; then echo "jsDelivr purge failed: ${path}"; exit 1; fi
+              sleep 3
+            done
           done

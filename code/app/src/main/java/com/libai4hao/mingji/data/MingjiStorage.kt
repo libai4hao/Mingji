@@ -18,6 +18,10 @@ interface MingjiStorage {
     fun database(): SQLiteDatabase
 
     fun prune(before: Long)
+
+    /** Per-day totals kept for months beyond the detail window; [pruneDaily] drops days before [beforeDay]. */
+    fun dailyCounts(fromDay: String, toDay: String, uid: Int? = null, pkg: String? = null): List<DailyAgg.Row>
+    fun pruneDaily(beforeDay: String)
     fun replaceOpCounts(counts: List<MingjiStore.OpCount>, since: Long, slots: List<LongRange>): Boolean
     fun opCounts(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.OpCount>
 

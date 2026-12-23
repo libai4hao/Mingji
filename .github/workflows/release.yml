@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Builds, signs and verifies the APK for an existing version tag, and creates a draft release with the
-# APK, its SHA-256 and release.json: the one file the app reads to learn of a new version, from
-# github.com/<repo>/releases/latest/download/release.json (never GitHub's API). Publishing the draft
-# triggers publish-release.yml, which refreshes the jsDelivr mirror branch and docs/release.json; once
-# published the app offers it. The artifact-only option leaves release creation to the caller.
+# APK, its SHA-256, release.json and its detached signature release.json.sig: the app acts on a
+# manifest only when that signature verifies against a public key built into it, from GitHub or a
+# mirror alike. Publishing the draft triggers publish-release.yml, which refreshes the mirror branch
+# and docs/release.json together with its signature; once published the app offers it. The
+# artifact-only option leaves release creation to the caller.
 # Adapted from Droidance.
 name: Prepare release draft
 on:
@@ -108,6 +109,21 @@ jobs:
           "$tools/apksigner" verify --print-certs "$apk"
           python3 code/scripts/release.py verify-apk --identity "$RUNNER_TEMP/release/identity.json" --apk "$apk" \
             --sdk "$sdk" --certificate "$SIGNING_CERT_SHA256"
+      - name: Sign the release manifest with the offline key
+        env:
+          MANIFEST_SIGNING_KEY_PKCS8_B64: ${{ secrets.MANIFEST_SIGNING_KEY_PKCS8_B64 }}
+          MANIFEST_SIGNING_KEY_ID: ${{ vars.MANIFEST_SIGNING_KEY_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MANIFEST_SIGNING_KEY_PKCS8_B64:-}" ]; then echo "Missing release configuration: MANIFEST_SIGNING_KEY_PKCS8_B64"; exit 1; fi
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/manifest-key.pem"' EXIT
+          echo "$MANIFEST_SIGNING_KEY_PKCS8_B64" | base64 -d > "$RUNNER_TEMP/manifest-key.pem"
+          python3 code/scripts/release.py sign-manifest --manifest "$RUNNER_TEMP/release/release.json" \
+            --key "$RUNNER_TEMP/manifest-key.pem"
+          python3 code/scripts/release.py verify-manifest --manifest "$RUNNER_TEMP/release/release.json" \
+            --signature "$RUNNER_TEMP/release/release.json.sig" \
+            --keys code/app/src/main/assets/update/manifest_keys.json
       - name: Upload verified release files
         if: inputs.artifact_only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -118,8 +134,9 @@ jobs:
             ${{ runner.temp }}/release/*.apk
             ${{ runner.temp }}/release/*.sha256
             ${{ runner.temp }}/release/release.json
+            ${{ runner.temp }}/release/release.json.sig
             ${{ runner.temp }}/release/release-notes.md
-      - name: Create draft release with the APK and release.json
+      - name: Create draft release with the APK, release.json and its signature
         if: ${{ !inputs.artifact_only }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,6 +146,6 @@ jobs:
           release_dir="$RUNNER_TEMP/release"
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${flags[@]}" \
             --notes-file "$release_dir/release-notes.md" \
-            "$release_dir/"*.apk "$release_dir/"*.sha256 "$release_dir/release.json"
+            "$release_dir/"*.apk "$release_dir/"*.sha256 "$release_dir/release.json" "$release_dir/release.json.sig"
       # The jsDelivr mirror branch (mingji.apk and release.json in one commit) and docs/release.json are
       # refreshed by publish-release.yml once the draft is published, so nothing reaches users early.

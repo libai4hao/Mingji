@@ -15,8 +15,8 @@
 
 ## 决策
 
-1. **只读静态清单，清单只认本仓发布**：更新检查不调用 GitHub API，只读取 `release.json`。在清单没有独立签名之前，清单**只从本仓 GitHub Release 读取**（`releases/latest/download/release.json`）；来源与顺序写在 `assets/update/mirrors.json`，不写死在代码。镜像（`mirrors.json` 的 `direct` 条目）只提供包体，必须带 `apk` 地址；`manifest` 字段自 2026-12-23 起不再被 App 读取，仅为旧配置保留解析。`release-assets` 分支只保存每次发布通过 `verify-apk` 的 APK 与描述它的 `release.json`，由 `Publish release mirror` 工作流在草稿发布后放进同一次提交并一起刷新 jsDelivr 缓存；镜像分支与 `docs/release.json` 快照上的 `release.json` 仅随工作流同步、供发布与镜像工具使用，App 不读。理由：清单决定下哪份包、校验哪个摘要，能改清单的人就能把检查指向自己的包。
-   - 修订记录：2026-12-16 初版为「jsDelivr 清单 + 包体 → GitHub 兜底」；2026-12-23 修订为上面的「清单只认 GitHub、镜像只供包体」，旧顺序作废。若将来给清单加独立签名，镜像才可重新成为清单来源（见 PRD UPD-01）。
+1. **只读静态清单，清单必须独立签名**：更新检查不调用 GitHub API，只读取 `release.json` 与同目录的分离签名 `release.json.sig`。清单只在签名覆盖 `release.json` 原始字节、且签名里的 key id 与 App 内置公钥（`assets/update/manifest_keys.json`）之一匹配并验签通过后才被信任；**签名缺失、格式错、key id 未知或签名不匹配的来源整份跳过，不降级为未签名信任**，GitHub 来源同样必须验签。来源与顺序写在 `assets/update/mirrors.json`，不写死在代码：`direct` 条目带 `https` `manifest` 的可作为清单来源，`github`（`releases/latest/download/release.json`）兜底；`direct` 条目只有 `apk` 时照旧只供包体。`pan123` 仍为 `enabled=false` 占位，不在 `Mirrors.PROVIDERS` 白名单。镜像提供清单的安全前提正是这把独立密钥：`release-assets` 分支保存 APK、`release.json` 与 `release.json.sig`，由 `Publish release mirror` 工作流在草稿发布后放进同一次提交并一起刷新 jsDelivr 缓存；`docs/release.json` 与 `.sig` 仅随工作流同步，供发布与镜像工具及 `check_repository.py` 契约校验使用，App 不读。理由：清单决定下哪份包、校验哪个摘要，验签把“能改清单”限定为持有离线密钥的人，而 APK 自身的大小、SHA-256、包名与签名证书校验仍独立把关最终能装上的包。
+   - 修订记录：2026-12-16 初版为「jsDelivr 清单 + 包体 → GitHub 兜底」；2026-12-23 修订为「清单只认 GitHub、镜像只供包体」；2026-12-24 按 PRD UPD-01 给清单加独立 ECDSA P-256 签名（从本版起生效，此前已安装的旧版仍只读 GitHub 未验签清单），镜像带 `manifest` 且签名有效时可作为清单来源、GitHub 兜底。更早两种顺序作废。
 2. **白名单与拒绝策略**：`Mirrors.PROVIDERS = {"github", "direct"}`；未知 provider、缺 https 地址或清单字段不合法（tag/包名/APK 名/大小/SHA-256/双语说明）时整份拒绝并退回仅 GitHub，不猜测可用性。
 3. **手动下载页与镜像分离**：需要浏览器执行的分享页不放进 `mirrors`，而是作为 `download_pages` 单独承载。唯一人工维护处是 `docs/download-pages.json`；2026-12-17 蓝奏云入口失效后改为列出 jsDelivr 镜像页。发布时由 `release.py verify-apk` 并入 `release.json`，换包后由 `release.py sync-pages` 回填 `docs/release.json`，覆盖 release 资产后触发 `Publish release mirror` 刷新镜像分支与 jsDelivr 缓存。
 4. **发布说明固定提示**：发布工作流用 `release.py notice` 把当前手动下载链接、个人构建签名不兼容、以及“切换版本前先导出记录，卸载会丢失本机数据”的提示固定追加到 GitHub Releases 说明；README 同时给出 jsDelivr 镜像下载链接，不再要求读者打开 JSON 查找。
@@ -37,7 +37,8 @@
 
 ## 后果
 
-- 新增镜像或下载页必须同时改配置、文档与契约测试；`check_repository.py` 校验 `docs/release.json` 的 `download_pages` 与 `docs/download-pages.json` 一致。
+- 新增镜像或下载页必须同时改配置、文档与契约测试；`check_repository.py` 校验 `docs/release.json` 的 `download_pages` 与 `docs/download-pages.json` 一致、`docs/release.json.sig` 存在并用内置公钥验签通过。
+- 清单签名密钥离线保管，泄露可伪造清单（仍装不上没有本应用 APK 签名证书的包）；签名不防回放旧的有效清单，属于 SECURITY 写明的残余风险；轮换需先在 App 中内置新公钥。
 - 自动下载优先走 jsDelivr 镜像，失败后回退 GitHub；镜像缓存未刷新或内容被篡改都会被大小/SHA-256/签名校验拒绝，不影响回退路径。
-- 每次换包后需要更新 `docs/download-pages.json` 并运行 `release.py sync-pages`；发布草稿公开后，`Publish release mirror` 工作流把 `mingji.apk` 与 `release.json` 作为一个提交刷新到 `release-assets` 分支，自动提交 `docs/release.json`，并用 `--generated` 跑一遍仓库契约校验；README 中的镜像链接无需随版本改动。
+- 每次换包后需要更新 `docs/download-pages.json` 并运行 `release.py sync-pages --key <pem>`（重签 `docs/release.json.sig`）；发布草稿公开后，`Publish release mirror` 工作流把 `mingji.apk`、`release.json` 与 `release.json.sig` 作为一个提交刷新到 `release-assets` 分支，自动提交 `docs/release.json` 与 `.sig`，并用 `--generated` 跑一遍仓库契约校验；README 中的镜像链接无需随版本改动。
 - 更新链路保持可审计：应用只信任通过大小、SHA-256、包名与签名校验的包，任何校验失败都不进入系统安装器。

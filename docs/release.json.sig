@@ -1,0 +1,3 @@
+mingji-manifest-v1
+mingji-2026-12
+MEQCIEO/L7HNyubGtXImh8B5Uqdj3bbV75EdAPfixHP8gunBAiBZgyu5rk+dFTzUBca+ctw7w5LyEFckZagk2r4BuMcClw==

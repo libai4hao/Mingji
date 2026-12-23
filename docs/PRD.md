@@ -131,7 +131,7 @@
 | MON-01（P0） | 开始/停止监测 | 用户主动开始后探针独立运行；停止在 30 秒内收尾，通知卡片超时说明原因并提供「仍然结束」，停止中显示「正在保存最后一批记录（最多等待 30 秒）…」；常驻通知显示已监测时长与停止按钮，可关闭通知；未监测且已配对时，监测卡片下方提示监测会增加耗电并可随时停止 |
 | MON-02（P0） | 会话模型 | 一次会话从开始到停止；探针重启、连接中断不新开会话；超过 30 天的会话按保留窗口内最近 30 天统计「本次」概览与通知摘要 |
 | MON-03（P0） | 心跳与覆盖判定 | 探针每 5 分钟写 `alive`；相邻通知不超过 7.5 分钟视为覆盖；休眠唤醒写带 `slept` 原因的 `alive`，休眠间隔计入监测时长；超过间隔的静默或 `start` 记为中断；`trace` 缺口与 `proc` 缺口均不扣减时长，分别单独计「调用记录中断」「进程启动记录中断」 |
-| MON-04（P0） | 事件缓冲与同步 | 探针将事件以带序号与 epoch 的 JSON 行写入 `/data/local/tmp/<包名>`（目录 0700、文件 0600，属主 shell），App 经 Binder 分页读取，读取后删除已读分段；缓冲超上限或空间不足丢弃最旧段并让 App 记录丢失条数；缓冲更换（epoch 变化）只记录变化不计丢失；目录对任何 shell 身份程序可读、可改、可删（含已授权 Shizuku 客户端），界定为残余风险（SECURITY），不承诺对 shell 身份隔离 |
+| MON-04（P0） | 事件缓冲与同步 | 探针将事件以带序号与 epoch 的 JSON 行写入 `/data/local/tmp/<包名>`（目录 0700、文件 0600，属主 shell），App 经 Binder 分页读取，读取后删除已读分段；事件内容经 App 下发的公钥加密（探针 `config.json` 的 `spoolKey`，App 侧 Android Keystore 不可导出 RSA-2048 私钥；每段随机 AES-256 段密钥经 RSA-OAEP 包装写在段头，每条事件 AES-256-GCM 加密，`seq` 明文保留用于分页与缺口检测）；段密钥解不开或解密失败按丢失计 1 并继续，不阻塞同页其他事件；缓冲超上限或空间不足丢弃最旧段并让 App 记录丢失条数；缓冲更换（epoch 变化）只记录变化不计丢失；目录对任何 shell 身份程序可读、可改、可删（含已授权 Shizuku 客户端），加密只保护静态保密性、不防同身份篡改与可用性，界定为残余风险（SECURITY），不承诺对 shell 身份隔离 |
 | MON-05（P1） | 缓冲上限设置 | 设置 › 日志 ›「缓冲上限」可调（0 为不限）；修改同步到探针配置 |
 | MON-06（P0） | 监测白名单 | 设置 › 监测 ›「监测白名单」可选择不记录的应用；被排除应用不再产生新记录且已有记录隐藏，移出后恢复显示但不补录；未知包名记录不被误隐藏 |
 | MON-07（P1） | 通知与提醒 | 「显示监测摘要」展示本次访问次数与后台次数（不显示应用名）；「需要关注提醒」对应用新出现且规则允许提醒的关注项通知，同一次会话同应用同项只提醒一次；常驻通知在前台服务受限时退回普通通知并保持停止按钮与摘要更新 |
@@ -152,9 +152,10 @@
 | VIEW-06（P1） | 应用详情 | 展示单应用的趋势曲线、类别统计、时间线、系统计数（含开始监测前的系统记录）、网络活动与域名关联（附连接表采样与流量口径说明）；支持单独导出该应用 |
 | VIEW-07（P1） | 应用档案 | 展示系统报告的版本与 SDK、安装包大小与拆分、明文 HTTP/可调试、共享 UID、签名证书指纹（可复制）、同 UID/同签名应用、按架构的原生库、声明的四类组件；长列表先显示前 20 条（可展开） |
 | VIEW-08（P0） | 证据分级 | 界面与导出统一使用四档：`reported`（系统直接报告）、`inferred`（多信号推断，如连接归属）、`partial`（已知一部分，如仅观察到调用/系统时段计数/本地转发 DNS）、`unobserved`（无信号，如直接读文件、加密 DNS） |
-| VIEW-09（P0） | 日志导出 | 「设置 › 日志 › 导出日志」选择时段与导出方式（完整归档 / 可分享）导出 ZIP：`timeline.csv`、`raw/*` 原始表（含 `expectations.csv`、`app_updates.csv`）、`sessions.csv`、`summary.md`（含按数据种类与进程启动原因的合计表、能力快照表、处理之后对比、窗口内应用更新）、`README.txt`、诊断文件；导出范围仅保留窗口内；CSV 含公式注入防护；诊断只含设备型号、启动方式、构建耗时与日志，不含记录内容。可分享版：`timeline.csv` 的 destination/address、`raw/connections.csv` 的 address、`raw/user_actions.csv` 的 detail 清空，`raw/dns.csv` 的 domain 写 `(redacted)` 且 answers 清空，其余计数、端口、协议与字节保留；诊断改为 `pairing-state.txt` 与 `monitor-summary.txt`（仅版本、API 与状态枚举/计数，不含型号、路径、端口与原始日志）；`app/profile.json` 去掉 `same_signer_packages` 与 `shared_uid_packages`；README 顶部声明是可分享版本；文件名带 `-share`；默认仍为完整归档 |
+| VIEW-09（P0） | 日志导出 | 「设置 › 日志 › 导出日志」选择时段与导出方式（完整归档 / 可分享）导出 ZIP：`timeline.csv`、`raw/*` 原始表（含 `expectations.csv`、`app_updates.csv`、`daily_counts.csv`）、`sessions.csv`、`summary.md`（含按数据种类与进程启动原因的合计表、能力快照表、处理之后对比、窗口内应用更新）、`README.txt`、诊断文件；导出范围仅保留窗口内；CSV 含公式注入防护；诊断只含设备型号、启动方式、构建耗时与日志，不含记录内容。可分享版：`timeline.csv` 的 destination/address、`raw/connections.csv` 的 address、`raw/user_actions.csv` 的 detail 清空，`raw/dns.csv` 的 domain 写 `(redacted)` 且 answers 清空，其余计数、端口、协议与字节保留；诊断改为 `pairing-state.txt` 与 `monitor-summary.txt`（仅版本、API 与状态枚举/计数，不含型号、路径、端口与原始日志）；`app/profile.json` 去掉 `same_signer_packages` 与 `shared_uid_packages`；README 顶部声明是可分享版本；文件名带 `-share`；默认仍为完整归档 |
 | VIEW-10（P1） | 标记为符合预期 | 在关注项明细的应用行与应用详情的关注区，可按应用按项「标记为符合预期（继续记录）」或取消，确认文案写明清继续记录、与「不再监测此应用（停止记录并隐藏历史）」的区别；标记后该项不入首屏关注卡、关注排序、热力图与提醒，首屏显示「另有 M 项已标记为符合预期」，时间线、排行、应用详情与导出照常保留；关注项明细单独列出已标记项可取消 |
 | VIEW-11（P2） | 更新后变化 | 应用详情在更新后 7 天内显示「更新后变化」：版本变化（降级标明）、新声明权限（系统声明）；更新后新观察到的数据类别、后台行为与域名（开启域名记录时），仅列出更新后出现而此前 30 天未出现的项；更新前监测覆盖或该应用记录不足时显示「基线不足，无法对比」；域名记录未开启或期间无记录时说明无法对比域名；文案写明只说明新观察到、不代表因果 |
+| VIEW-12（P2） | 长期趋势 | 按本机日界、应用与类别按天累加访问汇总（放行次数 `count`、拒绝 `denied`、后台/息屏时放行 `background`），保留 180 天，超出 30 天明细窗口仍保留按天趋势；首页在关注卡后显示「此前趋势」卡（最近 5 天倒序，并说明更早的天数）；只作趋势、不含单条记录与证据档位；升级到 v16 时从现存 `access` 回填；随每小时清理按本地日裁剪；导出 `raw/daily_counts.csv` 给出同一口径 |
 
 ### 5.4 应用管理（MGT）
 
@@ -193,11 +194,11 @@
 
 | 编号 | 需求 | 验收口径 |
 |---|---|---|
-| UPD-01（P0） | 更新检查 | 打开应用时最多每 6 小时检查一次，可关闭；只读取 `release.json` 清单（不调用 GitHub API），清单只从本仓 GitHub `releases/latest/download/release.json` 读取（镜像不提供清单：清单决定下哪份包、校验哪个摘要，能改清单的人就能把检查指向自己的包），包体 `mingji.apk` 由发布工作流放在 `release-assets` 分支同一提交；清单校验 tag=version、包名、APK 名、大小、SHA-256 后可信；文档须说明该请求会连接 GitHub 或 jsDelivr，可能暴露 IP 与请求时间，但不携带监测记录或统计信息；清单独立签名（使镜像可安全分发清单）尚未实施，已知边界见 SECURITY 残余风险 |
+| UPD-01（P0） | 更新检查 | 打开应用时最多每 6 小时检查一次，可关闭；只读取 `release.json` 清单与同目录的分离签名 `release.json.sig`（不调用 GitHub API）；来源顺序按 `mirrors.json`：带 `https` `manifest` 的 `direct` 镜像条目在前、本仓 GitHub `releases/latest/download/release.json` 兜底；每个来源必须先通过清单独立签名校验（ECDSA P-256，SHA256withECDSA，覆盖 `release.json` 原始字节；签名文件三行为 `mingji-manifest-v1`、key id、Base64 DER；key id 必须命中内置公钥 `assets/update/manifest_keys.json`），签名缺失、格式错、key id 未知或不匹配则该来源整份跳过、不降级为未签名信任；验签通过后校验 tag=version、包名、APK 名、大小、SHA-256 与双语说明，多个通过来源取版本最新者；包体 `mingji.apk` 由发布工作流放在 `release-assets` 分支同一提交；文档须说明该请求会连接镜像（jsDelivr CDN）或 GitHub，可能暴露 IP 与请求时间，但不携带监测记录或统计信息；已知边界（私钥泄露、回放旧清单、全部来源不可达）见 SECURITY 残余风险 |
 | UPD-02（P0） | 下载与安装 | 仅用户选择更新后下载 APK：优先 jsDelivr 镜像分支 `release-assets` 的稳定 `mingji.apk`，失败回退 GitHub Release 资产；同一次下载的重试保留已接收字节并用 HTTP `Range` 续传（服务端忽略 `Range` 时从头重下，全部来源与重试都失败则清除部分文件）；校验精确大小、SHA-256、包名、版本号与签名证书；系统版本低于 `minSdk` 时不提供更新；校验通过后交系统安装器，安装 Intent 通过 `ClipData` 携带读授权 |
 | UPD-03（P1） | 手动下载页 | 更新弹窗提供「或从 <平台> 下载」和关于页列出下载页；地址来自已发布清单的 `download_pages`，读不到时退回出厂兜底（仅本仓 Releases 页，不含单包链接）；无清单缓存时也能显示兜底页；单条无效页只隐藏自身；当前手动页为 jsDelivr 镜像（蓝奏云于 2026-12-17 停用） |
-| UPD-04（P0） | 镜像配置 | `mirrors.json` 的 `mirrors` 条目只允许 `github`/`direct` 两类 provider，`direct` 条目必须带 `https` 包体地址（`manifest` 字段仅为兼容旧配置保留，不再被读取）；当前包体来源为 jsDelivr 镜像分支 `release-assets` 的稳定 `mingji.apk` 优先、GitHub Release 资产回退；未知 provider、缺 https 地址或 `direct` 条目无包体使整份配置被拒并退回仅 GitHub；`pan123` 为占位且关闭，启用前需解析器与平台凭证 |
-| UPD-05（P1） | 发布清单与下载页回填 | `docs/download-pages.json` 是人工维护下载页的唯一位置；发布时 `release.py verify-apk` 并入 `release.json` 的 `download_pages`；换包后用 `release.py sync-pages` 回填 `docs/release.json`、覆盖 release 资产并触发 `Publish release mirror` 工作流刷新镜像分支与 jsDelivr 缓存；`check_repository.py` 拒绝不一致清单；发布流程用 `release.py notice` 固定把手动下载链接与“签名不兼容/切换前先导出”提示追加到 GitHub Releases 说明；`publish-release.yml` 在草稿公开后经 `release.py verify-published` 校验 APK 与清单，把两者放进 `release-assets` 分支同一次提交并清理缓存 |
+| UPD-04（P0） | 镜像配置 | `mirrors.json` 的 `mirrors` 条目只允许 `github`/`direct` 两类 provider，`direct` 条目必须带 `https` 包体地址；带 `https` `manifest` 的 `direct` 条目可作为清单来源，但必须配同路径 `.sig` 且通过内置公钥验签，失败时跳过该来源并回退 GitHub；当前包体来源为 jsDelivr 镜像分支 `release-assets` 的稳定 `mingji.apk` 优先、GitHub Release 资产回退；未知 provider、缺 https 地址或 `direct` 条目无包体使整份配置被拒并退回仅 GitHub；`pan123` 为占位且关闭，启用前需解析器与平台凭证 |
+| UPD-05（P1） | 发布清单与下载页回填 | `docs/download-pages.json` 是人工维护下载页的唯一位置；发布时 `release.py verify-apk` 并入 `release.json` 的 `download_pages`，`release.py sign-manifest` 用离线密钥写出 `release.json.sig` 并 `verify-manifest` 验签（`release.yml` 需 secret `MANIFEST_SIGNING_KEY_PKCS8_B64`，可选 variable `MANIFEST_SIGNING_KEY_ID`）；换包后用 `release.py sync-pages --key <pem>` 回填 `docs/release.json` 并重签 `.sig`、覆盖 release 资产并触发 `Publish release mirror` 工作流刷新镜像分支与 jsDelivr 缓存；`check_repository.py` 拒绝不一致或验签失败的清单；发布流程用 `release.py notice` 固定把手动下载链接与“签名不兼容/切换前先导出”提示追加到 GitHub Releases 说明；`publish-release.yml` 在草稿公开后经 `release.py verify-manifest` 与 `verify-published` 校验签名、APK 与清单，把三者放进 `release-assets` 分支同一次提交并清理缓存 |
 | UPD-06（P1） | 版本与变更记录 | `CHANGELOG.md` 记录用户可见变化，`[Unreleased]` 为待发布；发布提交与 tag 规范见 `CONTRIBUTING.md`；应用内更新说明来自发布清单两语 `release_notes` |
 
 ### 5.7 隐私与安全（SEC）
@@ -206,10 +207,10 @@
 |---|---|---|
 | SEC-01（P0） | 本地存储 | 数据库、事件、偏好、备份身份存应用私有目录；`allowBackup=false`；唯一外部文件是卸载备份 APK（供 shell 探针恢复安装） |
 | SEC-02（P0） | 探针调用边界 | 探针 Binder 仅接受启动它的明迹（调用 UID 校验）；启动交付要求调用方持有 `DUMP`（shell），校验包名、UID、APK 路径/更新时间与协议版本；App 仅采用以 shell UID 回调单向 `attach` 交出的一次性令牌 `TOKEN_HELLO` 的 Binder（调用方 UID 由内核记录，仅持 DUMP 的假 Binder 无法伪造），握手不阻塞主线程，已采用且 `linkToDeath` 触发前的 Binder 不被新 offer 顶替；除协议版本查询外敏感接口均 `enforceOwner` |
-| SEC-03（P0） | 事件缓冲权限 | 启动命令先 `umask 077`，创建目录后 `chmod 700`；App 不直接读缓冲文件，只经 Binder 分页读取。该权限只把目录限定到 shell 身份（UID 2000），任何 shell 身份程序（含用户自己的 `adb shell` 与已授权 Shizuku 客户端）都能读、改、删未读缓冲，已在 SECURITY 残余风险中写明 |
+| SEC-03（P0） | 事件缓冲权限 | 启动命令先 `umask 077`，创建目录后 `chmod 700`；App 不直接读缓冲文件，只经 Binder 分页读取。该权限只把目录限定到 shell 身份（UID 2000），任何 shell 身份程序（含用户自己的 `adb shell` 与已授权 Shizuku 客户端）都能读、改、删未读缓冲；事件内容另经 App 下发的公钥加密（AES-256-GCM + RSA-OAEP 段密钥，见 MON-04），被动读取只见密文；同身份程序仍可改 `config.json` 去掉公钥回到明文或删改密文，加密只保护静态保密性，不防篡改与可用性，已在 SECURITY 残余风险中写明 |
 | SEC-04（P0） | 端口属主校验 | 见 CON-07；系统无法回答时记录答案但不误拒 |
 | SEC-05（P0） | 诊断与导出 | 诊断不含监测记录；导出文件离开手机后不受明迹保护，界面与文档提示用户自行保管 |
-| SEC-06（P0） | 更新完整性 | 见 UPD-01/02；HTTP 仅允许 HTTPS 地址 |
+| SEC-06（P0） | 更新完整性 | 见 UPD-01/02；HTTP 仅允许 HTTPS 地址；更新清单必须有独立于 APK 签名的 ECDSA P-256 分离签名并验签通过，未通过验签的来源一律不信任；签名只防篡改不防回放，边界见 SECURITY |
 | SEC-07（P0） | 网络出口口径 | 除更新检查（默认开启、可关闭）与用户主动下载更新包外不发起网络请求；更新检查可能连接 jsDelivr CDN 或 GitHub，须在 README/PRD/SECURITY 统一说明其可能暴露 IP 与请求时间，且不携带监测记录或统计信息 |
 
 ## 6. 数据口径与证据分级（摘要）
@@ -227,7 +228,7 @@
 | 可靠性 | 探针崩溃由 supervisor 拉起；spool 裁剪/丢失可追踪；同步失败保留未写入批次并按退避重试；管理动作超时与结果不明如实上报 |
 | 兼容性 | 覆盖 Android 11–16 的已知差异（AppOps 历史、通知权限、前台服务类型、mDNS 解析 API、连接流量、API 33 安装器 flags 等）；Android 17 以 API 36 行为实测（主验证环境，未加入 17 行为变更）；未真机验证项列在 COMPATIBILITY 并不得在发布说明中当作已验收 |
 | 本地化 | 所有用户可见文字进字符串资源，英文（`values`）与中文（`values-zh`）成对完整；规则类别名称与说明同步维护 |
-| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 950 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
+| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 973 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
 | 可维护性 | 纯判定与状态机尽量独立成可单测文件（见 ARCHITECTURE 第 8 节与 CODE_MAP）；规则与数据版本受契约脚本约束 |
 
 ## 8. 范围外与已知限制
@@ -236,13 +237,13 @@
 2. **系统/厂商限制**：部分系统清理 AppOps 历史、限制后台读取、裁剪连接表字段、拒绝 shell 修改某些 app op；界面表现为缺项或失败原因，不伪造结果。
 3. **应用内不提供清空 AppOps 历史入口**（系统无应用层命令；边界见 COMPATIBILITY 第 6 节）。
 4. **包名与签名隔离**：明迹与上游官方包及旧版 Jiumi 构建均不能互相覆盖安装或升级；从上游版本或旧版构建迁移到明迹（或反向）需卸载重装并丢失本地数据（卸载备份可恢复应用安装包本身，但不含监测数据库）。
-5. **国内网络更新**：发布清单只从本仓 GitHub Release 读取（`releases/latest/download/release.json`）；包体下载优先走 jsDelivr 镜像（`release-assets` 分支稳定 `mingji.apk`，断点续传），失败后回退 GitHub 资产，手动下载页也由 jsDelivr 镜像承接；123 云盘解析器尚未实现（`pan123` 占位关闭）。
-6. **未真机验收项**：Android 11 Conscrypt 配对路径、多厂商卸载/恢复输出差异、厂商网络调试端口复用、Android 14+ 流量统计机型差异、对所有用户卸载在 ColorOS/HyperOS/三星上的表现等，清单见 COMPATIBILITY 第 5、8 节；发布前需按该清单做真机回归。
+5. **国内网络更新**：发布清单从本仓 GitHub Release（`releases/latest/download/release.json`）与带 `https` `manifest` 的镜像读取，两者都必须通过独立签名校验；包体下载优先走 jsDelivr 镜像（`release-assets` 分支稳定 `mingji.apk`，断点续传），失败后回退 GitHub 资产，手动下载页也由 jsDelivr 镜像承接；123 云盘解析器尚未实现（`pan123` 占位关闭）。
+6. **未真机验收项**：Android 11 Conscrypt 配对路径、多厂商卸载/恢复输出差异、厂商网络调试端口复用、Android 14+ 流量统计机型差异、对所有用户卸载在 ColorOS/HyperOS/三星上的表现，以及本轮新增项中尚未在真机走查的界面路径（处理之后、符合预期、更新后变化、带签名清单的更新检查）等，清单见 COMPATIBILITY 第 5、8、11 节；发布前需按该清单做真机回归。
 
 ## 9. 验收与度量
 
 - **功能验收**：按第 5 节各条可观察口径验收；涉及监测行为、配对、应用管理、更新的改动须在真机写明机型、系统版本与连接方式验证，构建通过不等于功能可用。
-- **发布门槛**：单测、lint、`assembleDebug`、`assembleRelease` 通过；`check_repository.py` 与 `test_repository.py` 通过；`CHANGELOG.md` 已补 `[Unreleased]` 条目；发布时 `release.py identity` / `verify-apk` 成功，`docs/release.json` 与 `docs/download-pages.json` 同步；用户可见改动有中英文案；涉及数据库或 AIDL 的改动完成版本递增与迁移。
+- **发布门槛**：单测、lint、`assembleDebug`、`assembleRelease` 通过；`check_repository.py` 与 `test_repository.py` 通过；`CHANGELOG.md` 已补 `[Unreleased]` 条目；发布时 `release.py identity` / `verify-apk` / `sign-manifest` / `verify-manifest` 成功（需已配置 `MANIFEST_SIGNING_KEY_PKCS8_B64`），`docs/release.json`、`.sig` 与 `docs/download-pages.json` 同步；用户可见改动有中英文案；涉及数据库或 AIDL 的改动完成版本递增与迁移。
 - **产品度量**：不采集遥测；以真机反馈、问题报告（用户主动发送，诊断不含监测记录）与版本回归记录作为效果依据。内测阶段跟踪 1.7 节的首次配对完成率、首次获得洞察时间、管理动作回读成功率、监测健康度、崩溃/中断率与导出可用率；当前无崩溃/合规硬性 SLA，默认以 CI 与真机清单为准。
 
 ## 10. 待办与后续方向（非承诺路线图）
@@ -250,10 +251,10 @@
 来自 2026-12-16 全仓复查、代码文档一致性检验与设计与定位 review 的未决项：
 
 1. 国内网络自动下载更新：评估 123 云盘直链权益或自建镜像，实现 `pan123` 解析器后再在 `Mirrors.PROVIDERS` 启用（需平台凭证/流量权益，当前阻塞在缺少凭证）。
-2. 真机回归（R12）：2026-12-16 已在 OnePlus PKG110（Android 17 / ColorOS）完成 `a5e2e52` 构建的首页健康行/关注折叠、图表范围、双开关整机卸载入口与确认影响卡片、未监测管理文案（`NO_MONITOR`）回归；真实整机卸载与 HyperOS/三星机型、Android 11 配对、清空历史/分时段计数、工作日/休息日连续监测仍待验证（清单见 COMPATIBILITY §5/§8）。
+2. 真机回归（R12）：2026-12-16 已在 OnePlus PKG110（Android 17 / ColorOS）完成 `a5e2e52` 构建的首页健康行/关注折叠、图表范围、双开关整机卸载入口与确认影响卡片、未监测管理文案（`NO_MONITOR`）回归；真实整机卸载与 HyperOS/三星机型、Android 11 配对、清空历史/分时段计数、工作日/休息日连续监测仍待验证（清单见 COMPATIBILITY §5/§8）。2026-12-24 在 OnePlus PKG110（Android 17 / ColorOS，无线调试）上完成本批评审改动的真机走查：DB v15→v16 迁移与回填、`daily_agg`「更早趋势」卡、能力自检面板与监测卡摘要、协议 41 加密 spool 端到端解密入库、可分享导出入口（未实际导出）；处理之后、符合预期、更新后变化与带签名清单的更新检查尚未在真机走查，见 COMPATIBILITY §11。
 3. 持续重构：同步状态、生命周期与通知运行时状态已分别由 `MonitorSyncState`、`MonitorLifecycle` 持有，启动/恢复/停止编排在 `MonitorSessionFlow`，报告重建与通知展示分别在 `MonitorReportFlow`、`MonitorNoticeFlow`，Controller 已退化为组合根；后续新增纯判定继续配单测；`AirModePairingManager` 按 ARCHITECTURE 第 8 节已停在 `AdbConnectAttempt` 边界（配对执行与状态机耦合过紧），不再强拆。
 4. 长期归档：按第 11 节评估结论，暂不开发；若推进，先做导出 ZIP 的只读查看器。
-5. 报告增量汇总（4-D，单独立项）：按「天 + 应用」保存汇总表、入库时累加、界面只重算当天、时间线分页；属结构性改动，需先出设计（表结构、旧数据回填/迁移、与 30 天清理及导出统计口径对齐）再排期，不混在 0.17.1 性能评审批次内。
+5. 报告增量汇总（4-D）：已完成 `daily_agg` 按天×应用×类别汇总表（v16，入库累加、180 天保留、旧库回填、导出 `raw/daily_counts.csv`、首页「此前趋势」卡，见 VIEW-12）；时间线分页与界面只重算当天仍在后续性能批次。
 
 已决议：旧蓝奏云包（0.15.7/0.15.8 与 `mingji-0.15.7-release.txt`）**保留**，遵循 CONTRIBUTING「旧包不必删，历史版本还能下」；README 手动下载链接与 `docs/download-pages.json` 的同步已由 `check_repository.py` 自动校验，不再依赖发版前人工确认。
 

@@ -28,12 +28,14 @@ object EventPage {
             kept.append(event)
             chars += size
         }
-        return buildString(kept.length + 64) {
+        return buildString(kept.length + 96) {
             append("{\"epoch\":").append(page.getLong("epoch"))
             append(",\"events\":[").append(kept).append(']')
             append(",\"last\":").append(page.getLong("last"))
             append(",\"first\":").append(page.getLong("first"))
-            append(",\"more\":").append(more).append('}')
+            append(",\"more\":").append(more)
+            // Keys of the encrypted segments this page took events from; empty for plain spools.
+            append(",\"keys\":").append(page.optJSONObject("keys")?.toString() ?: "{}").append('}')
         }
     }
 }

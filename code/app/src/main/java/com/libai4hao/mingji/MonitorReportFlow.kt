@@ -15,6 +15,7 @@ import com.libai4hao.mingji.data.AppKinds
 import com.libai4hao.mingji.data.AppKey
 import com.libai4hao.mingji.data.AttentionRules
 import com.libai4hao.mingji.data.Coverage
+import com.libai4hao.mingji.data.DailyAgg
 import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.NetworkUsage
@@ -133,6 +134,9 @@ internal class MonitorReportFlow(
         if (MonitorRefreshRules.pruningDue(now, syncState.prunedAt)) {
             runCatching { store.prune(daysEndingToday(now, KEPT_DAYS)) }
                 .onFailure { Log.w("MingjiSync", "old records not removed", it) }
+            // Daily totals outlive the detail window by months: a trend, not evidence.
+            runCatching { store.pruneDaily(DailyAgg.dayOf(daysEndingToday(now, DailyAgg.KEEP_DAYS))) }
+                .onFailure { Log.w("MingjiSync", "old daily totals not removed", it) }
             syncState.prunedAt = now
         }
         val requested = local.value

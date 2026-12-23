@@ -57,7 +57,8 @@ App 侧负责启动的类与入口：
 - 探针由 supervisor 负责重启：以退出码 0 退出表示“该停”（用户停止、重复实例、APK 已变），其它退出码由 supervisor 重新拉起；连续快速退出按 5 秒 → 30 秒 → 300 秒退避，本次运行超过 60 秒后计数清零。
 - 探针停止时若 Perfetto 跟踪无法收尾，会杀掉该跟踪并把已记录的内容标为不完整，而不是让停止失败。
 - 事件缓冲（spool）以序号连续写入；缓冲被裁剪或探针重启会留下序号缺口，App 读到缺口时写入 `lost` 事件，UI 与导出都会显示丢失条数。同步时损坏或乱序的单条事件分别上报并回滚该条，同页其余事件继续写入；整页无法解析，或 `more=true` 但游标未前进时，上报失败并保留已提交的页面与原游标，待下次同步重试，spool 读取失败不阻塞同轮系统历史的读取。
-- 采集档位（`CollectionProfile`）分详细（默认，全部采集）、标准（关逐包字节，连接表 10 秒）、省电（再关调用跟踪，连接表 30 秒）；App 访问记录与连接表三档都采，只改探针 `configure` 的 `calls.enabled`、`network.intervalMs`、`network.packets`，协议不变。App 在会话开始与监测运行中切换档位时写 `profile` 通知（`reason` 为档位 id；未监测时切档只存设置，不写通知），它不参与覆盖与中断判定；`CollectionGaps` 按窗口前的最近一条 `profile` 与窗口内的通知判断该窗口是否缺调用跟踪或逐包字节，监测页与导出 `summary.md` 据此标明未采集。会话开始、探针交接或重连、切档以及域名记录状态变化时，App 调探针 `capabilities()`（协议 40）并合成能力快照，以 `capability` 写入 `monitor_event`（值相同且同一会话内不重复）：它只描述这台手机和当前所选能看见什么，不记录瞬时故障，也不参与覆盖判定；首页监测卡显示摘要并可打开逐项清单，首次监测成功后弹出一次，导出 `summary.md` 给出最近一次快照表。
+- 事件缓冲加密（协议 41）：App 在 Android Keystore 生成不可导出的 RSA-2048 密钥（别名为 `mingji-spool-key`，仅用于解密），并把公钥经 `configure` 的 `spoolKey` 下发给探针持久化；探针每开新段随机生成 AES-256 段密钥，用该公钥 RSA-OAEP（SHA-256）包装后写在段头首行，每条事件用 AES-256-GCM 加密（AAD 为 `mingji-spool-v1:<段首seq>`），`seq` 保留明文以支持分页与缺口检测。分页读取时 App 按需收到段的包装密钥并解密；段密钥解不开（无密钥、密钥不匹配或格式损坏）时该条按丢失计 1 并继续前进，不阻塞同页其他事件。换钥（App 换发公钥）时探针关闭当前段、下一条事件开新段，绝不把密文尾段续写成明文。
+- 采集档位（`CollectionProfile`）分详细（默认，全部采集）、标准（关逐包字节，连接表 10 秒）、省电（再关调用跟踪，连接表 30 秒）；App 访问记录与连接表三档都采，只改探针 `configure` 的 `calls.enabled`、`network.intervalMs`、`network.packets`，协议不变。App 在会话开始与监测运行中切换档位时写 `profile` 通知（`reason` 为档位 id；未监测时切档只存设置，不写通知），它不参与覆盖与中断判定；`CollectionGaps` 按窗口前的最近一条 `profile` 与窗口内的通知判断该窗口是否缺调用跟踪或逐包字节，监测页与导出 `summary.md` 据此标明未采集。会话开始、探针交接或重连、切档以及域名记录状态变化时，App 调探针 `capabilities()`（协议 40 起）并合成能力快照，以 `capability` 写入 `monitor_event`（值相同且同一会话内不重复）：它只描述这台手机和当前所选能看见什么，不记录瞬时故障，也不参与覆盖判定；首页监测卡显示摘要并可打开逐项清单，首次监测成功后弹出一次，导出 `summary.md` 给出最近一次快照表。
 - 前台实时刷新只在有新记录、时间线未滚动且距上次重建不少于 15 秒与上次重建耗时的 19 倍时重建报告；后台通知更新只拉探针事件（`history=false`，不跑 dumpsys 系统访问记录与计数），且只有在拉到新事件或前台重建过报告时才重建会话报告。普通刷新先把探针 spool 拉到新事件就重建一次首屏，再读系统访问历史，历史有变化时再重建。
 - 屏幕状态由 `DisplayManager` 回调驱动，`ScreenStateWatch` 决定何时记录与下次轮询间隔：注册监听后每 30 秒兜底轮询一次，轮询发现监听漏掉的切换时补记并回落为每秒轮询；监听注册失败时同样按每秒轮询。
 - 跟踪的 ftrace 环形缓冲丢事件时（`FtraceStats` 读 `ftrace_stats` 的 overrun、commit_overrun、dropped_events，按各 CPU 的 END 快照减首个 START 快照得到本次跟踪的增量，并入 `BinderCalls` 的同一次 proto 扫描），复用 `trace` 缺口同一通道写 note，调用记录保留、缺口如实标注；事件缓冲 `EventSpool` 常驻当前段的输出流、自记段长并以浅拷贝补 `seq`，每个事件一次写入、不再二次序列化；`readEvents` 分页由 `EventPage` 直接拼装 JSON，每个事件只序列化一次。
@@ -69,13 +70,15 @@ App 侧负责启动的类与入口：
 AppOps / 事件日志 / Perfetto / 连接表 / 进程扫描
         │（探针，shell 身份）
         ▼
-EventSpool（按序号分段的追加文件，位于 `/data/local/tmp/<包名>`，目录 0700、文件 0600，只对 shell 身份可读 —— 任何 shell 身份程序都能读、改、删，见 SECURITY 残余风险；App 经 Binder 分页读取，未读时保留）
-        │  MingjiSync.pullEvents（分页、游标、epoch）
+EventSpool（按序号分段的追加文件，位于 `/data/local/tmp/<包名>`，目录 0700、文件 0600，只对 shell 身份可读 —— 任何 shell 身份程序都能读、改、删，见 SECURITY 残余风险；App 经 Binder 分页读取，未读时保留。段事件与段密钥经 App 下发的公钥加密，见第 3 节）
+        │  MingjiSync.pullEvents（分页、游标、epoch、解密）
         ▼
-MingjiStore（mingji.db）
-        ├── Report / Activity / Timeline（界面展示）
-        └── Export（CSV + summary.md，zip）
+MingjiStore（mingji.db，含按天×应用×类别累加的 daily_agg 汇总表）
+        ├── Report / Activity / Timeline（界面展示，含「此前几天」趋势卡）
+        └── Export（CSV + daily_counts.csv + summary.md，zip）
 ```
+
+`MingjiStore` 在每次写入一条已归属应用的 `access` 行时同步累加 `daily_agg`（放行次数 `count`、拒绝 `denied`、后台/息屏时放行 `background`，按本机日界归日）；只增不重算，旧库升级到 v16 时从现存 `access` 回填。`daily_agg` 保留 180 天，随每小时的报告清理一起裁剪；首页的「此前趋势」与关注项的变化对比直接读取它，不再扫逐条记录。
 
 `EventSpool` 在每个监测进程内按段缓存上次消费的序号与字节偏移，App 分页读取大分段时从上次停止处继续解析，不再每页从段首重新解析；游标回退或文件变短时重扫该段，已删除分段的缓存随下一次读取清理。
 
@@ -101,7 +104,7 @@ MingjiStore（mingji.db）
 - “我改过的”只反映探针回读的当前状态（`ownedChanges` 不带时间，也不含联网以外的历史）。为能说“处理之后有没有用”，App 在 `appAccess`、`background` 与联网管理每次改动（含被拒绝、监视器未运行与无答复）时把请求与回读结果折算成 `user_action` 审计行（`ChangeAudit`，动作取 `permissionOff` 等 camelCase id，`detail` 存权限或 op 名，不增表）；`AfterAction` 取仍生效的限制类改动（后续恢复/允许或同族新改动覆盖前一次），按改动前 7 天与改动后两窗比较该应用的记录次数：覆盖由 `Coverage.spans` 按窗口裁剪后求和，结论只在处理后覆盖 ≥24 小时且 ≥ 处理后时长 50%、处理前覆盖 ≥12 小时且有记录时给出（`ABSENT`/`STILL`/`ELEVATED`），否则标 `NEED_MORE`/`BASELINE`/`NO_COVERAGE`；`ELEVATED` 只表示按覆盖时长折算的速率更高，不表述因果；`CollectionGaps` 或规则 `partial` 时标注不完整；`op_history` 不参与，强行停止不参与（`rules/effects.json` 由 `EffectsRules` 加载）。
 - 「符合预期」与监测白名单是两套独立状态（`app_expectation` 按包名+关注项，不入窗口清理）：`ReportBuilder` 用 `SplitAttention` 把已标记项从 `Report.attention` 移到 `Report.expected`，因此首屏关注卡、关注排序、热力图（`Activity.of` 只吃 `attention`）、常驻通知与提醒（`MonitorNoticeFlow` 只读 `attention`）都自动不计，而时间线、排行、应用详情与导出仍保留全部记录；界面只在关注项明细与应用详情做过滤与取消。更新变化（`UpdateWatch`）在 `MonitorController.refresh` 末尾限频 10 分钟批量读一次 `getInstalledPackages(GET_PERMISSIONS)`，只写版本/权限/首次安装时间到 `app_update_baseline`/`app_update_note`（不碰 APK），行为对比在打开应用详情时由记录实时计算。导出分 `ExportMode.ARCHIVE` 与 `SHAREABLE`，后者在同一 `LogExport.writeZip` 内按字段脱敏，控制器替换诊断文件。
 - 监测路径只观察：不注入、不 hook、不改写其他应用的代码或调用路径、不代理普通流量；应用管理动作由用户主动发起并确认，或由用户开启的「重新启用时自动停用」设置在巡检时对明迹停用过的应用自动再停用（自动重冻每次尝试成败都写审计；见 [ADR 0005](ADR/0005-app-management-boundaries.md)）。
-- 探针 Binder 的投递方必须持有 `android.permission.DUMP`（即 shell），并通过来源与协议版本校验；因为 `DUMP` 也能被授予第三方应用，App 对每个 offer 用单向 `attach(token)` 交出一个一次性令牌，只采用以 shell UID 回调该令牌 `TOKEN_HELLO` 的 Binder——调用方 UID 是内核记录的事务发送方 UID，普通应用伪造不了；能以 shell 身份发起 Binder 调用的应用（已授权 Shizuku 客户端）与探针同等可信，不在防护范围内——同信任级别也意味着它能读、改、删 `/data/local/tmp/<包名>` 下的未读事件缓冲（见 SECURITY 残余风险）。`ProbeService` 除 `protocolVersion` 外的接口（含 `attach`）另有调用 UID 校验（`enforceOwner`），只接受启动它的 App。应用管理策略仍由 App 判定，但探针侧会再拒绝 `ProbeProtocol.NEVER_CHANGE_PACKAGES` 中的「绝不可动」核心包（与应用 `rules/manage.json` 的 `corePackages` 由测试保证一致），请求即使绕过 App 直接到达探针也不会执行；App 选择以 root 直接执行管理命令时也先检查同一名单，命中即改走 shell 通道，由探针统一拒绝。
+- 探针 Binder 的投递方必须持有 `android.permission.DUMP`（即 shell），并通过来源与协议版本校验；因为 `DUMP` 也能被授予第三方应用，App 对每个 offer 用单向 `attach(token)` 交出一个一次性令牌，只采用以 shell UID 回调该令牌 `TOKEN_HELLO` 的 Binder——调用方 UID 是内核记录的事务发送方 UID，普通应用伪造不了；能以 shell 身份发起 Binder 调用的应用（已授权 Shizuku 客户端）与探针同等可信，不在防护范围内——同信任级别也意味着它能读、改、删 `/data/local/tmp/<包名>` 下的未读事件缓冲（见 SECURITY 残余风险）。事件缓冲密文对被动读取的 shell 身份程序不可读，但它们能改写探针 `config.json` 去掉公钥让后续缓冲回到明文，也能删改密文或让密钥失效，因此加密不防同身份的篡改与可用性。`ProbeService` 除 `protocolVersion` 外的接口（含 `attach`）另有调用 UID 校验（`enforceOwner`），只接受启动它的 App。应用管理策略仍由 App 判定，但探针侧会再拒绝 `ProbeProtocol.NEVER_CHANGE_PACKAGES` 中的「绝不可动」核心包（与应用 `rules/manage.json` 的 `corePackages` 由测试保证一致），请求即使绕过 App 直接到达探针也不会执行；App 选择以 root 直接执行管理命令时也先检查同一名单，命中即改走 shell 通道，由探针统一拒绝。
 - App 侧只信任“探针读到并报告的系统事实”，不根据返回值推断结果：应用管理操作在命令成功后仍会回读系统状态，回读失败按 `UNVERIFIED` 上报。
 - 配对与连接先向系统确认端口对端的属主（`PortOwner`，`ConnectivityManager.getConnectionOwnerUid`）：属主是 UID ≥ 10000 的应用时拒绝，不把调试或配对通道交给冒充的本地服务（配对本身走 TLS + SPAKE2，配对码不是明文发送的）。这一步依赖“使用情况访问”（`GET_USAGE_STATS` app op），新装机默认未授予；系统答不出来时按原有逻辑继续，并把答案写进配对日志。**实测边界（Android 17 / OnePlus PKG110，权限已授予）**：本机回环连接一律得不到答案（以已知 UID 的监听为对照、两个参数方向各试一次，均返回无答案），只有经网卡路由的连接才会作答；因此在这类系统上本地端口不会被拒，这一层只是尽力而为，设置 › 连接 ›「端口校验」显示访问状态，文案不再承诺必然拒绝。
 - 记录只在本机：数据库随应用卸载删除，`allowBackup=false`；更新包另做大小、SHA-256、包名与签名校验。
@@ -113,7 +116,7 @@ MingjiStore（mingji.db）
 1. **监测只观察，管理由用户发起**：监测路径不注入、不 hook、不拦截、不改写其他应用的代码或调用路径，不代理普通流量；应用管理动作只在用户主动发起时执行，先备份（或写明为何不备份）、执行后回读、全程可审计（见 [ADR 0005](ADR/0005-app-management-boundaries.md)）。
 2. **宁可漏报，不误报**：短连接、直接文件访问、加密 DNS 等看不到的行为，明确说明看不到，而不是猜测。
 3. **规则写在配置里**：类别、阈值、提醒、受保护应用都在 `code/app/src/main/assets/rules/*.json`，Kotlin 不按具体应用或厂商硬编码判定。
-4. **数据只在本机**：没有账号、没有上报；除默认开启、可关闭、只读取更新清单（`release.json`，仅从 GitHub Release 读取）和包体（可经 jsDelivr 镜像）且不携带任何监测数据的更新检查外，不发起网络请求。
+4. **数据只在本机**：没有账号、没有上报；除默认开启、可关闭、只读取更新清单（`release.json` 与 `release.json.sig`，仅验签通过的来源）和包体（可经 jsDelivr 镜像）且不携带任何监测数据的更新检查外，不发起网络请求。
 5. **操作先备份再执行，执行后回读**：卸载前校验备份身份，卸载、停用、恢复后从系统读回状态。唯一的例外是「对所有用户卸载」：备份只覆盖当前用户，而这一步删掉的是共享 APK，备份成了装不回去的东西，所以不做备份、也不提供恢复入口，改为在确认框里写死不可恢复并要求输入包名。
 6. **协议与库表可演进**：AIDL 契约变更则 `ProbeProtocol.VERSION + 1`；表结构变更则数据库版本 + 1 并提供迁移。
 
@@ -149,28 +152,31 @@ MingjiStore（mingji.db）
 
 ## 9. 更新与分发链路
 
-分发取舍（静态清单优先、手动下载页独立、独立签名与发布说明固定提示）见 [ADR 0006](ADR/0006-update-distribution.md)。
+分发取舍（静态清单优先、手动下载页独立、清单独立签名与发布说明固定提示）见 [ADR 0006](ADR/0006-update-distribution.md)。
 
-更新包不经过 GitHub API，只读一份静态清单 `release.json`；来源与顺序写在 `code/app/src/main/assets/update/mirrors.json`，不写在代码里。
+更新包不经过 GitHub API，只读一份静态清单 `release.json` 及其独立的分离签名 `release.json.sig`；来源与顺序写在 `code/app/src/main/assets/update/mirrors.json`，不写在代码里。
 
 ```
 打开应用（或手动检查）
   └─ Updates.checkIfDue：自动检查默认开启，距上次检查不足 6 小时直接复用缓存
-       └─ 按 mirrors.json 顺序取清单（清单只认本仓自己的发布）：
-            github（provider=github） → releases/latest/download/release.json
-            pan123（占位，enabled=false，不在 Mirrors.PROVIDERS 白名单）
-       └─ 取包体时才用直连镜像：
-            jsdelivr-apk（provider=direct）→ https://cdn.jsdelivr.net/gh/libai4hao/Mingji@release-assets/mingji.apk
-            失败后回退清单指向的 GitHub 资产
-       └─ ReleaseManifest.parse 校验后才信任：tag = "v" + version_name、
+       └─ 按 mirrors.json 顺序取清单：带 https manifest 的 direct 条目在前，github（本仓 releases/latest/download/release.json）兜底
+       └─ 每个来源都读 release.json 与同目录的 release.json.sig（文本三行：mingji-manifest-v1 / key_id / Base64 DER）
+       └─ ManifestSignature.verify 对 release.json 原始字节验签（SHA256withECDSA，ECDSA P-256），
+            key_id 必须在本应用内置的公钥清单 assets/update/manifest_keys.json 中；签名缺失、格式错、
+            钥未知或签名不匹配，该来源整份跳过，不降级为未签名信任
+       └─ 验签通过后才 ReleaseManifest.parse：tag = "v" + version_name、
             package 等于本应用包名、apk 为 .apk 资产名、size_bytes > 0、sha256 为 64 位十六进制、
             release_notes 的 en/zh 均非空；任一不满足整份拒绝
+       └─ 多个来源都通过时取版本最新的清单；取包体时才用直连镜像：
+            jsdelivr-apk（provider=direct）→ https://cdn.jsdelivr.net/gh/libai4hao/Mingji@release-assets/mingji.apk
+            失败后回退清单指向的 GitHub 资产
        └─ 发现更新：每个版本只提示一次；用户选择后才下载 APK，
             校验大小、SHA-256、包名与签名证书，并检查目标系统 API 不低于 minSdk，通过后交系统安装器
 ```
 
-- `Mirrors.PROVIDERS = {"github", "direct"}`：未知 provider 或缺 `https` 地址会让整份 `mirrors.json` 被拒并退回仅 GitHub。清单只从本仓自己的发布读取，镜像只被用来取包：清单决定要下哪一份包、校验哪个摘要，能改清单的人就能把检查指向自己的包。
+- `Mirrors.PROVIDERS = {"github", "direct"}`：未知 provider 或缺 `https` 地址会让整份 `mirrors.json` 被拒并退回仅 GitHub。`direct` 条目带 `https` `manifest` 时可作为清单来源，但没有有效签名不会被采用（见上）；只有 `apk` 的条目照旧只供包体。
+- 清单签名密钥：离线 ECDSA P-256 私钥由发布者保管，PKCS#8 PEM 的 Base64 只在发布工作流里作为 secret `MANIFEST_SIGNING_KEY_PKCS8_B64` 使用；`release.py sign-manifest` 生成 `release.json.sig`，`release.py verify-manifest` 用 `assets/update/manifest_keys.json` 中的公钥校验。`assets/update/manifest_keys.json` 的 `keys` 可列多把带 `id` 的公钥，轮换时先随版本内置新公钥、再用新私钥签名，旧公钥保留到不再需要为止。签名只防篡改，不防把一份更早的有效清单回放给客户端（“保留较新缓存清单”只保护已见过新版的客户端），已写入 [SECURITY](../SECURITY.md) 残余风险。
 - 给人点的下载页（如必须浏览器执行脚本的网盘，或直接给 APK 的镜像页）不放进只跑自动解析的清单，而是独立列表：人工唯一维护处是 `docs/download-pages.json`，发布时由 `code/scripts/release.py verify-apk` 并入 `release.json` 的 `download_pages`；App 读到已发布清单后「关于」页与更新弹窗列出这些页面（更新弹窗显示“或从 <名称> 下载”），无清单缓存时退回 `assets/update/mirrors.json` 的 `downloadPages` 出厂兜底（只放本仓 Releases 页，不放会过期的单包地址）。
-- 镜像分支与缓存：草稿公开后 `Publish release mirror` 工作流把通过 `verify-apk` 的 `mingji.apk` 与 `release.json` 放进 `release-assets` 分支的同一个提交，一次推送后清理 jsDelivr 上两个地址的缓存，清单与包体不会各自停在不同版本；同时把同一份清单提交到 `docs/release.json`（仓库内快照）并用 `check_repository.py --generated` 核对契约。App 的更新清单只从 GitHub Release 读取，镜像分支上的 `release.json` 仅随工作流同步、不被 App 读取。换下载页后用 `release.py sync-pages` 回填 `docs/release.json`，`gh release upload vX.Y.Z docs/release.json --clobber` 覆盖 release 资产，再触发同工作流刷新镜像分支与缓存，否则仅剩 GitHub 兜底的网络会拿到旧清单。包体下载优先使用 `mirrors.json` 里的 jsDelivr 镜像地址（`release-assets` 分支的稳定 `mingji.apk`），失败后回退清单中的 GitHub 资产；下载中断后同一次下载的重试用 `Range` 续传（全部来源与重试都失败则清除部分文件），完整文件仍按大小、SHA-256、包名、版本与签名校验。
-- 契约保护：`check_repository.py` 校验 `docs/release.json` 的 `tag`/`apk` 命名、`download_pages` 与 `docs/download-pages.json` 逐项一致（提示运行 `release.py sync-pages`），以及 `README.md` 与 `docs/readme/README.en.md` 中的手动下载链接与 `docs/download-pages.json` 一致。
+- 镜像分支与缓存：草稿公开后 `Publish release mirror` 工作流把通过 `verify-apk` 的 `mingji.apk`、`release.json` 与 `release.json.sig` 放进 `release-assets` 分支的同一个提交，一次推送后清理 jsDelivr 上三个地址的缓存，清单、签名与包体不会各自停在不同版本；同时把同一份清单与签名提交到 `docs/release.json` / `docs/release.json.sig`（仓库内快照）并用 `check_repository.py --generated` 核对契约与验签。换下载页后用 `release.py sync-pages --key <pem>` 回填并重签 `docs/release.json`，再触发同工作流刷新镜像分支与缓存。包体下载优先使用 `mirrors.json` 里的 jsDelivr 镜像地址（`release-assets` 分支的稳定 `mingji.apk`），失败后回退清单中的 GitHub 资产；下载中断后同一次下载的重试用 `Range` 续传（全部来源与重试都失败则清除部分文件），完整文件仍按大小、SHA-256、包名、版本与签名校验。
+- 契约保护：`check_repository.py` 校验 `docs/release.json` 的 `tag`/`apk` 命名、`download_pages` 与 `docs/download-pages.json` 逐项一致（提示运行 `release.py sync-pages`）、`docs/release.json.sig` 存在且能用 `assets/update/manifest_keys.json` 验签，以及 `README.md` 与 `docs/readme/README.en.md` 中的手动下载链接与 `docs/download-pages.json` 一致。
 

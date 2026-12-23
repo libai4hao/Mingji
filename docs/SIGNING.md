@@ -108,10 +108,31 @@ Android 只允许同一签名（或 APK Signature Scheme v3 轮换链）的包�
 - **真要轮换时按顺序做**：① 把 4.5.1 的纯函数判定与单测合入，用旧密钥发布至少一个版本并等待用户升级覆盖；② 用 `apksigner rotate` 生成 lineage 文件并离线备份；③ 改造 `release.yml` / `verify_apk` 支持 `--lineage` 与 lineage 显式校验；④ 设计并落地 `verify_published` 的显式轮换锚；⑤ 真机走通「旧版应用内更新 → 轮换版」「系统安装器覆盖安装」「备份恢复回读」三条路径。
 - **不建议做的捷径**：直接删掉 `sameSigners` 或 `verify_published` 的证书固定、只用 `hasSigningCertificate` 替代候选包校验、或未带 lineage 直接换密钥。
 
-## 5. 相关文件
+## 5. 更新清单独立签名密钥（2026-12-24 启用）
 
-- `.github/workflows/release.yml`：构建、签名、`verify-apk`、创建草稿发布
-- `.github/workflows/publish-release.yml`：草稿发布后刷新 `release-assets` 镜像与 `docs/release.json`
-- `code/scripts/release.py`：发布工具（`identity`、`verify-apk`、`verify-published`、`sync-pages`）
+更新清单 `release.json` 用一把独立于 APK 签名证书的 ECDSA P-256 密钥签名，签名文件 `release.json.sig` 是文本三行：
+
+```
+mingji-manifest-v1
+mingji-2026-12
+<Base64 的 DER 签名（SHA256withECDSA，覆盖 release.json 的原始字节）>
+```
+
+- **私钥位置与备份**：离线私钥在仓库外保管，当前本机副本为 `D:\keys\mingji\update-manifest\manifest-signing-key.pem`（PKCS#8 PEM，权限仅本人可读）；公钥为同目录 `manifest-signing-key.pub.pem` / `.pub.der`。按第 3 节同样规则离线备份；丢失后不能吊销已发布的公钥，只能换一把新 key id 并在 App 中内置新公钥后发版（旧版本会拒收新清单，但仍可用 GitHub 上未过期的旧清单）。这把钥匙与 APK 签名 keystore 分开保管；泄露后攻击者可伪造清单，但装不上没有本应用 APK 签名证书的包。
+- **内置公钥**：`code/app/src/main/assets/update/manifest_keys.json` 的 `keys` 数组，每项 `{ "id": "<key id>", "public_key": "<Base64 X.509 SPKI>" }`。当前内置 `mingji-2026-12`。App 只接受签名里 `key id` 与内置公钥之一匹配且验签通过的清单（GitHub 来源同样必须验签），缺失、格式错、未知 key id 或签名不匹配的来源整份跳过，不回退到未签名信任。
+- **发布 secret**：GitHub 仓库 secret `MANIFEST_SIGNING_KEY_PKCS8_B64` = PKCS#8 PEM 文件的 Base64（单行，无换行），由 `release.yml` 解码到 `$RUNNER_TEMP/manifest-key.pem` 后立即 `sign-manifest`，再 `verify-manifest` 校验，步骤结束删除临时文件；可选 variable `MANIFEST_SIGNING_KEY_ID` 覆盖默认 `mingji-2026-12`。`publish-release.yml` 下载 `release.json.sig`、用仓库内公钥验签，并把清单与签名一起放进 `release-assets` 分支和 `docs/`。
+- **本地工具**：
+  - `release.py sign-manifest --manifest <path> --key <pem> [--signature <path>] [--key-id <id>]`：写 `<manifest>.sig`。
+  - `release.py verify-manifest --manifest <path> --signature <path> [--keys <manifest_keys.json>]`：按内置公钥验签。
+  - `release.py sync-pages` 会改写 `docs/release.json`，改后必须带 `--key <pem>` 重新签名，否则脚本在存在 `.sig` 时直接报错；`check_repository.py` 也会校验 `docs/release.json.sig` 存在且验签通过。
+- **轮换**：保留旧公钥，先随一个版本内置新公钥（`keys` 数组加新项，新 key id 如 `mingji-2027-06`），再切换发布 secret 为新私钥并用新 key id 签名；等仍在使用旧版本的客户端完成更新后，才可移除旧公钥并换 key id 前缀发版。
+- **边界**：签名只防篡改与来源冒充，不防回放更早的有效清单，见 `SECURITY.md` 残余风险。
+
+## 6. 相关文件
+
+- `.github/workflows/release.yml`：构建、签名、`verify-apk`、`sign-manifest`、创建草稿发布
+- `.github/workflows/publish-release.yml`：草稿发布后验签清单、刷新 `release-assets` 镜像与 `docs/release.json` / `.sig`
+- `code/scripts/release.py`：发布工具（`identity`、`verify-apk`、`verify-published`、`sync-pages`、`sign-manifest`、`verify-manifest`）
+- `code/app/src/main/assets/update/manifest_keys.json`：App 内置的清单验签公钥
 - `CONTRIBUTING.md`「更新镜像」「构建与测试」
 - `SECURITY.md`：漏洞与密钥泄露的报告方式

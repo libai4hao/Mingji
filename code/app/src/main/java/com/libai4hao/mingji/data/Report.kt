@@ -118,7 +118,12 @@ class Report(
     /** Which kinds of data the collection profile in effect over the window left out. */
     val collection: CollectionGaps = CollectionGaps.NONE,
     /** Apps behind attention items the user marked as matching expectations: shown apart, never counted as raised. */
-    val expected: List<Attention> = emptyList()
+    val expected: List<Attention> = emptyList(),
+    /**
+     * Whole local days before the window, summed per day from the months-long daily table: a trend
+     * only (no times, no evidence levels), shown apart from what the window itself recorded.
+     */
+    val earlier: List<DailyAgg.Total> = emptyList()
 ) {
     /** Raised with its expected part left out: what every reminder and count uses. */
     val raised: List<Attention> get() = attention
@@ -448,7 +453,7 @@ class ReportBuilder(
         val marked = expectedOf()
         val split = SplitAttention.of(attention(sorted), marked)
         return Report(from, groups, sorted, split.raised, timeline, categoryGroups(), rules.groups.associate { it.id to it.icon },
-            attentionRules?.routineKinds.orEmpty(), systemSlots, collection, split.expected)
+            attentionRules?.routineKinds.orEmpty(), systemSlots, collection, split.expected, DailyAgg.earlier(store, from))
     }
 
     fun detail(key: AppKey, from: Long, to: Long): AppDetail {

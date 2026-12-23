@@ -37,6 +37,7 @@ import com.libai4hao.mingji.adb.AirModePairingManager.PairingState
 import com.libai4hao.mingji.adb.AirModePairingManager.PairingTrustState
 import com.libai4hao.mingji.data.Attention
 import com.libai4hao.mingji.data.AttentionRules
+import com.libai4hao.mingji.data.DailyAgg
 import com.libai4hao.mingji.ui.icons.MingjiIcons
 import com.libai4hao.mingji.ui.theme.Ink
 import com.libai4hao.mingji.ui.theme.StatusWarning
@@ -230,6 +231,30 @@ internal fun AttentionCard(items: List<Attention>, onOpen: (String) -> Unit, act
                     leading = { IconTile(attentionIcon(item.id)) },
                     onClick = { onOpen(item.id) }
                 ) { Chevron() }
+            }
+        }
+    }
+}
+
+/**
+ * Whole local days before the detail window, summed from the months-long daily table: a trend only,
+ * labelled so it is never read as the window's own counts or as the system's counts.
+ */
+@Composable
+internal fun EarlierTrendCard(totals: List<DailyAgg.Total>) {
+    val recent = totals.takeLast(5).reversed()
+    Card {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
+            Text(stringResource(R.string.earlier_trend_title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.earlier_trend_note), style = MaterialTheme.typography.bodySmall,
+                color = Ink.secondary, modifier = Modifier.padding(top = 4.dp))
+            recent.forEach { day ->
+                Text(stringResource(R.string.earlier_trend_day, day.day, formatCount(day.count)),
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (totals.size > recent.size) {
+                Text(stringResource(R.string.earlier_trend_more, formatCount((totals.size - recent.size).toLong())),
+                    style = MaterialTheme.typography.bodySmall, color = Ink.secondary, modifier = Modifier.padding(top = 6.dp))
             }
         }
     }

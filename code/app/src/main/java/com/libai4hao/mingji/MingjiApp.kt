@@ -50,7 +50,7 @@ class MingjiApp : Application(), AdbPairingHost {
     val probeClient by lazy { ProbeClient(this) }
     val rules by lazy { AccessRules.load(this) }
     val monitoring by lazy { com.libai4hao.mingji.data.MonitoringPreferences(this) }
-    val store by lazy { MingjiStore(this, monitoring.exclusions) }
+    val store by lazy { MingjiStore(this, monitoring.exclusions, rules) }
     val preferences by lazy { AppPreferences(this) }
     val domains by lazy { com.libai4hao.mingji.dns.DomainCapture(this) }
     val access by lazy { com.libai4hao.mingji.access.Access(this) }

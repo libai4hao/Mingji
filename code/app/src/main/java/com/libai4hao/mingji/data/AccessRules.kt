@@ -52,13 +52,20 @@ class AccessRules(
      * table is always read (at the profile's interval), and call tracing and per-connection byte
      * counting follow the profile. The JSON fields are the same whichever profile is picked.
      */
-    fun monitorConfig(profile: CollectionProfile, spoolLimitMb: Int, exclusions: JSONArray): String = JSONObject()
+    fun monitorConfig(
+        profile: CollectionProfile,
+        spoolLimitMb: Int,
+        exclusions: JSONArray,
+        spoolKey: String? = null
+    ): String = JSONObject()
         .put("ops", JSONArray(ops))
         .put("calls", JSONObject().put("enabled", profile.callTracing).put("methods", JSONArray(calls))
             .put("providerOperations", JSONObject(providerOperations.mapKeys { it.key.toString() })))
         .put("network", JSONObject().put("enabled", true).put("intervalMs", profile.connectionPollMs).put("packets", profile.packets))
         .put("exclusions", exclusions)
         .put("spool", JSONObject().put("limitMb", spoolLimitMb))
+        // The app's public key: with it the monitor seals spool events, without it lines stay plain.
+        .apply { if (!spoolKey.isNullOrEmpty()) put("spoolKey", spoolKey) }
         .toString()
 
     companion object {

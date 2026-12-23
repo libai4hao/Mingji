@@ -192,6 +192,10 @@ internal fun HomeScreen(
             }
         }
 
+        if (ledger.earlier.isNotEmpty()) item(key = "earlier-trend") {
+            Box(Modifier.padding(top = RANGE_GAP)) { EarlierTrendCard(ledger.earlier) }
+        }
+
         if (ledger.collection.any) item(key = "collection-note") {
             CollectionNotice(ledger.collection, Modifier.padding(top = RANGE_GAP))
         }

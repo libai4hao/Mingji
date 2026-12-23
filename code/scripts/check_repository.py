@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-from release import build_identity, load_download_pages
+from release import MANIFEST_KEYS, build_identity, load_download_pages, verify_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
 README = Path("README.md")
@@ -338,6 +338,15 @@ def manifest_errors(root, generated=None):
         yield "docs/release.json: the manifest must be an object"
         return
     yield from digest_format_errors(manifest)
+    signature = root / "docs/release.json.sig"
+    if not signature.exists():
+        yield ("docs/release.json: missing docs/release.json.sig "
+               "(sign it with python code/scripts/release.py sign-manifest)")
+    else:
+        try:
+            verify_manifest(path, signature, root / MANIFEST_KEYS)
+        except (ValueError, OSError) as exc:
+            yield f"docs/release.json: {exc}"
     if generated is not None:
         yield from published_manifest_errors(manifest, generated)
     tag, version, apk = (str(manifest.get(key, "")) for key in ("tag", "version_name", "apk"))

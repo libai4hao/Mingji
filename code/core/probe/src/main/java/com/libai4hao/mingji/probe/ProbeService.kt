@@ -104,6 +104,9 @@ internal class ProbeService(
         spool.exclusions = MonitoringExclusions.parse(config.optJSONArray("exclusions"))
         // 0 keeps everything until the app reads it, short of filling the phone.
         config.optJSONObject("spool")?.let { spool.limitBytes = it.optLong("limitMb", 256) * 1024 * 1024 }
+        // The app's public key seals events at rest; a key that does not parse leaves the spool as it was.
+        runCatching { spool.setEncryptionKey(config.optString("spoolKey").takeIf { it.isNotEmpty() }) }
+            .onFailure { ProbeMain.log("spool key ignored: ${it.javaClass.simpleName}") }
         val ops = config.optJSONArray("ops") ?: JSONArray()
         val list = (0 until ops.length()).map { ops.getString(it) }
         val selectedOps = list.toSet()

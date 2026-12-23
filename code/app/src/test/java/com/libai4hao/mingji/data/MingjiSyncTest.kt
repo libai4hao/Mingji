@@ -5,9 +5,13 @@ package com.libai4hao.mingji.data
 
 import com.libai4hao.mingji.probe.IProbeService
 import com.libai4hao.mingji.probe.MonitoringExclusions
+import com.libai4hao.mingji.util.SpoolCrypto
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.util.Base64
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -437,6 +441,57 @@ class MingjiSyncTest {
 
     private fun monitorEvent(seq: Long, state: String, t: Long = NOW) = JSONObject()
         .put("seq", seq).put("t", t).put("kind", "monitor").put("state", state).put("reason", "r")
+
+    @Test fun sealedEventsAreOpenedWithTheAppsKey() {
+        val pair = rsa()
+        sync.decoder = SpoolDecryptor { wrapped -> SpoolCrypto.unwrap(pair.private, wrapped) }
+        val sealed = sealedPage(pair, 1L to accessEvent(1))
+        val probe = FakeProbe(sealed.toString())
+        assertEquals(1, sync.pullEvents(probe))
+        val stored = store.accesses(0, NOW + MINUTE).single()
+        assertEquals(PKG, stored.pkg)
+        assertEquals(OP, stored.op)
+        assertEquals(1L, store.meta("event_seq"))
+    }
+
+    @Test fun sealedEventsThatDoNotOpenAreCountedAsLost() {
+        val pair = rsa()
+        val wrong = rsa()
+        sync.decoder = SpoolDecryptor { wrapped -> SpoolCrypto.unwrap(wrong.private, wrapped) }
+        val sealed = sealedPage(pair, 1L to accessEvent(1), 2L to accessEvent(2))
+        val probe = FakeProbe(sealed.toString())
+        assertEquals(1, sync.pullEvents(probe))
+        assertTrue(store.accesses(0, NOW + MINUTE).isEmpty())
+        val lost = store.monitorEvents(0, Long.MAX_VALUE).single()
+        assertEquals("lost", lost.state)
+        assertEquals("2", lost.reason)
+        assertEquals(2L, store.meta("event_seq"))
+    }
+
+    @Test fun sealedEventsWithoutTheirWrappedKeyAreLostAndNotStored() {
+        val pair = rsa()
+        sync.decoder = SpoolDecryptor { wrapped -> SpoolCrypto.unwrap(pair.private, wrapped) }
+        val sealed = sealedPage(pair, 1L to accessEvent(1)).put(SpoolCrypto.KEYS, JSONObject())
+        val probe = FakeProbe(sealed.toString())
+        assertEquals(1, sync.pullEvents(probe))
+        assertTrue(store.accesses(0, NOW + MINUTE).isEmpty())
+        assertEquals("1", store.monitorEvents(0, Long.MAX_VALUE).single().reason)
+        assertEquals(1L, store.meta("event_seq"))
+    }
+
+    private fun rsa(): KeyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+
+    /** A page as the monitor sends it for a segment sealed under [pair]'s public key. */
+    private fun sealedPage(pair: KeyPair, vararg events: Pair<Long, JSONObject>): JSONObject {
+        val aes = ByteArray(32) { 7 }
+        val wrapped = Base64.getEncoder().encodeToString(SpoolCrypto.wrap(pair.public, aes))
+        val envelopes = events.map { (seq, event) ->
+            JSONObject().put("seq", seq).put(SpoolCrypto.SEG, "1")
+                .put(SpoolCrypto.ENC, Base64.getEncoder().encodeToString(SpoolCrypto.seal(aes, seq, (event.toString() + "\n").toByteArray())))
+        }
+        return JSONObject().put("epoch", EPOCH).put("first", 1L).put("last", events.last().first)
+            .put("more", false).put("events", JSONArray(envelopes)).put(SpoolCrypto.KEYS, JSONObject().put("1", wrapped))
+    }
 
     private fun page(last: Long, events: List<JSONObject>, more: Boolean = false, epoch: Long = EPOCH) = JSONObject()
         .put("epoch", epoch).put("first", 1L).put("last", last).put("more", more)

@@ -70,8 +70,8 @@ internal fun keepNewerManifest(
 ): Pair<String, ReleaseInfo> =
     if (cached != null && VersionComparator.isNewer(cached.second.tag, fresh.second.tag)) cached else fresh
 
-/** Reads at most [limit] bytes as UTF-8 text; a longer body is refused rather than held in memory. */
-internal fun readBounded(input: java.io.InputStream, limit: Int): String {
+/** Reads at most [limit] bytes; a longer body is refused rather than held in memory. */
+internal fun readBoundedBytes(input: java.io.InputStream, limit: Int): ByteArray {
     val out = java.io.ByteArrayOutputStream()
     val buffer = ByteArray(8 * 1024)
     while (true) {
@@ -80,8 +80,12 @@ internal fun readBounded(input: java.io.InputStream, limit: Int): String {
         if (out.size() + n > limit) throw IOException("body larger than $limit bytes")
         out.write(buffer, 0, n)
     }
-    return out.toString(Charsets.UTF_8.name())
+    return out.toByteArray()
 }
+
+/** Reads at most [limit] bytes as UTF-8 text; a longer body is refused rather than held in memory. */
+internal fun readBounded(input: java.io.InputStream, limit: Int): String =
+    readBoundedBytes(input, limit).toString(Charsets.UTF_8)
 
 /** Stale files in the update directory: everything but the file being resumed. */
 internal fun staleUpdateFiles(files: List<File>, target: File): List<File> = files.filter { it != target }
@@ -179,6 +183,8 @@ class Updates(
     private val context: Context,
     private val repository: String = BuildConfig.REPOSITORY,
     private val mirrors: List<Mirror>? = null,
+    /** Tests supply their own keys; a build trusts the public keys shipped in its assets. */
+    private val manifestKeys: List<ManifestKey>? = null,
     private val fetcher: UpdateFetcher = HttpUpdateFetcher,
     /** Tests substitute the whole-file gate so no signed APK is needed. */
     private val verifyDownloaded: ((File, ReleaseInfo) -> Boolean)? = null
@@ -187,6 +193,8 @@ class Updates(
         verifyDownloaded?.invoke(apk, release) ?: verifyDownload(apk, release, ::isUpgradeOfThisApp)
     /** Read on first use: the list is a small asset, and a build without one falls back to GitHub. */
     private val configured by lazy { mirrors ?: Mirrors.builtIn(context) }
+    /** The keys a manifest signature must verify against; an empty list means no manifest is trusted. */
+    private val trustedKeys: List<ManifestKey> by lazy { manifestKeys ?: ManifestSignature.builtIn(context) }
     /** Off when no repository is named: nothing then publishes a manifest this build would trust. */
     val enabled: Boolean get() = repository.isNotBlank()
     val currentVersion: String get() = BuildConfig.VERSION_NAME
@@ -246,7 +254,13 @@ class Updates(
             }
             val share = (left / (sources.size - index)).toInt()
             try {
-                val body = readManifest(url, share)
+                val manifestBudget = (share / 2).coerceAtLeast(1)
+                val bytes = readManifest(url, manifestBudget)
+                val signature = readSignature("$url.sig", (share - manifestBudget).coerceAtLeast(1))
+                if (!ManifestSignature.verify(bytes, signature, trustedKeys)) {
+                    throw ManifestUnsigned(url)
+                }
+                val body = bytes.toString(Charsets.UTF_8)
                 candidates += body to ReleaseManifest.parse(body, repository, context.packageName, currentVersion)
             } catch (e: ManifestMissing) {
                 // This source has no release at all; the next one is tried before giving up.
@@ -277,25 +291,48 @@ class Updates(
     }
 
     /**
-     * The release notes URLs: only this repository's own release. A mirror supplies the package alone,
-     * because a manifest read from anywhere else would name the package and digest it is checked
-     * against, so whoever wrote it could point the check at a release of their own.
+     * The manifest sources: this repository's own release, and any direct mirror that names a
+     * manifest of its own. Every one of them is trusted only after its detached signature verifies
+     * against a key built into the app, so a mirror can carry the manifest safely when GitHub is
+     * unreachable; a source whose signature is missing or wrong is skipped and the next one asked.
      */
-    private fun manifestSources(): List<String> =
-        if (repository.isNotBlank()) listOf(githubManifest) else emptyList()
+    private fun manifestSources(): List<String> {
+        if (repository.isBlank()) return emptyList()
+        return buildList {
+            configured.forEach { mirror ->
+                if (mirror.provider == "direct" && mirror.manifest.startsWith("https://")) add(mirror.manifest)
+            }
+            add(githubManifest)
+        }.distinct()
+    }
 
     private val githubManifest get() = "https://github.com/$repository/releases/latest/download/release.json"
 
-    /** Reads one manifest, saying plainly whether the source has no release or could not be read. */
-    private fun readManifest(url: String, timeoutMs: Int): String {
+    /** Reads one manifest's exact bytes, saying plainly whether the source has no release or could not be read. */
+    private fun readManifest(url: String, timeoutMs: Int): ByteArray {
         val c = fetcher.open(url, timeoutMs, 0L, timeoutMs)
         try {
             val code = c.responseCode
             requireHttps(c)
             return when {
                 code == HttpURLConnection.HTTP_NOT_FOUND -> throw ManifestMissing(url)
-                code in 200..299 -> c.inputStream().use { readBounded(it, MAX_MANIFEST_BYTES) }
+                code in 200..299 -> c.inputStream().use { readBoundedBytes(it, MAX_MANIFEST_BYTES) }
                 else -> throw IOException("HTTP $code")
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Reads the detached signature published beside a manifest; a missing one is a failure of that source. */
+    private fun readSignature(url: String, timeoutMs: Int): String {
+        val c = fetcher.open(url, timeoutMs, 0L, timeoutMs)
+        try {
+            val code = c.responseCode
+            requireHttps(c)
+            return when {
+                code in 200..299 -> c.inputStream().use { readBounded(it, MAX_SIGNATURE_BYTES) }
+                else -> throw IOException("HTTP $code for signature")
             }
         } finally {
             c.disconnect()
@@ -445,12 +482,17 @@ class Updates(
         const val READ_MANIFEST_MS = 12_000
         /** A release manifest is a few kilobytes; anything near this is not one. */
         const val MAX_MANIFEST_BYTES = 256 * 1024
+        /** A signature file is three short lines. */
+        const val MAX_SIGNATURE_BYTES = 4 * 1024
         const val READ_FILE_MS = 45_000
     }
 }
 
 /** A source that answered, and holds no release at all: not an error, just nothing there yet. */
 internal class ManifestMissing(url: String) : IOException("no release at $url")
+
+/** A manifest whose signature is missing, malformed, made by an unknown key, or does not match its bytes. */
+internal class ManifestUnsigned(url: String) : IOException("manifest signature rejected at $url")
 
 /** The first byte position of a 206 Content-Range header, or null when it is not a usable range. */
 internal fun contentRangeStart(header: String?): Long? {

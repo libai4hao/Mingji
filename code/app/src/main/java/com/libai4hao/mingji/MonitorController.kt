@@ -214,7 +214,10 @@ class MonitorController(
     private val settings = context.getSharedPreferences("mingji_settings", Context.MODE_PRIVATE)
     @Volatile private var inventoryByUid: Map<Int, List<String>> = emptyMap()
     private val owners = PackageOwners(context.packageManager, catalogPackages = { inventoryByUid[it].orEmpty() })
-    private val sync = MingjiSync(store, rules) { what, error -> note(what, error) }
+    private val spoolDecoder by lazy { com.libai4hao.mingji.data.SpoolDecryptor.keystore() }
+    private val spoolKey by lazy { com.libai4hao.mingji.data.SpoolDecryptor.publicKeyBase64() }
+    private val sync = MingjiSync(store, rules, onFailure = { what, error -> note(what, error) })
+        .also { it.decoder = spoolDecoder }
     val monitoringExclusions = monitoring.exclusions
     internal val networkManagement = NetworkManagement(context) { probeService() }
     private val usage = NetworkUsage(context)
@@ -1292,7 +1295,7 @@ class MonitorController(
     }
 
     private fun probeConfiguration(): String = rules.monitorConfig(local.value.profile, local.value.spoolLimitMb,
-        monitoringExclusions.value.toJson())
+        monitoringExclusions.value.toJson(), spoolKey)
 
     @Synchronized
     private fun configure(service: com.libai4hao.mingji.probe.IProbeService) {

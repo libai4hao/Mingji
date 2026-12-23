@@ -13,8 +13,10 @@ object ProbeProtocol {
      * 39: the app adopts a monitor only after it greets the one-time token handed over in one-way
      * attach, and that call comes from the shell uid.
      * 40: capabilities() reports what this phone and configuration let the monitor see.
+     * 41: configure may carry the app's public key ("spoolKey"); events the monitor keeps are then
+     * sealed under a per-segment AES key wrapped with it, and the page carries the wrapped keys.
      */
-    const val VERSION = 40
+    const val VERSION = 41
     const val STOP_PARTIAL_TRACE = "partial_trace"
     /**
      * A note with this state says the tracer failed at the step in its reason ("trace read", "trace

@@ -6,7 +6,9 @@ package com.libai4hao.mingji.update
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.security.KeyPair
 import java.security.MessageDigest
+import java.security.spec.ECGenParameterSpec
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -28,6 +30,12 @@ class UpdateFlowTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private val repository = "libai4hao/Mingji"
     private val manifestUrl = "https://github.com/$repository/releases/latest/download/release.json"
+    private val manifestSigUrl = "$manifestUrl.sig"
+    private val keyPair: KeyPair =
+        java.security.KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    private val keys = listOf(ManifestKey("test-key", keyPair.public))
+    private fun signatureFor(body: String): String =
+        ManifestSignature.sign(body.toByteArray(Charsets.UTF_8), keyPair.private, "test-key")
 
     private fun manifest(tag: String) = """
         {
@@ -42,7 +50,7 @@ class UpdateFlowTest {
     """.trimIndent()
 
     private fun updates(fetcher: UpdateFetcher) = Updates(
-        app, repository, mirrors = emptyList(), fetcher = fetcher,
+        app, repository, mirrors = emptyList(), manifestKeys = keys, fetcher = fetcher,
         verifyDownloaded = { file, release -> verifyDownload(file, release) { true } }
     )
 
@@ -50,7 +58,11 @@ class UpdateFlowTest {
     fun checkReadsTheManifestAndOffersTheNewerRelease() = runBlocking {
         val body = manifest("v9.9.9")
         val fetcher = FakeFetcher { url, _ ->
-            if (url == manifestUrl) FakeConnection(200, body.toByteArray()) else throw IOException("unexpected $url")
+            when (url) {
+                manifestUrl -> FakeConnection(200, body.toByteArray())
+                manifestSigUrl -> FakeConnection(200, signatureFor(body).toByteArray())
+                else -> throw IOException("unexpected $url")
+            }
         }
         val updates = updates(fetcher)
         val check = updates.check()
@@ -89,21 +101,24 @@ class UpdateFlowTest {
         val payload = ByteArray(800) { (it % 251).toByte() }
         val mirror = Mirror("direct", "direct", "https://mirror.example/release.json", "https://mirror.example/mingji-9.9.9.apk", "")
         val opened = mutableListOf<String>()
+        val body = manifest("v9.9.9")
         val fetcher = FakeFetcher { url, _ ->
             opened += url
             when (url) {
-                manifestUrl -> FakeConnection(200, manifest("v9.9.9").toByteArray())
+                manifestUrl -> FakeConnection(200, body.toByteArray())
+                manifestSigUrl -> FakeConnection(200, signatureFor(body).toByteArray())
+                mirror.manifest -> FakeConnection(404, ByteArray(0))
                 mirror.apk -> FakeConnection(200, payload)
                 else -> throw IOException("unexpected $url")
             }
         }
-        val updates = Updates(app, repository, mirrors = listOf(mirror), fetcher = fetcher,
+        val updates = Updates(app, repository, mirrors = listOf(mirror), manifestKeys = keys, fetcher = fetcher,
             verifyDownloaded = { _, _ -> true })
         val check = updates.check() as UpdateCheck.Available
-        assertEquals(listOf(manifestUrl), opened)
+        assertEquals(listOf(mirror.manifest, manifestUrl, manifestSigUrl), opened)
         val file = updates.download(check.release) { _, _ -> }
         assertNotNull(file)
-        assertEquals(listOf(manifestUrl, mirror.apk), opened)
+        assertEquals(listOf(mirror.manifest, manifestUrl, manifestSigUrl, mirror.apk), opened)
     }
 
     private fun sha256(bytes: ByteArray): String =

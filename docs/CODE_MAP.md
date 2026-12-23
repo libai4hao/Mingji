@@ -2,7 +2,7 @@
 
 本文是仓库的导航图：模块怎么分、一件事从系统到界面经过哪些文件、想改某个功能该从哪里入手。设计意图与不变量见 [ARCHITECTURE](ARCHITECTURE.md)，产品需求见 [PRD](PRD.md)，表与事件格式见 [DATA_MODEL](DATA_MODEL.md)，系统差异见 [COMPATIBILITY](COMPATIBILITY.md)，威胁模型见 [SECURITY](../SECURITY.md)，构建与提交约定见 [CONTRIBUTING](../CONTRIBUTING.md)。
 
-当前基线：版本 `0.17.2`（versionCode 44，协议版本 `ProbeProtocol.VERSION = 40`、数据库版本 `MingjiStore.VERSION = 15`）。
+当前基线：版本 `0.17.2`（versionCode 44，协议版本 `ProbeProtocol.VERSION = 41`、数据库版本 `MingjiStore.VERSION = 16`）。
 
 ## 1. 仓库总览
 
@@ -29,12 +29,12 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，602 例 |
-| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，220 例 |
+| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，618 例 |
+| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲（含加密）、应用管理执行与回读 | `src/test`，223 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，126 例 |
-| `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：尽力而为的 `ignoringFailure`（普通与接收者两种形式） | `src/test`，2 例 |
+| `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：`ignoringFailure`（普通与接收者两种形式）、事件缓冲加密格式 `SpoolCrypto`（段密钥包装、AES-GCM 封解、格式常量） | `src/test`，6 例 |
 
-测试合计 950 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 602 例、`:core:probe` 220 例、`:core:adb` 126 例、`:core:util` 2 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 973 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 618 例、`:core:probe` 223 例、`:core:adb` 126 例、`:core:util` 6 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -50,15 +50,15 @@ ProbeMain（app_process 启动，shell）
   └── AppOpsHistory / DiscreteHistory               系统保留的计数与逐条历史
         │ 写入
         ▼
-EventSpool（/data/local/tmp/<包名>，按序号分段、JSON 行、epoch）
+EventSpool（/data/local/tmp/<包名>，按序号分段、JSON 行、epoch；段密钥与事件内容以 App 公钥加密）
         │  IProbeService.readEvents（AIDL 分页；app 侧 ProbeClient）
         ▼
-MingjiSync.pullEvents（游标、epoch、lost 缺口、失败重试）
+MingjiSync.pullEvents（游标、epoch、lost 缺口、失败重试、SpoolDecryptor 解密）
   + 系统历史（readDiscreteHistory / readHistoricalOps）→ MingjiStore
         ▼
-MingjiStore（mingji.db，版本 14）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
-        ├── MonitorController.state（UiState.ledger / activity / live）→ Compose 界面
-        └── LogExport（ZIP：timeline.csv、raw/*、sessions.csv、summary.md、app/profile.json…）
+MingjiStore（mingji.db，版本 16，含 daily_agg 按天汇总）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
+        ├── MonitorController.state（UiState.ledger / activity / live）→ Compose 界面（含 HomeCards.EarlierTrendCard）
+        └── LogExport（ZIP：timeline.csv、raw/*（含 daily_counts.csv）、sessions.csv、summary.md、app/profile.json…）
 ```
 
 ### 2.2 启动、连接与恢复
@@ -125,16 +125,17 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 分组 | 文件与职责 |
 |---|---|
-| 存储 | `MingjiStore.kt`（SQLite 表结构 v15、迁移、查询、写入、清理，实现 `MingjiStorage`；打开前把更新版本的库文件连同 WAL 等以移动日志方式改名为 `mingji.db.kept-vN`，`onDowngrade` 不再清表，无法安全移开时抛 `DatabaseUnavailableException`，`MingjiApp` 停用控制器并在界面显示无法打开记录的说明页；成功移开后记住旧库文件名，记录打开后弹窗提示一次旧记录仍保留）；`MingjiStorage.kt`（控制器、同步、报告与导出使用的存储接口，测试用内存假实现驱动流程）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
-| 同步 | `MingjiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；损坏或乱序事件单条上报并回滚，同页其余事件继续同步，`more=true` 但游标未前进时上报并保留游标待下次重试；系统逐条历史分页区分成功／不支持／失败／不完整，失败保留读取时间重试并上报诊断，不支持则不再请求；分时段计数写入；`syncHistory` 可单独同步系统历史，供刷新先显示 spool 新事件） |
-| 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace/proc 缺口判定；`profile` 与 `epoch` 通知不参与判定；缺口只单独计数，不扣时长；健康行优先显示真实中断）；`CollectionGaps.kt`（按窗口前的最近一条 `profile` 通知与窗口内的通知，判断该窗口是否缺调用跟踪、逐包字节）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
+| 存储 | `MingjiStore.kt`（SQLite 表结构 v16、迁移、查询、写入、清理，实现 `MingjiStorage`；v16 建 `daily_agg` 并从现存 `access` 回填，`insertAccess` 插入后同步累加、`dailyCounts` 查询、`pruneDaily` 按本地日保留 180 天；打开前把更新版本的库文件连同 WAL 等以移动日志方式改名为 `mingji.db.kept-vN`，`onDowngrade` 不再清表，无法安全移开时抛 `DatabaseUnavailableException`，`MingjiApp` 停用控制器并在界面显示无法打开记录的说明页；成功移开后记住旧库文件名，记录打开后弹窗提示一次旧记录仍保留）；`DailyAgg.kt`（`daily_agg` 行/整日合计模型、本机日界 `dayOf`、`unattended` 口径、按天汇总 `summarize` 与取此前整日 `earlier`、`KEEP_DAYS = 180`）；`SpoolDecryptor.kt`（Android Keystore RSA-2048 `mingji-spool-key` 私钥解段密钥，16 段 LRU 缓存，提供 `publicKeyBase64` 给探针）；`MingjiStorage.kt`（控制器、同步、报告与导出使用的存储接口，含 `dailyCounts`/`pruneDaily`，测试用内存假实现驱动流程）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
+| 同步 | `MingjiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；分页 `keys` 取段包装密钥，遇 `enc` 用 `decoder` 解密，无密钥/解不开按 lost 计 1 且每页只报一次失败、游标继续前进；损坏或乱序事件单条上报并回滚，同页其余事件继续同步，`more=true` 但游标未前进时上报并保留游标待下次重试；系统逐条历史分页区分成功／不支持／失败／不完整，失败保留读取时间重试并上报诊断，不支持则不再请求；分时段计数写入；`syncHistory` 可单独同步系统历史，供刷新先显示 spool 新事件） |
+| 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据，`earlier` 由此前整日 `daily_agg` 合计填充）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace/proc 缺口判定；`profile` 与 `epoch` 通知不参与判定；缺口只单独计数，不扣时长；健康行优先显示真实中断）；`CollectionGaps.kt`（按窗口前的最近一条 `profile` 通知与窗口内的通知，判断该窗口是否缺调用跟踪、逐包字节）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
 | 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配，按采集档位生成探针配置）；`CollectionProfile.kt`（采集档位：详细/标准/省电，决定调用跟踪、逐包字节与连接表间隔）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |
 | 证据 | `Evidence.kt`（四档 `reported`/`inferred`/`partial`/`unobserved` 与界面/导出口径） |
 | 应用管理 | `AppManagement.kt`（`ManageAction` 枚举、可执行性判断、保护名单与角色判断）；`Restrictions.kt`（联网、待机分组、省电豁免、后台 app-op 限制及回读状态）；`NetworkManagement.kt`（重启后重建用户选择的防火墙规则）；`SpecialAccess.kt` / `PermissionOverview.kt` / `PermissionGroups.kt`（特殊权限、权限概览与分组）；`OwnedChanges.kt`（“我改过的”只列已回读生效的项）；`ChangeAudit.kt`（把 appAccess/后台/联网的请求与回读答复变成 `user_action` 审计行，读请求不写）；`UpdateWatch.kt`（更新基线快照、版本/重装/降级判定、更新前后新类别/后台行为/域名的对比）；`SplitAttention`/`Report.expected`（把已标记为符合预期的关注项与提醒分开）；`AfterAction.kt` + `EffectsRules.kt`（“处理之后”：取仍生效的限制类改动，按前 7 天与改动之后两窗比较次数，覆盖不足不下结论，`op_history` 不参与）；`Freezes.kt` / `FreezeWatch.kt`（自动停用回读与重冻结看护；自动重冻尝试成败均写审计，应用存在晚于最近冻结的未确认解冻尝试时跳过自动重冻）；`SessionBook.kt`（会话开合与改动计数） |
 | 备份 | `AppBackups.kt`（应用外部目录 `backups/<包名>/` 的 APK 备份与身份清单）；`BackupApks.kt`（探针列出的单个安装信息模型） |
-| 导出 | `LogExport.kt`（ZIP 组装：timeline.csv、raw/*（含 expectations.csv、app_updates.csv）、sessions.csv、summary.md、app/profile.json、README.txt、诊断文件；`ExportMode.ARCHIVE`/`SHAREABLE`：可分享版清空或脱敏域名、地址、user_action.detail，去 profile 同签名/同 UID 列表，诊断由控制器换成 `pairing-state.txt`/`monitor-summary.txt`）；`Csv.kt`（RFC 4180 与公式注入防护） |
+| 导出 | `LogExport.kt`（ZIP 组装：timeline.csv、raw/*（含 expectations.csv、app_updates.csv、daily_counts.csv）、sessions.csv、summary.md、app/profile.json、README.txt、诊断文件；`ExportMode.ARCHIVE`/`SHAREABLE`：可分享版清空或脱敏域名、地址、user_action.detail，去 profile 同签名/同 UID 列表，诊断由控制器换成 `pairing-state.txt`/`monitor-summary.txt`）；`Csv.kt`（RFC 4180 与公式注入防护） |
 | 网络与域名 | `NetworkUsage.kt`（系统按 uid 流量统计）；`NetCorrelation.kt`（连接与访问的时间关联）；`DomainNames.kt`（同一 uid 的连接匹配此前域名查询） |
 | 分类与排序 | `AppKinds.kt`（third_party/preinstalled/system_app/system）；`AppListOrder.kt`（应用列表筛选与排序规则）；`PackageOwners.kt`（仅在 UID 唯一归属时解析包名）；`Notice.kt`（通知摘要与关注提醒去重键） |
+| `daily_agg` 关联 | `DailyAgg.kt`（见上行存储组）；`HomeCards.EarlierTrendCard`（首页关注卡后的「此前趋势」卡）；`LogExport` 写 `raw/daily_counts.csv`；`MonitorReportFlow.rebuild()` 每小时清理时调用 `store.pruneDaily(DailyAgg.dayOf(daysEndingToday(now, 180)))` |
 
 ### 3.4 `dns/`（可选域名记录）
 
@@ -142,7 +143,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 ### 3.5 `update/`（更新与分发）
 
-`Updates.kt`（读取 `release.json`：校验 tag/版本/包名/APK 名/大小/SHA-256；最多每 6 小时自动检查一次，可关闭；下载、校验、交系统安装器；持有已发布下载页列表）、`Mirrors.kt`（解析 `assets/update/mirrors.json` 的 `mirrors` 与 `downloadPages`、`release.json` 的 `download_pages`、白名单 `PROVIDERS = {"github", "direct"}`、合并发布页与出厂兜底）、`VersionComparator.kt`（SemVer 2.0 比较）。
+`Updates.kt`（读取 `release.json` 与同目录 `release.json.sig`，每个来源先 `ManifestSignature.verify` 对原始字节验签、失败跳过；再校验 tag/版本/包名/APK 名/大小/SHA-256；带 `https` `manifest` 的 direct 镜像条目在前、GitHub 兜底；最多每 6 小时自动检查一次，可关闭；下载、校验、交系统安装器；持有已发布下载页列表）、`ManifestSignature.kt`（`ManifestKey`、内置公钥 `assets/update/manifest_keys.json` 解析、`mingji-manifest-v1/key_id/Base64 DER` 签名文本解析与 `SHA256withECDSA` 验签/签名）、`Mirrors.kt`（解析 `assets/update/mirrors.json` 的 `mirrors` 与 `downloadPages`、`release.json` 的 `download_pages`、白名单 `PROVIDERS = {"github", "direct"}`、合并发布页与出厂兜底）、`VersionComparator.kt`（SemVer 2.0 比较）。
 
 ### 3.6 `ui/`（Compose 界面）
 
@@ -165,7 +166,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 分组 | 文件与职责 |
 |---|---|
 | 入口与协议 | `ProbeMain.kt`（`app_process` 入口：校验 uid=2000 与包名、写 `start`/`alive`/`stop`，启动/监督各采集器；`watchReoffer` 收到 reoffer 时清旧附件重新 offer；APK 切换退出前调用 `eventLog.dismiss()`）；`ProbeService.kt`（`IProbeService` 实现：读事件/历史/包信息、配置、诊断，以及应用管理与恢复动作；`enforceOwner()` 校验调用 UID，`attach` 时以 shell UID 单向回调 App 令牌 `TOKEN_HELLO`，附件状态由 `Attachment` 单独维护；`reinstall` 用 `commitVerdict` 区分已生效/未生效/未确认）；`ProbeProtocol.kt`（`VERSION`、常量、`isPackageName`、`isMonitorGreeting`）；`ProbeLaunch.kt`（App 侧启动/停止 shell 命令与 `umask 077`、`chmod 700`）；`ProbeClient.kt`（App 侧校验并接收探针 Binder，含一次性 `AppToken`） |
-| 事件缓冲 | `EventSpool.kt`（`/data/local/tmp/<包名>` 下按序号分段追加（当前段保留常驻输出流、自记段长，浅拷贝事件补 `seq`）、分页读取（每段缓存上次消费序号与字节偏移，游标回退时从头重扫）、裁剪、epoch）；`EventPage.kt`（`readEvents` 分页 JSON 直接拼装，每个事件只序列化一次） |
+| 事件缓冲 | `EventSpool.kt`（`/data/local/tmp/<包名>` 下按序号分段追加（当前段保留常驻输出流、自记段长，浅拷贝事件补 `seq`）、分页读取（每段缓存上次消费序号与字节偏移，游标回退时从头重扫）、裁剪、epoch；配置了 `spoolKey` 时每段随机 AES-256 密钥 RSA-OAEP 包装写段头首行、事件 AES-GCM 加密，换钥或从明文切密文关闭当前段并强制下一条开新段，末段非空时置 `rotateAfterWriteFailure` 防止密文尾段续写明文）；`EventPage.kt`（`readEvents` 分页 JSON 直接拼装，每个事件只序列化一次，新增 `keys` 对象按段首 seq 下发包装密钥） |
 | AppOps 采集 | `AccessWatcher.kt`（约 5 秒轮询 AppOps，观察在其他应用上的权限使用）；`AccessPolls.kt`（无法观察时用前后快照差分推断新访问）；`AppAccess.kt`（应用管理的权限/app-op/防火墙/后台限制读写与回读）；`DiscreteHistory.kt`（Android 11 的 `--include-discrete` 读取）；`AppOpsHistory.kt` / `AppOpsHistoryTable.kt`（分时段历史计数解析与分页） |
 | 跟踪采集 | `PerfettoTracer.kt`（连续 Perfetto 会话、停止时以 SIGTERM 让当前会话提前落盘、失败或内核缓冲丢事件时写 `trace` 通知）；`FtraceStats.kt`（`Collector` 按 CPU 保存首个 START 与最新 END 快照，从 trace 的 `ftrace_stats` 取 overrun/commit_overrun/dropped_events 的 END−START 增量）；`BinderCalls.kt`（从 trace 提取 AIDL 调用与线程，并在同一次 proto 扫描中读取 ftrace 丢事件）；`NetworkPackets.kt`（Android 14+ 包元数据聚合为连接字节数） |
 | 连接与进程 | `ConnectionWatcher.kt`（内核 socket 表快照，默认 5 秒，可配 2–60 秒）；`ProcNet.kt`（`/proc/net` 解析）；`ProcessTreeScan.kt`；`EventLogWatcher.kt`（阻塞 logcat 读进程启动与原因；意外结束写 `proc` 缺口 note（60 秒节流）并等待 30 秒重启，计划内退出用 `dismiss()` 不记缺口）；`UidStates.kt` / `StateHistory.kt` / `ScreenStateWatch.kt`（事件时刻的进程重要性/屏幕状态；屏幕切换优先显示回调，兜底 30 秒轮询，漏报回落每秒；进程列表按 2 秒缓存，不在运行的 uid 重查间隔至少 500 ms）；`ObservationBucket.kt`（相同状态下重复观察合并） |
@@ -195,7 +196,8 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | `.../rules/app_ops.json` | 厂商 app-op 名称映射 |
 | `.../rules/effects.json` | “处理之后”的改动规则：各限制动作看哪项指标（ACCESS/BACKGROUND/NETWORK/ALL）及是否只看到一部分（partial），危险权限到报告类别的映射 |
 | `.../rules/permission_groups.json` | 权限概览的分组定义（location、camera、microphone 等 11 组） |
-| `.../assets/update/mirrors.json` | 取包来源顺序（`jsdelivr-apk` direct、`github`，占位 `pan123` 关闭；清单只从本仓发布读）与出厂兜底 `downloadPages`（仅发布页） |
+| `.../assets/update/mirrors.json` | 取包来源顺序（`jsdelivr-apk` direct、`github`，占位 `pan123` 关闭）；带 `https` `manifest` 的 direct 条目可作为清单来源但必须通过签名校验，当前镜像条目 `manifest` 为空只供包体；出厂兜底 `downloadPages`（仅发布页） |
+| `.../assets/update/manifest_keys.json` | App 内置的更新清单验签公钥（`keys: [{id, public_key}]`，当前 `mingji-2026-12`，ECDSA P-256 SPKI Base64） |
 | `.../assets/about/acknowledgements.json` | 关于页致谢名单 |
 | `.../assets/licenses/` | lucide 图标许可 |
 | `code/app/src/main/res/` | `values`（英文，含 strings/colors/themes）、`values-zh`（中文）、`values-night`；drawable/mipmap/layout/xml（`file_paths.xml`、`data_extraction_rules.xml`）；无其他语言 |
@@ -207,15 +209,15 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 文件 | 作用 |
 |---|---|
-| `code/scripts/check_repository.py` | 仓库契约检查：`version_errors`（AIDL 契约/协议版本、数据库版本与迁移步骤随改动递增）、`localization_errors`（中英字符串键对齐）、`rule_field_errors`（规则文件字段完整性）、`native_provenance_errors`（libadb 溯源哈希）、`test_count_errors`（`@Test` 总数与文档口径一致）、`readme_errors`（11 语言 README 标题与表格行数同中文版）、`readme_download_errors`（README 手动下载链接与 `docs/download-pages.json` 一致）、`manifest_errors`（`docs/release.json` 的 tag/apk 名及 `download_pages` 与 `docs/download-pages.json` 一致）、`repository_errors`（未跟踪被忽略文件） |
-| `code/scripts/test_repository.py` | 上述契约脚本的自测（15 例） |
-| `code/scripts/release.py` | 发布工具：`identity --tag vX.Y.Z --output DIR`（校验 tag 与 Gradle versionName/versionCode 并生成两语说明）、`verify-apk`（校验签名 APK 的包名/版本/对齐/证书并写 `release.json`，并入 `docs/download-pages.json`）、`verify-published`（比对已发布 release 资产的 APK 与清单的大小/SHA-256）、`check-body`、`sync-pages`（把下载页回填到 `docs/release.json`） |
+| `code/scripts/check_repository.py` | 仓库契约检查：`version_errors`（AIDL 契约/协议版本、数据库版本与迁移步骤随改动递增）、`localization_errors`（中英字符串键对齐）、`rule_field_errors`（规则文件字段完整性）、`native_provenance_errors`（libadb 溯源哈希）、`test_count_errors`（`@Test` 总数与文档口径一致）、`readme_errors`（11 语言 README 标题与表格行数同中文版）、`readme_download_errors`（README 手动下载链接与 `docs/download-pages.json` 一致）、`manifest_errors`（`docs/release.json` 的 tag/apk 名、`download_pages` 与 `docs/download-pages.json` 一致、`docs/release.json.sig` 存在且用内置公钥验签通过）、`repository_errors`（未跟踪被忽略文件） |
+| `code/scripts/test_repository.py` | 上述契约脚本的自测（16 例） |
+| `code/scripts/release.py` | 发布工具：`identity --tag vX.Y.Z --output DIR`（校验 tag 与 Gradle versionName/versionCode 并生成两语说明）、`verify-apk`（校验签名 APK 的包名/版本/对齐/证书并写 `release.json`，并入 `docs/download-pages.json`）、`sign-manifest`（离线 ECDSA P-256 私钥写 `release.json.sig`）、`verify-manifest`（按内置公钥验签）、`verify-published`（比对已发布 release 资产的 APK 与清单的大小/SHA-256）、`check-body`、`sync-pages`（把下载页回填到 `docs/release.json`，存在 `.sig` 时须带 `--key` 重签） |
 | `code/scripts/test_release.py` | `release.py` 发布辅助函数的单测 |
 | `code/gradle/libs.versions.toml` | 依赖版本目录（Compose、Kotlin、AGP、Robolectric、Conscrypt/Shizuku 等） |
 | `code/app/build.gradle.kts` | 签名、`abiFilters arm64-v8a`、NDK `28.2.13676358`、CMake `3.22.1`、`BuildConfig.REPOSITORY` 等 |
 | `.github/workflows/ci.yml` | 每次 push/PR：Python 契约单测与 `check_repository.py` → Temurin 17 → `:core:adb:testDebugUnitTest :core:probe:testDebugUnitTest :core:util:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease` |
-| `.github/workflows/release.yml` | 标签发布流水线（release.py 配合的正式发布构建；构建签名 APK、生成 release.json 与说明并上传到 Release 资产） |
-| `.github/workflows/publish-release.yml` | 发布草稿公开后（或手动带 tag）：校验 Release 资产里的 APK 与清单，把 `mingji.apk` 与 `release.json` 放进 `release-assets` 分支同一个提交，提交 `docs/release.json` 并校验契约，清理 jsDelivr 缓存 |
+| `.github/workflows/release.yml` | 标签发布流水线（release.py 配合的正式发布构建；构建签名 APK、生成 release.json 与说明、用 secret 签名清单并验签，把 APK、`release.json`、`release.json.sig` 上传到 Release 资产） |
+| `.github/workflows/publish-release.yml` | 发布草稿公开后（或手动带 tag）：下载并验证 Release 资产里的 APK、清单与签名，把 `mingji.apk`、`release.json`、`release.json.sig` 放进 `release-assets` 分支同一个提交，提交 `docs/release.json` 与 `.sig` 并校验契约，清理 jsDelivr 缓存 |
 
 ## 8. 测试地图
 

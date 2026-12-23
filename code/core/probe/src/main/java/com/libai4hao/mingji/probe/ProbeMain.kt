@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import org.json.JSONObject
 import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
@@ -80,6 +81,14 @@ object ProbeMain {
             val handler = Handler(Looper.getMainLooper())
             val dataDirectory = File(ProbeProtocol.dataDirectory(packageName))
             val spool = EventSpool(dataDirectory).also { this.spool = it }
+            // The configuration on disk carries the app's public key: take it before anything is
+            // recorded, so the start note is sealed as soon as the app has ever configured a key.
+            runCatching {
+                val configFile = File(dataDirectory, "config.json")
+                if (configFile.exists()) {
+                    JSONObject(configFile.readText()).optString("spoolKey").takeIf { it.isNotEmpty() }?.let(spool::setEncryptionKey)
+                }
+            }.onFailure { log("spool key not restored: ${it.javaClass.simpleName}") }
             recordState("start", "launch")
             val states = UidStates(context).also { it.start() }
             val accessWatcher = AccessWatcher(context, spool, states)

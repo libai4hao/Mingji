@@ -25,7 +25,12 @@ import java.nio.file.StandardCopyOption
  * "system", read from the system's own per-access record, which also covers time the monitor was not
  * running. ("history" marks rows of an earlier import, which reports leave out.)
  */
-class MingjiStore(context: Context, private val exclusionState: StateFlow<MonitoringExclusions>) :
+class MingjiStore(
+    context: Context,
+    private val exclusionState: StateFlow<MonitoringExclusions>,
+    /** Maps an access's operation to its category for the months-long daily totals; null keeps no totals. */
+    private val rules: AccessRules? = null
+) :
     SQLiteOpenHelper(context, "mingji.db", null, VERSION), MingjiStorage {
     override val exclusions: MonitoringExclusions get() = exclusionState.value
     private val appContext = context.applicationContext
@@ -128,6 +133,89 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         if (oldVersion < 13) addUserActionRequestAndOptions(db)
         if (oldVersion < 14) addUserActionAuto(db)
         if (oldVersion < 15) createExpectationAndUpdateTables(db)
+        if (oldVersion < 16) createDailyAgg(db)
+    }
+
+    /** Months-long per-day totals, and a backfill of whatever access rows the 30-day detail still holds. */
+    private fun createDailyAgg(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS daily_agg (
+                day TEXT NOT NULL, uid INTEGER NOT NULL, pkg TEXT NOT NULL, category TEXT NOT NULL,
+                count INTEGER NOT NULL, denied INTEGER NOT NULL, background INTEGER NOT NULL, last_t INTEGER NOT NULL,
+                PRIMARY KEY (day, uid, pkg, category))"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS daily_agg_uid ON daily_agg (uid, day)")
+        if (rules == null) return
+        db.rawQuery("SELECT t, end_t, op, uid, pkg, count, state, screen, result FROM access WHERE pkg IS NOT NULL", null)
+            .use { c ->
+                while (c.moveToNext()) {
+                    val t = c.getLong(0)
+                    recordDaily(
+                        db, t, c.getLong(1), c.getString(2), c.getInt(3), c.getString(4), c.getInt(5), c.getString(6),
+                        if (c.isNull(7)) null else c.getInt(7) == 1, c.getInt(8) == 1 || c.getInt(8) == 2
+                    )
+                }
+            }
+    }
+
+    /**
+     * Adds one access to its day, app and category. The access row is inserted only once (its unique
+     * index ignores a repeat), so this is called only for a row that was really stored.
+     */
+    private fun recordDaily(
+        db: SQLiteDatabase, t: Long, end: Long, op: String, uid: Int, pkg: String?, count: Int,
+        state: String?, screen: Boolean?, denied: Boolean
+    ) {
+        val category = rules?.categoryOf(op) ?: return
+        if (pkg == null) return
+        val day = DailyAgg.dayOf(t)
+        val allowed = if (denied) 0L else count.toLong()
+        val refused = if (denied) count.toLong() else 0L
+        val background = if (!denied && DailyAgg.unattended(state, screen)) count.toLong() else 0L
+        val last = maxOf(t, end)
+        val updated = db.compileStatement(
+            "UPDATE daily_agg SET count = count + ?, denied = denied + ?, background = background + ?, last_t = MAX(last_t, ?) " +
+                "WHERE day = ? AND uid = ? AND pkg = ? AND category = ?"
+        ).use { st ->
+            st.bindLong(1, allowed)
+            st.bindLong(2, refused)
+            st.bindLong(3, background)
+            st.bindLong(4, last)
+            st.bindString(5, day)
+            st.bindLong(6, uid.toLong())
+            st.bindString(7, pkg)
+            st.bindString(8, category)
+            st.executeUpdateDelete()
+        }
+        if (updated == 0) {
+            db.execSQL(
+                "INSERT OR IGNORE INTO daily_agg (day, uid, pkg, category, count, denied, background, last_t) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any>(day, uid, pkg, category, allowed, refused, background, last)
+            )
+        }
+    }
+
+    override fun dailyCounts(fromDay: String, toDay: String, uid: Int?, pkg: String?): List<DailyAgg.Row> {
+        val where = "day >= ? AND day <= ?" + (if (uid != null) " AND uid = ?" else "") + (if (pkg != null) " AND pkg = ?" else "")
+        val args = listOfNotNull(fromDay, toDay, uid?.toString(), pkg).toTypedArray()
+        return readableDatabase.rawQuery(
+            "SELECT day, uid, pkg, category, count, denied, background, last_t FROM daily_agg WHERE $where " +
+                "ORDER BY day, count DESC, pkg, category", args
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val row = DailyAgg.Row(c.getString(0), c.getInt(1), c.getString(2), c.getString(3),
+                        c.getLong(4), c.getLong(5), c.getLong(6), c.getLong(7))
+                    if (!exclusions.hides(row.uid, row.pkg)) add(row)
+                }
+            }
+        }
+    }
+
+    /** Drops daily totals of days before [beforeDay]; the 30-day detail prune leaves them alone. */
+    override fun pruneDaily(beforeDay: String) {
+        writableDatabase.delete("daily_agg", "day < ?", arrayOf(beforeDay))
     }
 
     /** Expectations and update baselines: small, kept outside the monitoring window, and no sensitive content. */
@@ -889,11 +977,13 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
 
     override fun insertAccess(db: SQLiteDatabase, a: Access): Boolean {
         recordedIdentities.clear()
-        return db.insertWithOnConflict("access", null, ContentValues().apply {
+        val inserted = db.insertWithOnConflict("access", null, ContentValues().apply {
             put("t", a.t); put("end_t", a.end); put("op", a.op); put("uid", a.uid); put("pkg", a.pkg); put("attr", a.attr)
             put("count", a.count); put("state", a.state); put("screen", a.screen?.let { if (it) 1 else 0 })
             put("result", a.result); put("proxied", if (a.proxied) 1 else 0); put("source", a.source)
         }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+        if (inserted) recordDaily(db, a.t, a.end, a.op, a.uid, a.pkg, a.count, a.state, a.screen, a.denied)
+        return inserted
     }
 
     /** Closes the newest open session of the same operation and caller. */
@@ -1043,7 +1133,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     private companion object {
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
-        const val VERSION = 15
+        const val VERSION = 16
         const val KEY_KEPT_DATABASE = "kept_database_notice"
         /** Held while checking for, setting aside and opening the database: two helpers must not race. */
         private val databaseOpenLock = Any()

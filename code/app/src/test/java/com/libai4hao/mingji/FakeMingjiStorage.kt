@@ -5,6 +5,7 @@ package com.libai4hao.mingji
 
 import android.database.sqlite.SQLiteDatabase
 import com.libai4hao.mingji.data.AppKey
+import com.libai4hao.mingji.data.DailyAgg
 import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.probe.MonitoringExclusions
@@ -45,6 +46,18 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
         processRows.removeAll { it.t < before }
         monitorEvents.removeAll { it.t < before }
         userActionRows.removeAll { it.t < before }
+    }
+
+    val dailyRows = mutableListOf<DailyAgg.Row>()
+
+    override fun dailyCounts(fromDay: String, toDay: String, uid: Int?, pkg: String?): List<DailyAgg.Row> =
+        dailyRows.filter {
+            it.day >= fromDay && it.day <= toDay && (uid == null || it.uid == uid) && (pkg == null || it.pkg == pkg)
+        }
+
+    override fun pruneDaily(beforeDay: String) {
+        journal += "pruneDaily($beforeDay)"
+        dailyRows.removeAll { it.day < beforeDay }
     }
 
     override fun replaceOpCounts(counts: List<MingjiStore.OpCount>, since: Long, slots: List<LongRange>): Boolean {

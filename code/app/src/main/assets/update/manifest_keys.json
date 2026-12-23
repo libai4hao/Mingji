@@ -1,0 +1,9 @@
+{
+  "comment": "Public keys trusted to sign release.json. The matching private key is kept offline and only handed to the release workflow as a secret; add a second entry before rotating so one build accepts both the old and the new key. id is the name each signature carries; public_key is the Base64 X.509 SubjectPublicKeyInfo of an ECDSA P-256 key.",
+  "keys": [
+    {
+      "id": "mingji-2026-12",
+      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUdbdVdxaQNQ/noSD9qvbCyaCuyhpTu8s+P7IVtrfWEyx5GCPE/ci0IKalmF1BWq1P839pUSoZrNhbT1OgQkkpA=="
+    }
+  ]
+}

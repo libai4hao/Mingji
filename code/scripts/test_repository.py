@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 ybblab
 # SPDX-License-Identifier: Apache-2.0
 
+import base64
 import json
 import re
 import shutil
@@ -14,7 +15,8 @@ from check_repository import (
     native_provenance_errors, readme_download_errors, readme_errors, repository_errors, rule_field_errors,
     test_count_errors, version_errors,
 )
-from release import build_identity, check_release_body, download_notice, load_download_pages
+from release import (MANIFEST_KEYS, build_identity, check_release_body, download_notice, load_download_pages,
+                     sign_manifest)
 
 
 class RepositoryContractsTest(unittest.TestCase):
@@ -25,6 +27,14 @@ class RepositoryContractsTest(unittest.TestCase):
         self.aidl = next((ROOT / PROBE).rglob("IProbeService.aidl")).relative_to(ROOT)
         for path in (self.aidl, PROTOCOL, STORE, BUILD):
             self.put(path, (ROOT / path).read_text(encoding="utf-8"))
+        self.key = self.root / "manifest-test-key.pem"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256",
+                        "-out", str(self.key)], check=True, capture_output=True)
+        public = self.root / "manifest-test-key.der"
+        subprocess.run(["openssl", "pkey", "-in", str(self.key), "-pubout", "-outform", "DER",
+                        "-out", str(public)], check=True, capture_output=True)
+        self.put(Path(MANIFEST_KEYS), json.dumps({"keys": [
+            {"id": "test-key", "public_key": base64.b64encode(public.read_bytes()).decode("ascii")}]}))
         self.git("init", "-q")
         self.git("add", ".")
         self.commit("Initial fixture")
@@ -172,26 +182,46 @@ class RepositoryContractsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_download_pages(self.root)
 
+    def put_manifest(self, text, signed=True):
+        self.put(Path("docs/release.json"), text)
+        if signed:
+            manifest = self.root / "docs/release.json"
+            sign_manifest(manifest, manifest.with_name(manifest.name + ".sig"), self.key, "test-key")
+
+    def test_the_published_manifest_must_carry_a_valid_signature(self):
+        agreed = '{"tag": "v0.1.0", "version_name": "0.1.0", "apk": "mingji-0.1.0.apk", ' \
+                 '"size_bytes": 123, "sha256": "' + "a" * 64 + '"}'
+        self.put_manifest(agreed)
+        self.assertEqual(list(manifest_errors(self.root)), [])
+        # A manifest changed after signing, or signed by a key the app does not ship, is refused.
+        self.put_manifest(agreed.replace("123", "124"), signed=False)
+        self.assertIn("does not verify", "\n".join(manifest_errors(self.root)))
+        sign_manifest(self.root / "docs/release.json", self.root / "docs/release.json.sig", self.key, "other-key")
+        self.assertIn("unknown key id", "\n".join(manifest_errors(self.root)))
+        # And so is a manifest with no signature file beside it.
+        (self.root / "docs/release.json.sig").unlink()
+        self.assertIn("missing docs/release.json.sig", "\n".join(manifest_errors(self.root)))
+
     def test_the_published_manifest_matches_the_hand_edited_pages(self):
         page = '{"id": "lanzou", "name": "蓝奏云", "url": "https://host.lanzoub.com/iabc"}'
         self.put(Path("docs/download-pages.json"), '{"pages": [' + page + ']}')
         agreed = '{"tag": "v0.1.0", "version_name": "0.1.0", "apk": "mingji-0.1.0.apk", ' \
                  '"size_bytes": 123, "sha256": "' + "a" * 64 + '", ' \
                  '"download_pages": [' + page + ']}'
-        self.put(Path("docs/release.json"), agreed)
+        self.put_manifest(agreed)
         self.assertEqual(list(manifest_errors(self.root)), [])
         # A link filled in by hand but never synced into the manifest is what this check exists for.
-        self.put(Path("docs/release.json"), agreed.replace("host.lanzoub.com/iabc", "host.lanzoub.com/inew"))
+        self.put_manifest(agreed.replace("host.lanzoub.com/iabc", "host.lanzoub.com/inew"))
         self.assertIn("run python code/scripts/release.py sync-pages", "\n".join(manifest_errors(self.root)))
         # So is a handle-edited file the manifest does not name at all.
-        self.put(Path("docs/release.json"), agreed.replace(', "download_pages": [' + page + ']', ""))
+        self.put_manifest(agreed.replace(', "download_pages": [' + page + ']', ""))
         self.assertIn("names no download_pages", "\n".join(manifest_errors(self.root)))
         # The manifest's own version has to match its tag and its asset, whatever the build says.
-        self.put(Path("docs/release.json"), agreed.replace('"apk": "mingji-0.1.0.apk"', '"apk": "mingji-0.1.1.apk"'))
+        self.put_manifest(agreed.replace('"apk": "mingji-0.1.0.apk"', '"apk": "mingji-0.1.1.apk"'))
         self.assertIn("is not the asset of version", "\n".join(manifest_errors(self.root)))
         # A manifest without the list and without any page to name is simply an older one.
         (self.root / "docs/download-pages.json").unlink()
-        self.put(Path("docs/release.json"), agreed.replace(', "download_pages": [' + page + ']', ""))
+        self.put_manifest(agreed.replace(', "download_pages": [' + page + ']', ""))
         self.assertEqual(list(manifest_errors(self.root)), [])
 
     def test_readme_links_use_the_hand_edited_download_pages(self):

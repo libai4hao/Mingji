@@ -3,14 +3,19 @@
 
 package com.libai4hao.mingji.probe
 
+import com.libai4hao.mingji.util.SpoolCrypto
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.util.Base64
 
 /**
  * The spool the monitor writes into and the app reads out of: sequence numbers, when a segment is
@@ -202,9 +207,76 @@ class EventSpoolTest {
         assertFalse(third.getBoolean("more"))
     }
 
+    @Test fun sealedEventsReadBackOnlyWithTheAppsKey() {
+        val pair = rsa()
+        val spool = spool()
+        spool.setEncryptionKey(publicText(pair))
+        spool.append(event("secret-camera"))
+
+        val onDisk = File(directory.root, "events-1.jsonl").readText()
+        assertFalse("the event body must not be on disk in plain text", onDisk.contains("secret-camera"))
+        assertFalse(onDisk.contains("\"kind\""))
+        val page = spool.read(0, 0, 10)
+        assertEquals(listOf("secret-camera"), decode(page, pair).map { it.getString("name") })
+        assertEquals(listOf(1L), page.eventSequences())
+    }
+
+    @Test fun aChangedKeyStartsANewSegmentAndOlderSealedEventsStillOpen() {
+        val first = rsa()
+        val second = rsa()
+        val spool = spool()
+        spool.setEncryptionKey(publicText(first))
+        spool.append(event("a"))
+        spool.setEncryptionKey(publicText(second))
+        spool.append(event("b"))
+
+        val page = spool.read(0, 0, 10)
+        val events = page.getJSONArray("events")
+        val names = (0 until events.length()).map { i ->
+            val envelope = events.getJSONObject(i)
+            val pair = if (envelope.getString(SpoolCrypto.SEG) == "1") first else second
+            decodeOne(envelope, page.getJSONObject(SpoolCrypto.KEYS), pair).getString("name")
+        }
+        assertEquals(listOf("a", "b"), names)
+        assertEquals(2, page.getJSONObject(SpoolCrypto.KEYS).length())
+        assertNotEquals(publicText(first), publicText(second))
+    }
+
+    @Test fun aRestartedMonitorKeepsSealingInsteadOfAppendingPlainLines() {
+        val pair = rsa()
+        val spool = spool()
+        spool.setEncryptionKey(publicText(pair))
+        spool.append(event("a"))
+
+        val reopened = spool()
+        reopened.setEncryptionKey(publicText(pair))
+        reopened.append(event("b"))
+
+        val page = reopened.read(0, 0, 10)
+        assertEquals(listOf("a", "b"), decode(page, pair).map { it.getString("name") })
+        assertFalse("neither segment holds a plain event line", segments().any { it.readText().contains("\"kind\"") })
+    }
+
     // Free space is always given: a test that asked the host disk would change meaning on a full machine.
     private fun spool(segmentBytes: Long = 1024 * 1024, usable: Long = Long.MAX_VALUE) =
         EventSpool(directory.root, segmentBytes) { usable }
+
+    private fun rsa(): KeyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+
+    private fun publicText(pair: KeyPair): String = Base64.getEncoder().encodeToString(pair.public.encoded)
+
+    private fun decodeOne(envelope: JSONObject, keys: JSONObject, pair: KeyPair): JSONObject {
+        val wrapped = keys.getString(envelope.getString(SpoolCrypto.SEG))
+        val aes = SpoolCrypto.unwrap(pair.private, Base64.getDecoder().decode(wrapped))
+        val blob = Base64.getDecoder().decode(envelope.getString(SpoolCrypto.ENC))
+        val seq = envelope.getLong("seq")
+        return JSONObject(String(SpoolCrypto.open(aes, seq, blob), Charsets.UTF_8)).put("seq", seq)
+    }
+
+    private fun decode(page: JSONObject, pair: KeyPair): List<JSONObject> {
+        val events = page.getJSONArray("events")
+        return (0 until events.length()).map { decodeOne(events.getJSONObject(it), page.getJSONObject(SpoolCrypto.KEYS), pair) }
+    }
 
     private fun event(name: String) = JSONObject().put("kind", "access").put("name", name)
 

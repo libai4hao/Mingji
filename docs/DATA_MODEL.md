@@ -4,8 +4,9 @@
 
 ## 1. 存储位置与版本
 
-- 数据库：应用私有目录 `mingji.db`，当前版本 **15**（`MingjiStore.VERSION`）。
-- 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件（另有 `probe.log`、`probe.lock`、`reoffer`），目录 0700、文件 0600、属主 shell；App 读过即删，未读时保留（默认上限 256 MB）。任何以 shell 身份运行的程序都能读、改、删该目录（见 [SECURITY](../SECURITY.md) 残余风险）。
+- 数据库：应用私有目录 `mingji.db`，当前版本 **16**（`MingjiStore.VERSION`）；v16 新增 `daily_agg` 长期汇总表。
+- 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件（另有 `probe.log`、`probe.lock`、`reoffer` 与探针持久化的 `config.json`），目录 0700、文件 0600、属主 shell；App 读过即删，未读时保留（默认上限 256 MB）。任何以 shell 身份运行的程序都能读、改、删该目录（见 [SECURITY](../SECURITY.md) 残余风险）。App 在 Android Keystore 生成不可导出的 RSA-2048 密钥（`mingji-spool-key`，仅解密），经 `configure` 的 `spoolKey` 把公钥下发给探针；启用了加密的缓冲段里事件是 AES-256-GCM 密文，段密钥用该公钥 RSA-OAEP（SHA-256）包装后写在段头，见第 3 节。
+- 临时缓冲的密钥：私钥不出 Android Keystore；App 重装或清除数据后新密钥解不开旧密文，这些事件按丢失计。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件；私钥文件 `adb_key` 存的是由 Android Keystore 内 AES-256-GCM 密钥封装的密文（`MINGJI-ADB-KEY-V1` 头加 Base64），公钥在 `adb_key.pub`，旧版明文 PEM 首次加载时原地迁移。
 - 卸载备份：为「恢复已卸载应用」保留的安装包，写在应用外部文件目录 `getExternalFilesDir/backups/<包名>/`（`AppBackups.kt`），因为恢复时要由 shell 身份的探针读取并安装；权威的恢复清单仍在应用私有目录。
 - 其余数据不写入外部存储，不设云端备份（`allowBackup=false`）。
@@ -29,6 +30,7 @@
 | `app_expectation` | 按应用按关注项“标记为符合预期”（只降提醒，照常记录；键为包名，不用 uid） | 主键 `(pkg, item)` |
 | `app_update_baseline` | 每个第三方应用上次采集的版本号、首次安装时间、更新时间与声明权限，用于判断更新与差异 | 主键 `pkg` |
 | `app_update_note` | 每次更新的版本变化与新声明权限（页面上的新行为对比由记录实时计算） | 主键 `(pkg, updated_at)` |
+| `daily_agg` | 某本地日期、应用与类别的访问汇总（长期趋势，保留 180 天） | 主键 `(day, uid, pkg, category)` |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
 
 ### access
@@ -103,6 +105,24 @@
 - `lost` 的 `reason` 记录丢失的条数，来自事件缓冲的序号缺口；只有上一次读到的位置属于同一个缓冲（epoch 相同）时才计。
 - `epoch` 的 `reason` 为 `changed` 时，表示事件缓冲换了一个（缓冲文件被替换，或应用数据被清空）：此前的记录无法与它对照，所以记下这件事，不计丢失。
 
+### daily_agg
+
+v16 新增，按天汇总访问记录，用途是保留超出 30 天明细窗口的长期趋势（首页「此前趋势」卡与关注项对比），不存时间点、不存单条记录、不存证据档位。只聚合 `access` 且 `pkg` 非空的记录（`call` 与系统历史记录不聚合）。
+
+| 字段 | 含义 |
+|---|---|
+| `day` | 访问开始时间 `t` 按本机时区的本地日历日，`YYYY-MM-DD`（不是 UTC 日界） |
+| `uid`、`pkg`、`category` | 应用与规则类别 |
+| `count` | 放行（未拒绝）的访问次数 |
+| `denied` | 被拒绝的次数（`result` 为 1 或 2） |
+| `background` | 放行且不在使用中（`DailyAgg.unattended`：非常驻状态为 `fgsvc/bg/cch/gone` 或息屏）的次数 |
+| `last_t` | 该组最近一次访问的开始时间 |
+
+- 写入：`MingjiStore.insertAccess` 仅在真正插入一行 `access` 后同事务累加，先 UPDATE 命中行、没有再 INSERT OR IGNORE；重复同步同一事件不重复计数。
+- 回填：`onUpgrade` 升到 16 时建表与索引 `daily_agg_uid(uid, day)`，并从现存 `access`（`pkg IS NOT NULL`）按同一口径回填。
+- 保留：**180 天**（`DailyAgg.KEEP_DAYS`），随每小时清理按本地日 `day < 今天−179 天` 删除；不随 30 天明细窗口删除。
+- 导出：完整归档与可分享版都含 `raw/daily_counts.csv`（`day,uid,package,category,count,denied,background,last_time`，按导出用户/应用范围过滤）；`summary.md` 给出按天合计说明。
+
 ## 3. 事件缓冲格式
 
 探针把观察到的事件追加为 JSON 行，一行一条，按序号写入分段文件：
@@ -113,6 +133,13 @@
 | `epoch` | 探针实例代号，App 用它判断游标是否仍有效 |
 | `kind` | `access`、`active`、`call`、`net`、`proc_start`、`monitor`、`history` |
 | 其余 | 随 `kind` 变化，字段与对应表一致 |
+
+启用加密（探针 `config.json` 里有 App 下发的 `spoolKey` 即启用）后，格式为：
+
+- 新段第一行是段头：`{"spool":1,"key":"<Base64 的 RSA-OAEP(SHA-256, MGF1-SHA-256) 包装后的 AES-256 段密钥>"}`。
+- 之后每条事件一行：`{"seq":N,"seg":<段首 seq>,"enc":"<Base64 的 12 字节 IV ‖ AES-256-GCM 密文与 16 字节 tag>"}`；GCM 附加认证数据为 `mingji-spool-v1:<段首 seq>`；`seq` 保留明文以支持分页与缺口检测。
+- 明文字段所在行为未加密事件（旧探针或未配置公钥时产生）；两者可同段共存，升级前留下的明文尾段不会被续写成密文，换钥或从明文切到密文时关闭当前段、下一条开新段。
+- `readEvents` 分页结果新增 `keys` 对象（仅含本页发送了密文的段的包装密钥，按段首 `seq` 为键）；App 用 Keystore 私钥解出段密钥（缓存最近 16 段）。缺包装密钥、密钥不匹配或解密失败时，该条按丢失计 1 并继续，不阻塞同页其余事件。
 
 分段文件以首条序号命名；App 读完后删除已读分段。分页读取时每段记住上次消费到的序号与字节偏移，下一页从该偏移继续，只有游标回退、文件变短或分段被删时才从头重扫。缓冲超过上限（默认按设置，0 为不限）或空间不足时丢弃最旧分段。
 
@@ -125,7 +152,8 @@
 
 - 监测记录保留 **30 天**（`MonitorReportFlow.KEPT_DAYS`），每小时清理一次：`access`、`call`、`connection`、`dns`、`process_start`、`monitor_event` 删除早于窗口的行；`op_history` 删除整段早于窗口的槽位（`span_to` 不晚于截止时间）；`session` 删除已结束且早于窗口的。
 - `user_action` 与 `package_event` 不随窗口删除：它们体积小，且构成应用的管理历史。
-- 导出、概览、排行都只覆盖保留窗口内的数据；一次监测超过 30 天时，“本次”概览和通知摘要只统计仍在保留期内的最近 30 天。
+- `daily_agg` 保留 **180 天**（`DailyAgg.KEEP_DAYS`），由同一每小时清理按本地日删除更早的汇总行；`app_expectation`、`app_update_baseline` 与 `app_update_note` 同样不随 30 天窗口删除。
+- 导出、概览、排行都只覆盖保留窗口内的数据；一次监测超过 30 天时，“本次”概览和通知摘要只统计仍在保留期内的最近 30 天。“此前趋势”卡与对比只读 `daily_agg` 的按天合计，不读已过期的明细。
 
 ## 6. 证据分级
 

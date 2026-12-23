@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.probe
 
+import com.libai4hao.mingji.util.SpoolCrypto
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -10,6 +11,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
+import java.security.PublicKey
+import java.security.SecureRandom
+import java.util.Base64
 
 /**
  * Append-only record of what the monitor observed, kept until the app has read it.
@@ -35,6 +39,11 @@ internal class EventSpool(
     private var rotateAfterWriteFailure = false
     /** Bytes in [current] as last counted by this spool; the file is not asked on every event. */
     private var currentBytes = 0L
+    /** The app's public key events are sealed under; null keeps the spool in plain lines. */
+    private var encryptionKey: PublicKey? = null
+    private var encryptionKeyText: String? = null
+    /** The AES key of [current] while it is an encrypted segment; null for a plain one. */
+    private var segmentKey: ByteArray? = null
 
     init {
         directory.mkdirs()
@@ -49,6 +58,10 @@ internal class EventSpool(
             segmentFile(seq + 1).also { it.createNewFile() }
         } else last ?: segmentFile(seq + 1)
         currentBytes = current.length()
+        // The key this segment was sealed under is only known once the configuration is restored;
+        // starting a fresh segment on the next event keeps an encrypted tail from being written in
+        // plain text (or under a key that is gone).
+        if (last != null && last.length() > 0) rotateAfterWriteFailure = true
         val identity = File(directory, "events-epoch")
         epoch = (if (existing.isEmpty()) null else runCatching { identity.readText().toLong() }.getOrNull())
             ?: java.security.SecureRandom().nextLong().ushr(1).coerceAtLeast(1L).also {
@@ -61,6 +74,23 @@ internal class EventSpool(
 
     /** Events kept between two checks for space; each check lists the segments and asks the file system. */
     private var appendsSinceTrim = 0
+
+    /**
+     * Seals events under [encoded] (the app's X.509 RSA public key in base64), or writes plain lines
+     * when null. A segment already being written was sealed under the previous key, so it is closed
+     * and the next event starts a fresh one; a malformed key leaves the spool as it was.
+     */
+    @Synchronized
+    fun setEncryptionKey(encoded: String?) {
+        val text = encoded?.trim()?.takeIf { it.isNotEmpty() }
+        if (text == encryptionKeyText) return
+        val parsed = text?.let(SpoolCrypto::parsePublicKey)
+        encryptionKeyText = text
+        encryptionKey = parsed
+        closeWriter()
+        rotateAfterWriteFailure = true
+        segmentKey = null
+    }
 
     /**
      * The open output for [current], kept across appends so an event costs one write, not open and close.
@@ -105,16 +135,24 @@ internal class EventSpool(
             row.put(key, event.get(key))
         }
         row.put("seq", ++seq)
-        val bytes = (row.toString() + "\n").toByteArray(Charsets.UTF_8)
+        val plain = (row.toString() + "\n").toByteArray(Charsets.UTF_8)
         val rotating = rotateAfterWriteFailure || currentBytes >= segmentBytes
         if (rotating) {
             closeWriter()
-            current = segmentFile(seq)
+            val target = segmentFile(seq)
+            // A header-only segment is named after the event it has yet to hold; restarting under a
+            // new key replaces it instead of appending a second header.
+            if (target == current && currentBytes > 0) current.delete()
+            current = target
             currentBytes = 0L
+            segmentKey = null
         }
         rotateAfterWriteFailure = true
         try {
-            writer().write(bytes)
+            val out = writer()
+            val key = segmentKeyFor(out)
+            val bytes = if (key == null) plain else sealedLine(key, seq, plain)
+            out.write(bytes)
             currentBytes += bytes.size
             rotateAfterWriteFailure = false
         } catch (error: java.io.IOException) {
@@ -127,6 +165,42 @@ internal class EventSpool(
             appendsSinceTrim = 0
             trim()
         }
+    }
+
+    private val random = SecureRandom()
+
+    /**
+     * The AES key [current] is sealed with, starting an encrypted segment when the file is still
+     * empty and the app gave a public key. Null keeps the line in plain text.
+     */
+    private fun segmentKeyFor(out: java.io.FileOutputStream): ByteArray? {
+        segmentKey?.let { return it }
+        val publicKey = encryptionKey ?: return null
+        if (currentBytes != 0L) return null
+        val key = ByteArray(32).also { random.nextBytes(it) }
+        val header = JSONObject().put(SpoolCrypto.HEADER, SpoolCrypto.FORMAT)
+            .put(SpoolCrypto.KEY, Base64.getEncoder().encodeToString(SpoolCrypto.wrap(publicKey, key)))
+        val line = (header.toString() + "\n").toByteArray(Charsets.UTF_8)
+        out.write(line)
+        currentBytes += line.size
+        segmentKey = key
+        return key
+    }
+
+    private fun sealedLine(key: ByteArray, sequence: Long, plain: ByteArray): ByteArray {
+        val sealed = SpoolCrypto.seal(key, sequence, plain, random)
+        val envelope = JSONObject().put("seq", sequence)
+            .put(SpoolCrypto.SEG, firstSequence(current).toString())
+            .put(SpoolCrypto.ENC, Base64.getEncoder().encodeToString(sealed))
+        return (envelope.toString() + "\n").toByteArray(Charsets.UTF_8)
+    }
+
+    /** The wrapped segment key on the first line of [file], or null when the segment is plain text. */
+    private fun headerKey(file: File): String? {
+        val line = runCatching { file.bufferedReader(Charsets.UTF_8).use { it.readLine() } }.getOrNull() ?: return null
+        val header = runCatching { JSONObject(line) }.getOrNull() ?: return null
+        if (header.optInt(SpoolCrypto.HEADER) != SpoolCrypto.FORMAT) return null
+        return header.optString(SpoolCrypto.KEY).takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -148,6 +222,7 @@ internal class EventSpool(
         val keptNames = kept.mapTo(HashSet()) { it.name }
         scanMarks.keys.retainAll(keptNames)
         val events = JSONArray()
+        val keys = JSONObject()
         var more = false
         scannedLines = 0
         for (file in kept) {
@@ -155,6 +230,7 @@ internal class EventSpool(
             val from = mark?.takeIf { it.offset <= file.length() && after >= it.consumedSeq }?.offset ?: 0L
             var pos = from
             var lastSeq = after
+            var sealed = false
             forEachLine(file, from) { line, end ->
                 scannedLines++
                 val event = runCatching { JSONObject(line) }.getOrNull()
@@ -174,15 +250,20 @@ internal class EventSpool(
                     return@forEachLine false
                 }
                 events.put(event)
+                if (event.has(SpoolCrypto.ENC)) sealed = true
                 lastSeq = seq
                 pos = end
                 true
             }
+            // Only the segments that sent at least one sealed event tell the app which wrapped key
+            // opens them; an old plain segment has none.
+            if (sealed) headerKey(file)?.let { keys.put(firstSequence(file).toString(), it) }
             scanMarks[file.name] = ScanMark(if (lastSeq > after) lastSeq else after, pos)
             if (more) break
         }
         val first = kept.firstOrNull()?.let(::firstSequence) ?: (seq + 1)
-        return JSONObject().put("epoch", epoch).put("events", events).put("last", seq).put("first", first).put("more", more)
+        return JSONObject().put("epoch", epoch).put("events", events).put("last", seq).put("first", first)
+            .put("more", more).put(SpoolCrypto.KEYS, keys)
     }
 
     /** Where the last page stopped in one segment: every line through [consumedSeq] was dealt with, up to byte [offset]. */

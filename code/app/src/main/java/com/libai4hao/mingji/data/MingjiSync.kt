@@ -4,6 +4,7 @@
 package com.libai4hao.mingji.data
 
 import com.libai4hao.mingji.probe.IProbeService
+import com.libai4hao.mingji.util.SpoolCrypto
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,6 +16,12 @@ class MingjiSync(
     private val elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val onFailure: (what: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
+
+    /**
+     * Opens events the monitor sealed with the app's public key. Null reads plain spools only (as
+     * the app did before the monitor had a key, and unit tests that do not exercise sealing).
+     */
+    var decoder: SpoolDecryptor? = null
 
     private var discreteRetryAfter = 0L
     private var countsRetryAfter = 0L
@@ -206,6 +213,8 @@ class MingjiSync(
                 val last = page.getLong("last")
                 val more = page.getBoolean("more")
                 val events = page.getJSONArray("events")
+                val pageKeys = page.optJSONObject(SpoolCrypto.KEYS) ?: JSONObject()
+                var sealFailureReported = false
                 // The spool answers from its start unless the cursor is one of its own epoch, inside its
                 // sequence. Only a cursor it honoured says which events were dropped before this read:
                 // with another epoch, or a record that never read this spool, the events before the first
@@ -233,19 +242,43 @@ class MingjiSync(
                             reportEventFailure(IllegalStateException("Invalid event sequence"))
                             continue
                         }
+                        // A sealed event is opened before anything reads its time. One that cannot be
+                        // opened (the app's key is gone, or the bytes were altered) is counted as lost
+                        // like events dropped from the spool, and the cursor moves past it.
+                        val plain: JSONObject
+                        if (event.has(SpoolCrypto.ENC)) {
+                            val opened = runCatching {
+                                checkNotNull(decoder) { "no key to open sealed monitor events" }.decode(event, pageKeys, sequence)
+                            }
+                            val decoded = opened.getOrNull()
+                            if (decoded == null) {
+                                if (cursorValid && sequence - after > 1L) lost += sequence - after - 1
+                                lost += 1
+                                if (lossTime == 0L) lossTime = System.currentTimeMillis()
+                                if (!sealFailureReported) {
+                                    sealFailureReported = true
+                                    reportEventFailure(opened.exceptionOrNull() ?: IllegalStateException("sealed event not readable"))
+                                }
+                                after = sequence
+                                continue
+                            }
+                            plain = decoded
+                        } else {
+                            plain = event
+                        }
                         // One bad event is reported and rolled back on its own; the cursor still moves
                         // past it so a poisoned spool entry cannot stall every later sync.
                         db.execSQL("SAVEPOINT event")
                         val error = runCatching {
                             if (cursorValid && sequence - after > 1L) {
                                 lost += sequence - after - 1
-                                if (lossTime == 0L) lossTime = event.getLong("t")
+                                if (lossTime == 0L) lossTime = plain.getLong("t")
                             }
                             // A uid the monitor could not resolve names no app, so no rule about one can
                             // block what it recorded.
-                            val resolved = !event.has("uid") || event.getInt("uid") >= 0
-                            if (!resolved || !exclusions.blocksEvent(event)) {
-                                if (apply(db, event)) stored++
+                            val resolved = !plain.has("uid") || plain.getInt("uid") >= 0
+                            if (!resolved || !exclusions.blocksEvent(plain)) {
+                                if (apply(db, plain)) stored++
                             }
                         }.exceptionOrNull()
                         if (error == null) {

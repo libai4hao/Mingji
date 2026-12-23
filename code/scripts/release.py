@@ -10,20 +10,30 @@ a person uses for a hand download from docs/download-pages.json, so the manifest
 of the package actually uploaded rather than one frozen into the build; `sync-pages` writes the same
 pages into the manifest already committed to docs/ after a package is uploaded. `verify-published`
 re-checks the APK and manifest assets of a published release before they are copied to the mirror branch.
+`sign-manifest` writes the detached ECDSA P-256 signature of release.json with the offline key, and
+`verify-manifest` checks such a signature against the public keys built into the app; the signature is
+what lets a mirror carry the manifest safely, because the app trusts a manifest only with one.
 """
 from pathlib import Path
 import argparse
+import base64
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 GRADLE = "code/app/build.gradle.kts"
 DOWNLOAD_PAGES = "docs/download-pages.json"
 DOCS_MANIFEST = "docs/release.json"
+MANIFEST_KEYS = "code/app/src/main/assets/update/manifest_keys.json"
+MANIFEST_HEADER = "mingji-manifest-v1"
+MANIFEST_KEY_ID = "mingji-2026-12"
+KEY_ID = re.compile(r"[A-Za-z0-9._-]+")
 SEMVER = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?')
 
 
@@ -176,6 +186,94 @@ def verify_published(tag, manifest, apk, trusted=None):
     return data
 
 
+def sign_manifest(manifest, signature=None, key=None, key_id=None):
+    """Signs the exact bytes of [manifest] with the offline ECDSA P-256 key and writes the signature file.
+
+    The key is a PKCS#8 PEM file (never committed); the signature is text so it can sit next to the
+    manifest in a release asset or a mirror branch: header, key id, Base64 of the DER signature.
+    """
+    manifest = Path(manifest)
+    signature = Path(signature) if signature else manifest.with_name(manifest.name + ".sig")
+    key_id = (key_id or os.environ.get("MANIFEST_SIGNING_KEY_ID", "").strip() or MANIFEST_KEY_ID)
+    if not KEY_ID.fullmatch(key_id):
+        raise ValueError(f"manifest key id {key_id!r} must use letters, digits, dots, dashes or underscores")
+    if key is None or not Path(key).is_file():
+        raise ValueError("a manifest signing key PEM is required")
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = Path(tmp) / "signature.der"
+        subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key), "-out", str(raw), str(manifest)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        encoded = base64.b64encode(raw.read_bytes()).decode("ascii")
+    signature.write_text(f"{MANIFEST_HEADER}\n{key_id}\n{encoded}\n", encoding="utf-8")
+    return key_id
+
+
+def parse_manifest_signature(text):
+    """The key id and raw signature of a signature file; anything malformed is refused."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) != 3 or lines[0] != MANIFEST_HEADER:
+        raise ValueError("signature is not a mingji manifest signature")
+    key_id = lines[1]
+    if not KEY_ID.fullmatch(key_id):
+        raise ValueError(f"signature names an invalid key id {key_id!r}")
+    try:
+        raw = base64.b64decode(lines[2], validate=True)
+    except ValueError as exc:
+        raise ValueError("signature payload is not Base64") from exc
+    if not raw:
+        raise ValueError("signature payload is empty")
+    return key_id, raw
+
+
+def load_manifest_keys(path):
+    """The public keys built into the app, as key id -> Base64 X.509 SubjectPublicKeyInfo."""
+    path = Path(path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    entries = data.get("keys") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError(f"{path.name} needs a keys list")
+    keys = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError(f"{path.name}: every key must be an object")
+        key_id = str(entry.get("id", "")).strip()
+        public_key = str(entry.get("public_key", "")).strip()
+        if not KEY_ID.fullmatch(key_id) or not public_key:
+            raise ValueError(f"{path.name}: a key needs an id and a public_key")
+        if key_id in keys:
+            raise ValueError(f"{path.name}: duplicate key id {key_id}")
+        keys[key_id] = public_key
+    if not keys:
+        raise ValueError(f"{path.name}: no trusted manifest key")
+    return keys
+
+
+def verify_manifest(manifest, signature, keys_path):
+    """Verifies a manifest's detached signature against the public keys built into the app."""
+    key_id, raw = parse_manifest_signature(Path(signature).read_text(encoding="utf-8"))
+    keys = load_manifest_keys(keys_path)
+    if key_id not in keys:
+        raise ValueError(f"manifest is signed with unknown key id {key_id!r}")
+    try:
+        der = base64.b64decode(keys[key_id], validate=True)
+    except ValueError as exc:
+        raise ValueError(f"public key {key_id!r} is not Base64") from exc
+    body = base64.b64encode(der).decode("ascii")
+    pem = "-----BEGIN PUBLIC KEY-----\n" + "\n".join(body[i:i + 64] for i in range(0, len(body), 64)) + \
+          "\n-----END PUBLIC KEY-----\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        public = Path(tmp) / "public.pem"
+        signed = Path(tmp) / "signature.der"
+        public.write_text(pem, encoding="ascii")
+        signed.write_bytes(raw)
+        result = subprocess.run(
+            ["openssl", "dgst", "-sha256", "-verify", str(public), "-signature", str(signed), str(manifest)],
+            capture_output=True, text=True)
+        if result.returncode != 0:
+            raise ValueError(f"manifest signature does not verify with key {key_id!r}")
+    return key_id
+
+
 def file_digest(path):
     hasher = hashlib.sha256()
     with path.open('rb') as stream:
@@ -232,8 +330,25 @@ def main():
     published.add_argument('--trusted', type=Path, help='published manifest whose package and signing identity must not change')
     sync = sub.add_parser('sync-pages')
     sync.add_argument('--manifest', type=Path, default=ROOT / DOCS_MANIFEST)
+    sync.add_argument('--key', type=Path, help='offline signing key; required to re-sign when a signature file exists')
+    sync.add_argument('--key-id', help=f'signature key id (default: MANIFEST_SIGNING_KEY_ID or {MANIFEST_KEY_ID})')
+    sign = sub.add_parser('sign-manifest')
+    sign.add_argument('--manifest', type=Path, required=True)
+    sign.add_argument('--signature', type=Path, help='signature file to write (default: manifest path + .sig)')
+    sign.add_argument('--key', type=Path, required=True, help='offline PKCS#8 PEM signing key')
+    sign.add_argument('--key-id', help=f'signature key id (default: MANIFEST_SIGNING_KEY_ID or {MANIFEST_KEY_ID})')
+    verify_manifest_parser = sub.add_parser('verify-manifest')
+    verify_manifest_parser.add_argument('--manifest', type=Path, required=True)
+    verify_manifest_parser.add_argument('--signature', type=Path, required=True)
+    verify_manifest_parser.add_argument('--keys', type=Path, default=ROOT / MANIFEST_KEYS)
     args = parser.parse_args()
-    if args.command == 'check-body':
+    if args.command == 'sign-manifest':
+        key_id = sign_manifest(args.manifest, args.signature, args.key, args.key_id)
+        print(f'Signed manifest with key {key_id}')
+    elif args.command == 'verify-manifest':
+        key_id = verify_manifest(args.manifest, args.signature, args.keys)
+        print(f'Manifest signature verified with key {key_id}')
+    elif args.command == 'check-body':
         check_release_body(sys.stdin.read())
         print('Release body has Chinese then English bullets')
     elif args.command == 'notice':
@@ -250,6 +365,11 @@ def main():
         else:
             manifest.pop('download_pages', None)
         manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+        signature_path = manifest_path.with_name(manifest_path.name + '.sig')
+        if args.key is not None:
+            sign_manifest(manifest_path, signature_path, args.key, args.key_id)
+        elif signature_path.exists():
+            raise SystemExit(f'{signature_path.name} exists and the manifest changed: pass --key to re-sign it')
         print(f'Wrote {len(pages)} download page(s) into {manifest_path.name} for {manifest.get("version_name")}')
     elif args.command == 'identity':
         data, notes = tagged_identity(args.tag)

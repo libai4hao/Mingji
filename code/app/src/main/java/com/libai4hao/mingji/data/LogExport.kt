@@ -148,6 +148,13 @@ class LogExport(
             csv("raw/expectations.csv", listOf("package", "item", "marked_at")) { emit ->
                 store.expectations().forEach { e -> emit(listOf(e.pkg, e.item, Csv.time(e.createdAt))) }
             }
+            // Per-day totals kept by local date for up to 180 days, beyond the detail window: trend only.
+            csv("raw/daily_counts.csv", listOf("day", "uid", "package", "category", "count", "denied", "background", "last_time")) { emit ->
+                val fromDay = DailyAgg.dayOf(from - DailyAgg.KEEP_DAYS * DailyAgg.DAY_MS)
+                store.dailyCounts(fromDay, DailyAgg.dayOf(to), uid, only?.pkg).forEach { r ->
+                    emit(listOf(r.day, r.uid, r.pkg, r.category, r.count, r.denied, r.background, Csv.time(r.lastT)))
+                }
+            }
             csv("raw/accesses.csv", listOf("time", "time_ms", "end_time", "op", "uid", "package", "attribution", "count", "state",
                 "screen_on", "result", "proxied", "source")) { emit ->
                 store.forEachAccess(from, to, uid) { a ->
@@ -281,6 +288,9 @@ class LogExport(
             appendLine("system; `background` happened while the app was not in use; `process_starts` are times the system")
             appendLine("started one of its processes (reasons below and in raw/process_starts.csv); bytes are as the system")
             appendLine("counted them. Every row behind these numbers is in timeline.csv and raw/.")
+            appendLine("raw/daily_counts.csv holds per-day, per-app, per-category totals kept for up to 180 days by local")
+            appendLine("date, beyond the 30-day detail window. They are trend totals from Mingji's own records, not system")
+            appendLine("counts, and carry no times or evidence levels.")
             appendLine()
             appendLine("## How these numbers were seen")
             appendLine()
