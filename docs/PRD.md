@@ -251,7 +251,7 @@
 来自 2026-12-16 全仓复查、代码文档一致性检验与设计与定位 review 的未决项：
 
 1. 国内网络自动下载更新：评估 123 云盘直链权益或自建镜像，实现 `pan123` 解析器后再在 `Mirrors.PROVIDERS` 启用（需平台凭证/流量权益，当前阻塞在缺少凭证）。
-2. 真机回归（R12）：2026-12-16 已在 OnePlus PKG110（Android 17 / ColorOS）完成 `a5e2e52` 构建的首页健康行/关注折叠、图表范围、双开关整机卸载入口与确认影响卡片、未监测管理文案（`NO_MONITOR`）回归；真实整机卸载与 HyperOS/三星机型、Android 11 配对、清空历史/分时段计数、工作日/休息日连续监测仍待验证（清单见 COMPATIBILITY §5/§8）。2026-12-24 在 OnePlus PKG110（Android 17 / ColorOS，无线调试）上完成本批评审改动的真机走查：DB v15→v16 迁移与回填、`daily_agg`「更早趋势」卡、能力自检面板与监测卡摘要、协议 41 加密 spool 端到端解密入库、可分享导出入口（未实际导出）；处理之后、符合预期、更新后变化与带签名清单的更新检查尚未在真机走查，见 COMPATIBILITY §11。
+2. 真机回归（R12）：2026-12-16 已在 OnePlus PKG110（Android 17 / ColorOS）完成 `a5e2e52` 构建的首页健康行/关注折叠、图表范围、双开关整机卸载入口与确认影响卡片、未监测管理文案（`NO_MONITOR`）回归；真实整机卸载与 HyperOS/三星机型、Android 11 配对、清空历史/分时段计数、工作日/休息日连续监测仍待验证（清单见 COMPATIBILITY §5/§8）。2026-12-24 在 OnePlus PKG110（Android 17 / ColorOS，无线调试）上完成本批评审改动的真机走查：DB v15→v16 迁移与回填、`daily_agg`「更早趋势」卡、能力自检面板与监测卡摘要、协议 41 加密 spool 端到端解密入库、协议 39→41 监测中覆盖安装（探针自动重启、会话不中断）、可分享导出实际导出并核对脱敏；处理之后、符合预期、更新后变化与带签名清单的更新检查尚未在真机走查，见 COMPATIBILITY §11。
 3. 持续重构：同步状态、生命周期与通知运行时状态已分别由 `MonitorSyncState`、`MonitorLifecycle` 持有，启动/恢复/停止编排在 `MonitorSessionFlow`，报告重建与通知展示分别在 `MonitorReportFlow`、`MonitorNoticeFlow`，Controller 已退化为组合根；后续新增纯判定继续配单测；`AirModePairingManager` 按 ARCHITECTURE 第 8 节已停在 `AdbConnectAttempt` 边界（配对执行与状态机耦合过紧），不再强拆。
 4. 长期归档：按第 11 节评估结论，暂不开发；若推进，先做导出 ZIP 的只读查看器。
 5. 报告增量汇总（4-D）：已完成 `daily_agg` 按天×应用×类别汇总表（v16，入库累加、180 天保留、旧库回填、导出 `raw/daily_counts.csv`、首页「更早趋势（按天汇总）」卡，见 VIEW-12）；时间线分页与界面只重算当天仍在后续性能批次。

@@ -9,29 +9,34 @@ import com.libai4hao.mingji.data.DailyAgg
 import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.probe.MonitoringExclusions
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * In-memory [MingjiStorage] for controller flow tests. It keeps every record in lists, never touches
  * SQLite, and writes what happened into [journal] so a test can assert the order of storage effects.
+ * The collections are thread-safe because a controller refresh runs on an IO thread while a test
+ * reads the same rows, just as the real store is shared between threads.
  */
 class FakeMingjiStorage(override val exclusions: MonitoringExclusions = MonitoringExclusions()) : MingjiStorage {
-    val journal = mutableListOf<String>()
+    val journal = CopyOnWriteArrayList<String>()
 
-    val metaValues = mutableMapOf<String, Long>()
-    val accessRows = mutableListOf<MingjiStore.Access>()
-    val callRows = mutableListOf<MingjiStore.Call>()
-    val connectionRows = mutableListOf<MingjiStore.Connection>()
-    val lookupRows = mutableListOf<MingjiStore.Lookup>()
-    val processRows = mutableListOf<MingjiStore.ProcessStart>()
-    val monitorEvents = mutableListOf<MingjiStore.MonitorEvent>()
-    val userActionRows = mutableListOf<MingjiStore.UserAction>()
-    val packageEvents = mutableListOf<Triple<Long, Int, String>>()
-    val sessionRows = mutableListOf<MingjiStore.Session>()
-    var opCounts = emptyList<MingjiStore.OpCount>()
+    val metaValues: MutableMap<String, Long> = ConcurrentHashMap()
+    val accessRows = CopyOnWriteArrayList<MingjiStore.Access>()
+    val callRows = CopyOnWriteArrayList<MingjiStore.Call>()
+    val connectionRows = CopyOnWriteArrayList<MingjiStore.Connection>()
+    val lookupRows = CopyOnWriteArrayList<MingjiStore.Lookup>()
+    val processRows = CopyOnWriteArrayList<MingjiStore.ProcessStart>()
+    val monitorEvents = CopyOnWriteArrayList<MingjiStore.MonitorEvent>()
+    val userActionRows = CopyOnWriteArrayList<MingjiStore.UserAction>()
+    val packageEvents = CopyOnWriteArrayList<Triple<Long, Int, String>>()
+    val sessionRows = CopyOnWriteArrayList<MingjiStore.Session>()
+    @Volatile var opCounts = emptyList<MingjiStore.OpCount>()
         private set
-    var opSlots = emptyList<LongRange>()
+    @Volatile var opSlots = emptyList<LongRange>()
         private set
-    private var nextSessionId = 1L
+    private val nextSessionId = AtomicLong(1L)
 
     // Sync wraps its writes in a transaction on this handle; the fake ignores it.
     private val databaseHandle: SQLiteDatabase by lazy { SQLiteDatabase.create(null) }
@@ -48,7 +53,7 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
         userActionRows.removeAll { it.t < before }
     }
 
-    val dailyRows = mutableListOf<DailyAgg.Row>()
+    val dailyRows = CopyOnWriteArrayList<DailyAgg.Row>()
 
     override fun dailyCounts(fromDay: String, toDay: String, uid: Int?, pkg: String?): List<DailyAgg.Row> =
         dailyRows.filter {
@@ -105,7 +110,7 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
     override fun managementLogPage(limit: Int, offset: Int): List<MingjiStore.UserAction> =
         userActionRows.sortedByDescending { it.t }.drop(offset).take(limit)
 
-    val expectationRows = mutableListOf<MingjiStore.Expectation>()
+    val expectationRows = CopyOnWriteArrayList<MingjiStore.Expectation>()
 
     override fun expectations(): List<MingjiStore.Expectation> = expectationRows.toList()
 
@@ -115,8 +120,8 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
         } else expectationRows.removeAll { it.pkg == pkg && it.item == item }
     }
 
-    val baselineRows = mutableListOf<MingjiStore.UpdateBaseline>()
-    val noteRows = mutableListOf<MingjiStore.UpdateNote>()
+    val baselineRows = CopyOnWriteArrayList<MingjiStore.UpdateBaseline>()
+    val noteRows = CopyOnWriteArrayList<MingjiStore.UpdateNote>()
 
     override fun updateBaselines(): List<MingjiStore.UpdateBaseline> = baselineRows.toList()
 
@@ -134,7 +139,7 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
     }
 
     override fun startSession(t: Long): Long {
-        val id = nextSessionId++
+        val id = nextSessionId.getAndIncrement()
         sessionRows.add(0, MingjiStore.Session(id, t, null))
         journal += "startSession($id)"
         return id
