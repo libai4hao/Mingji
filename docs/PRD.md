@@ -1,7 +1,7 @@
 # 产品需求文档（PRD）· 明迹 Mingji
 
-- 适用版本：`0.17.1`（versionCode 43，个人分支 `libai4hao/Mingji`）
-- 口径日期：2026-12-22
+- 适用版本：`0.17.2`（versionCode 44，个人分支 `libai4hao/Mingji`）
+- 口径日期：2026-12-23
 - 口径来源：当前 `main` 代码、`README.md`、`CHANGELOG.md` 与 `docs/` 下既有设计文档。本文按当前实际行为反推需求，不包含虚构的路线图；若与代码不一致，以代码为准并同步修订本文。
 - 关联文档：[README](../README.md)（用户视角）、[ARCHITECTURE](ARCHITECTURE.md)（设计与不变量）、[DATA_MODEL](DATA_MODEL.md)（数据口径）、[COMPATIBILITY](COMPATIBILITY.md)（系统差异与未验证项）、[CODE_MAP](CODE_MAP.md)（代码落点）、[SECURITY](../SECURITY.md)（威胁模型）。
 
@@ -264,3 +264,4 @@
   - **B. 长期聚合归档**：按月保留类别/应用聚合趋势，不保留逐条记录。成本较低，但无法回答“具体哪一次、什么时候”，容易与主库口径混淆，不建议作为首选。
   - **C. 暂不开发**：维持 30 天窗口，在概览标明“最近 30 天，更早请导出归档”，并明确导出文件由用户自行保管。
 - **结论**：先采用 C；若后续收到明确的跨窗口回看需求，再按 A 立项，硬约束为“只读、不自动导入主库、格式版本与来源校验、不改变现有统计口径”，并与主库 `MingjiStore.VERSION` 分开管理。
+

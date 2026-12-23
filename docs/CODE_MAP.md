@@ -2,7 +2,7 @@
 
 本文是仓库的导航图：模块怎么分、一件事从系统到界面经过哪些文件、想改某个功能该从哪里入手。设计意图与不变量见 [ARCHITECTURE](ARCHITECTURE.md)，产品需求见 [PRD](PRD.md)，表与事件格式见 [DATA_MODEL](DATA_MODEL.md)，系统差异见 [COMPATIBILITY](COMPATIBILITY.md)，威胁模型见 [SECURITY](../SECURITY.md)，构建与提交约定见 [CONTRIBUTING](../CONTRIBUTING.md)。
 
-当前基线：版本 `0.17.1`（versionCode 43，协议版本 `ProbeProtocol.VERSION = 39`、数据库版本 `MingjiStore.VERSION = 14`）。
+当前基线：版本 `0.17.2`（versionCode 44，协议版本 `ProbeProtocol.VERSION = 39`、数据库版本 `MingjiStore.VERSION = 14`）。
 
 ## 1. 仓库总览
 
@@ -260,3 +260,4 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | [CHANGELOG](../CHANGELOG.md) | 各版本用户可见变化（含 `[Unreleased]`） |
 
 维护约定：新增模块、移动文件、改数据流或新增对外入口时，同步更新本文对应小节；架构级决策写 ADR；用户可见行为变化进 `CHANGELOG.md` 的 `[Unreleased]`。
+

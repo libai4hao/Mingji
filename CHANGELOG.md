@@ -4,9 +4,9 @@ Notable changes to Mingji, newest first. The English in-app update notes come fr
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.17.2] - 2026-12-23
 
-- Binder calls the kernel trace buffer dropped are now noted as a calls gap, so a quiet stretch is not read as no app having called anything.
+- Binder calls the kernel trace buffer dropped are now noted as a calls gap, so a quiet stretch is not read as no app having called anything. Losses are the per-CPU difference between the latest END snapshot and the first START snapshot, since the kernel counters are cumulative.
 - Domain recording runs its TCP retransmission timer only while a DNS-over-TCP connection is open, and rebuilds its tunnel right after a failed reader's wait ends instead of waiting for the next periodic check.
 - The monitor writes events to its spool with one write per event and without serializing each event twice, and an app that is not running is looked up again only after a short pause.
 - Starting monitoring rebuilds the report once after the first sync, and the running clock on the monitor card redraws only its own text.
@@ -22,6 +22,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - A throw in the DNS tunnel's TCP timeout tick no longer cancels that periodic task for the rest of the session.
 - A malformed or out-of-order event from the monitor is reported and rolled back on its own while later events on the page still sync, instead of stalling every later sync; a note that is already recorded no longer makes the whole sync fail, and a note is counted only when it was actually written.
 - A user action or package event the database did not write now raises instead of being taken for saved; the background paths that record them catch the failure and report it instead of crashing the app.
+- An event page that reports more rows without advancing its cursor (for example, only malformed entries) is now reported and retried on a later sync instead of looping forever.
 
 ## [0.17.1] - 2026-12-22
 

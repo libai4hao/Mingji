@@ -25,8 +25,8 @@ android {
         minSdk = 30
         targetSdk = 36
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 43
-        versionName = "0.17.1"
+        versionCode = 44
+        versionName = "0.17.2"
         buildConfigField("String", "REPOSITORY", "\"$repository\"")
         externalNativeBuild { cmake { targets += "mingji_shell" } }
     }
@@ -104,3 +104,4 @@ dependencies {
     testImplementation(libs.robolectric)
     robolectricAndroidRuntime(libs.robolectric.android.all)
 }
+
