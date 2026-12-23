@@ -20,7 +20,7 @@ object BinderCalls {
     /** [timestampNs] is the trace clock (boot time). [clientTid] is a thread id, not a process id. */
     data class Call(val timestampNs: Long, val clientTid: Int, val iface: String, val method: String)
 
-    data class Result(val calls: List<Call>, val watermarkNs: Long)
+    data class Result(val calls: List<Call>, val watermarkNs: Long, val ftraceLost: Long = 0L)
 
     // Android 11 leaves out the "AIDL::<lang>::" prefix: "<Interface>::<method>::cppServer".
     private val slice = Regex("^B\\|\\d+\\|(?:AIDL::\\w+::)?([A-Za-z0-9_.$]+)::(\\w+)::(server|cppServer)\\s*$")
@@ -43,7 +43,8 @@ object BinderCalls {
         val received = HashMap<Int, MutableList<Received>>()
         val allSlices = ArrayList<Slice>()
         var latest = watermarkNs
-        ProtoCursor.forEachFtraceEvent(trace) { event ->
+        var ftraceLost = 0L
+        fun readEvent(event: ProtoCursor) {
             var ts = 0L
             var tid = 0
             while (event.next()) {
@@ -81,6 +82,23 @@ object BinderCalls {
             }
             if (ts > latest) latest = ts
         }
+        // One pass over the trace: ftrace_stats sit beside the event bundles in each TracePacket, so
+        // the loss counters are read without scanning the whole trace a second time.
+        val packets = ProtoCursor(trace, 0, trace.size)
+        while (packets.next()) {
+            if (packets.field != 1 || !packets.isMessage) continue
+            val packet = packets.child()
+            while (packet.next()) {
+                when {
+                    packet.field == FTRACE_STATS && packet.isMessage ->
+                        ftraceLost += FtraceStats.lostInStats(packet.child())
+                    packet.field == 1 && packet.isMessage -> {
+                        val bundle = packet.child()
+                        while (bundle.next()) if (bundle.field == 2 && bundle.isMessage) readEvent(bundle.child())
+                    }
+                }
+            }
+        }
         received.values.forEach { list -> list.sortBy { it.timestampNs } }
         val claimed = HashSet<Long>()
         val calls = ArrayList<Call>()
@@ -101,8 +119,9 @@ object BinderCalls {
             val (iface, method) = providerOperation(t.toProc, t.code) ?: continue
             if (selected(iface, method)) calls += Call(t.timestampNs, t.clientTid, iface, method)
         }
-        return Result(calls.sortedBy { it.timestampNs }, latest)
+        return Result(calls.sortedBy { it.timestampNs }, latest, ftraceLost)
     }
 
+    private const val FTRACE_STATS = 34
     private const val MAX_DISPATCH_NS = 100_000_000L
 }

@@ -26,11 +26,16 @@ object FtraceStats {
     private fun lostInPacket(packet: ProtoCursor): Long {
         var lost = 0L
         while (packet.next()) {
-            if (packet.field != FTRACE_STATS || !packet.isMessage) continue
-            val stats = packet.child()
-            while (stats.next()) {
-                if (stats.field == CPU_STATS && stats.isMessage) lost += lostOnCpu(stats.child())
-            }
+            if (packet.field == FTRACE_STATS && packet.isMessage) lost += lostInStats(packet.child())
+        }
+        return lost
+    }
+
+    /** Lost events in one TracePacket's ftrace_stats, so callers already walking packets share the pass. */
+    internal fun lostInStats(stats: ProtoCursor): Long {
+        var lost = 0L
+        while (stats.next()) {
+            if (stats.field == CPU_STATS && stats.isMessage) lost += lostOnCpu(stats.child())
         }
         return lost
     }

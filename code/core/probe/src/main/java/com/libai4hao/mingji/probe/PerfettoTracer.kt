@@ -230,10 +230,6 @@ internal class PerfettoTracer(
     }
 
     private fun record(trace: ByteArray, startedAt: Long) {
-        // Kernel ring buffer overruns drop binder transactions before they reach the trace: the
-        // calls recorded stand, and the gap is noted where the calls stop, like any other break.
-        val lost = FtraceStats.lostEvents(trace)
-        if (lost > 0) markIncomplete("trace lost", IllegalStateException("ftrace lost $lost events"))
         if (packetsOn) {
             val packets = NetworkPackets.parse(trace, packetWatermarkNs)
             packetWatermarkNs = packets.watermarkNs
@@ -251,6 +247,11 @@ internal class PerfettoTracer(
                 if (host != null && operation != null) "$PROVIDER_PREFIX$host" to operation else null
             })
         watermarkNs = result.watermarkNs
+        // Kernel ring buffer overruns drop binder transactions before they reach the trace: the
+        // calls recorded stand, and the gap is noted where the calls stop, like any other break.
+        if (result.ftraceLost > 0) {
+            markIncomplete("trace lost", IllegalStateException("ftrace lost ${result.ftraceLost} events"))
+        }
         // Trace timestamps use the boot clock; convert once per trace.
         val offsetMs = System.currentTimeMillis() - SystemClock.elapsedRealtimeNanos() / 1_000_000
         // Thread ids are reused, so they are resolved afresh for every trace.
