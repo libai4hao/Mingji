@@ -207,12 +207,25 @@ class MonitorFlowTest {
             controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 1
         }
 
+        var deliverSecond = false
         fakeProbe.readEvents = { _, after, _ ->
-            if (after == 1L) eventPage(listOf(accessEvent(2, now - 1_000)), last = 2)
+            if (after == 1L && deliverSecond) eventPage(listOf(accessEvent(2, now - 1_000)), last = 2)
             else eventPage(emptyList(), last = after)
+        }
+        // Connecting the probe also starts a couple of one-off refreshes on the controller's scope.
+        // Let them finish (with nothing new to pull) before testing the scrolling gate, or one can
+        // pick up the second event and rebuild outside the live-refresh path.
+        var reads = fakeProbe.calls.count { it == "readEvents(1,1)" }
+        var quiet = 0
+        await("refreshes after connecting settle") {
+            val seen = fakeProbe.calls.count { it == "readEvents(1,1)" }
+            if (seen == reads) quiet++ else { reads = seen; quiet = 0 }
+            delay(50)
+            quiet >= 10
         }
         val owner = Any()
         controller.timelineScrolling(owner, true)
+        deliverSecond = true
         await("second event pulled into storage") {
             // The previous live refresh may still be releasing the sync lock.
             controller.refreshLive()

@@ -11,7 +11,8 @@ import java.lang.reflect.Proxy
  * records every call in order, and leaves everything not scripted at an empty, harmless answer.
  */
 class FakeProbe {
-    val calls = mutableListOf<String>()
+    /** Written by whichever thread the controller calls on; read while background refreshes run. */
+    val calls: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
 
     var managePackage: (action: String, pkg: String, identity: String, keepData: Boolean, resetUpdates: Boolean) -> String? =
         { _, _, _, _, _ -> """{"ok":true,"output":"done","running":false}""" }
