@@ -211,6 +211,18 @@ class MingjiSyncTest {
         assertEquals(NOW + 1_000, store.accesses(0, Long.MAX_VALUE).single().t)
     }
 
+    @Test fun aPageWithOnlyPoisonEntriesAndMoreTrueIsReportedInsteadOfRepeatingForever() {
+        knownPosition(seq = 1)
+        val reported = mutableListOf<String>()
+        val syncing = MingjiSync(store, rules) { what, _ -> reported += what }
+        val events = JSONArray().put("not an object").put(accessEvent(2).apply { remove("seq") })
+        val page = JSONObject().put("epoch", EPOCH).put("first", 1L).put("last", 3L).put("more", true).put("events", events).toString()
+        assertEquals(0, syncing.pullEvents(FakeProbe(page)))
+        assertTrue(reported.any { it == "monitor events not read" })
+        assertEquals(1L, store.meta("event_seq"))
+        assertTrue(store.accesses(0, Long.MAX_VALUE).isEmpty())
+    }
+
     @Test fun anEventWhoseUidIsUnknownIsKeptEvenWhenRulesExist() {
         policy.value = MonitoringExclusions(listOf(MonitoringExclusions.Rule(PKG, UID, 0)))
         // A caller the monitor could not resolve names no app, so no rule about one can hide it.

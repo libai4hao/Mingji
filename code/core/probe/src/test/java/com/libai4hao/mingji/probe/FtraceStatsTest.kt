@@ -9,7 +9,7 @@ import org.junit.Test
 /** Lost ftrace events read from the Perfetto stats packets of a trace. */
 class FtraceStatsTest {
     @Test fun aTraceWhoseCpuStatsReportNoLossCountsNone() {
-        assertEquals(0L, FtraceStats.lostEvents(trace(cpuStats(cpu = 0, overrun = 0, dropped = 0))))
+        assertEquals(0L, FtraceStats.lostEvents(trace(stats(cpuStats(cpu = 0, overrun = 0, dropped = 0)))))
     }
 
     @Test fun overrunsAndDroppedEventsOnEveryCpuAreAddedUp() {
@@ -26,7 +26,29 @@ class FtraceStatsTest {
         assertEquals(5L, FtraceStats.lostEvents(trace(unrelated + stats(cpuStats(cpu = 3, overrun = 5)))))
     }
 
-    private fun stats(cpuStats: ByteArray) = message(34, cpuStats)
+    @Test fun lossesAreTheDifferenceBetweenStartAndEndSnapshots() {
+        val start = stats(cpuStats(cpu = 0, overrun = 5, dropped = 2), phase = 1)
+        val end = stats(cpuStats(cpu = 0, overrun = 8, dropped = 3), phase = 2)
+        assertEquals(4L, FtraceStats.lostEvents(trace(start + end)))
+    }
+
+    @Test fun theLatestEndSnapshotIsComparedWithTheFirstStart() {
+        val start = stats(cpuStats(cpu = 0, overrun = 10), phase = 1)
+        val firstFlush = stats(cpuStats(cpu = 0, overrun = 12), phase = 2)
+        val lastFlush = stats(cpuStats(cpu = 0, overrun = 18), phase = 2)
+        assertEquals(8L, FtraceStats.lostEvents(trace(start + firstFlush + lastFlush)))
+    }
+
+    @Test fun aResetCounterDoesNotMakeLostEventsNegative() {
+        val start = stats(cpuStats(cpu = 0, overrun = 5), phase = 1)
+        val end = stats(cpuStats(cpu = 0, overrun = 2), phase = 2)
+        assertEquals(0L, FtraceStats.lostEvents(trace(start + end)))
+    }
+
+    private fun stats(cpuStats: ByteArray, phase: Int? = null): ByteArray {
+        val phaseField = phase?.let { vint(1, it.toLong()) } ?: ByteArray(0)
+        return message(34, phaseField + cpuStats)
+    }
 
     private fun cpuStats(cpu: Long, overrun: Long = 0, commitOverrun: Long = 0, dropped: Long = 0): ByteArray =
         message(2, listOf(

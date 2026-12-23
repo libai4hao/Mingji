@@ -60,7 +60,7 @@ App 侧负责启动的类与入口：
 - 采集档位（`CollectionProfile`）分详细（默认，全部采集）、标准（关逐包字节，连接表 10 秒）、省电（再关调用跟踪，连接表 30 秒）；App 访问记录与连接表三档都采，只改探针 `configure` 的 `calls.enabled`、`network.intervalMs`、`network.packets`，协议不变。App 在会话开始与监测运行中切换档位时写 `profile` 通知（`reason` 为档位 id；未监测时切档只存设置，不写通知），它不参与覆盖与中断判定；`CollectionGaps` 按窗口前的最近一条 `profile` 与窗口内的通知判断该窗口是否缺调用跟踪或逐包字节，监测页与导出 `summary.md` 据此标明未采集。
 - 前台实时刷新只在有新记录、时间线未滚动且距上次重建不少于 15 秒与上次重建耗时的 19 倍时重建报告；后台通知更新只拉探针事件（`history=false`，不跑 dumpsys 系统访问记录与计数），且只有在拉到新事件或前台重建过报告时才重建会话报告。普通刷新先把探针 spool 拉到新事件就重建一次首屏，再读系统访问历史，历史有变化时再重建。
 - 屏幕状态由 `DisplayManager` 回调驱动，`ScreenStateWatch` 决定何时记录与下次轮询间隔：注册监听后每 30 秒兜底轮询一次，轮询发现监听漏掉的切换时补记并回落为每秒轮询；监听注册失败时同样按每秒轮询。
-- 跟踪的 ftrace 环形缓冲丢事件时（`FtraceStats` 读 `ftrace_stats` 的 overrun、commit_overrun、dropped_events，并入 `BinderCalls` 的同一次 proto 扫描），复用 `trace` 缺口同一通道写 note，调用记录保留、缺口如实标注；事件缓冲 `EventSpool` 常驻当前段的输出流、自记段长并以浅拷贝补 `seq`，每个事件一次写入、不再二次序列化；`readEvents` 分页由 `EventPage` 直接拼装 JSON，每个事件只序列化一次。
+- 跟踪的 ftrace 环形缓冲丢事件时（`FtraceStats` 读 `ftrace_stats` 的 overrun、commit_overrun、dropped_events，按各 CPU 的 END 快照减首个 START 快照得到本次跟踪的增量，并入 `BinderCalls` 的同一次 proto 扫描），复用 `trace` 缺口同一通道写 note，调用记录保留、缺口如实标注；事件缓冲 `EventSpool` 常驻当前段的输出流、自记段长并以浅拷贝补 `seq`，每个事件一次写入、不再二次序列化；`readEvents` 分页由 `EventPage` 直接拼装 JSON，每个事件只序列化一次。
 - 域名记录的 TCP 重传与超时定时器只在存在 TCP 连接时运行；读线程意外退出后的重建等待由显式延时任务在到期时触发，不依赖周期巡检。兜底网络复查的间隔跟随屏幕状态：亮屏每 5 秒、息屏每 30 秒重读非 VPN 网络与隐私策略；网络回调与默认网络回调仍是主路径，但回调延迟或丢失时，策略变化最迟会延后一个复查间隔生效（ADR 0007 的不降级保护仍由回调与复查共同承担）。
 
 ## 4. 数据流
@@ -171,3 +171,4 @@ MingjiStore（mingji.db）
 - 给人点的下载页（如必须浏览器执行脚本的网盘，或直接给 APK 的镜像页）不放进只跑自动解析的清单，而是独立列表：人工唯一维护处是 `docs/download-pages.json`，发布时由 `code/scripts/release.py verify-apk` 并入 `release.json` 的 `download_pages`；App 读到已发布清单后「关于」页与更新弹窗列出这些页面（更新弹窗显示“或从 <名称> 下载”），无清单缓存时退回 `assets/update/mirrors.json` 的 `downloadPages` 出厂兜底（只放本仓 Releases 页，不放会过期的单包地址）。
 - 镜像分支与缓存：草稿公开后 `Publish release mirror` 工作流把通过 `verify-apk` 的 `mingji.apk` 与 `release.json` 放进 `release-assets` 分支的同一个提交，一次推送后清理 jsDelivr 上两个地址的缓存，清单与包体不会各自停在不同版本；同时把同一份清单提交到 `docs/release.json`（仓库内快照）并用 `check_repository.py --generated` 核对契约。App 的更新清单只从 GitHub Release 读取，镜像分支上的 `release.json` 仅随工作流同步、不被 App 读取。换下载页后用 `release.py sync-pages` 回填 `docs/release.json`，`gh release upload vX.Y.Z docs/release.json --clobber` 覆盖 release 资产，再触发同工作流刷新镜像分支与缓存，否则仅剩 GitHub 兜底的网络会拿到旧清单。包体下载优先使用 `mirrors.json` 里的 jsDelivr 镜像地址（`release-assets` 分支的稳定 `mingji.apk`），失败后回退清单中的 GitHub 资产；下载中断后同一次下载的重试用 `Range` 续传（全部来源与重试都失败则清除部分文件），完整文件仍按大小、SHA-256、包名、版本与签名校验。
 - 契约保护：`check_repository.py` 校验 `docs/release.json` 的 `tag`/`apk` 命名、`download_pages` 与 `docs/download-pages.json` 逐项一致（提示运行 `release.py sync-pages`），以及 `README.md` 与 `docs/readme/README.en.md` 中的手动下载链接与 `docs/download-pages.json` 一致。
+

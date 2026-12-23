@@ -217,6 +217,7 @@ class MingjiSync(
                 val db = store.database()
                 db.beginTransaction()
                 try {
+                    val pageAfter = after
                     var lost = 0L
                     var lossTime = 0L
                     for (i in 0 until events.length()) {
@@ -256,6 +257,9 @@ class MingjiSync(
                         }
                         after = sequence
                     }
+                    // A page that asks for another one without advancing the cursor would repeat forever
+                    // (for example, only poison entries and "more": true). Report it and retry on a later sync.
+                    check(!more || after != pageAfter) { "Monitor event page made no progress" }
                     if (!more && last > after) {
                         if (cursorValid) lost += last - after
                         after = last

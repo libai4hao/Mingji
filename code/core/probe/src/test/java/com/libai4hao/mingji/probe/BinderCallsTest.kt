@@ -17,6 +17,14 @@ class BinderCallsTest {
         assertTrue(result.calls.isEmpty())
     }
 
+    @Test fun lostFtraceEventsUseTheStartAndEndSnapshots() {
+        val start = message(34, vint(1, 1) + message(2, vint(3, 4)))
+        val end = message(34, vint(1, 2) + message(2, vint(3, 7)))
+        val packet = message(1, start + end)
+        val result = BinderCalls.parse(packet, 0L, selected = { _, _ -> false })
+        assertEquals(3L, result.ftraceLost)
+    }
+
     private fun vint(field: Int, value: Long) = varint(((field shl 3) or 0).toLong()) + varint(value)
 
     private fun message(field: Int, body: ByteArray) =

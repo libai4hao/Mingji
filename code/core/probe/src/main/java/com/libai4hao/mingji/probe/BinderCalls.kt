@@ -43,7 +43,7 @@ object BinderCalls {
         val received = HashMap<Int, MutableList<Received>>()
         val allSlices = ArrayList<Slice>()
         var latest = watermarkNs
-        var ftraceLost = 0L
+        val ftraceStats = FtraceStats.Collector()
         fun readEvent(event: ProtoCursor) {
             var ts = 0L
             var tid = 0
@@ -91,7 +91,7 @@ object BinderCalls {
             while (packet.next()) {
                 when {
                     packet.field == FTRACE_STATS && packet.isMessage ->
-                        ftraceLost += FtraceStats.lostInStats(packet.child())
+                        ftraceStats.addStats(packet.child())
                     packet.field == 1 && packet.isMessage -> {
                         val bundle = packet.child()
                         while (bundle.next()) if (bundle.field == 2 && bundle.isMessage) readEvent(bundle.child())
@@ -119,7 +119,7 @@ object BinderCalls {
             val (iface, method) = providerOperation(t.toProc, t.code) ?: continue
             if (selected(iface, method)) calls += Call(t.timestampNs, t.clientTid, iface, method)
         }
-        return Result(calls.sortedBy { it.timestampNs }, latest, ftraceLost)
+        return Result(calls.sortedBy { it.timestampNs }, latest, ftraceStats.lost())
     }
 
     private const val FTRACE_STATS = 34
