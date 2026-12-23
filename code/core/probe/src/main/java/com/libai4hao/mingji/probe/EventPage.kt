@@ -1,0 +1,39 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.libai4hao.mingji.probe
+
+import org.json.JSONObject
+
+/**
+ * Builds the JSON answer of `readEvents` directly from the spool page, serializing each event once
+ * instead of turning the page and its kept events into JSON twice.
+ */
+object EventPage {
+    fun encode(page: JSONObject, maxChars: Int): String {
+        val events = page.getJSONArray("events")
+        // The events left out are read with the next request, which "more" says; a page cut short is
+        // still one the app continues from. The first event goes in whatever its size.
+        val kept = StringBuilder()
+        var chars = 0
+        var more = page.optBoolean("more")
+        for (i in 0 until events.length()) {
+            val event = events.getJSONObject(i).toString()
+            val size = event.length + 1
+            if (kept.isNotEmpty() && chars + size > maxChars) {
+                more = true
+                break
+            }
+            if (kept.isNotEmpty()) kept.append(',')
+            kept.append(event)
+            chars += size
+        }
+        return buildString(kept.length + 64) {
+            append("{\"epoch\":").append(page.getLong("epoch"))
+            append(",\"events\":[").append(kept).append(']')
+            append(",\"last\":").append(page.getLong("last"))
+            append(",\"first\":").append(page.getLong("first"))
+            append(",\"more\":").append(more).append('}')
+        }
+    }
+}

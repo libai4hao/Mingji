@@ -132,22 +132,7 @@ internal class ProbeService(
     override fun readEvents(epoch: Long, afterSeq: Long, max: Int): String {
         enforceOwner()
         val page = spool.read(epoch, afterSeq, max.coerceIn(1, MAX_EVENTS_PER_READ))
-        val events = page.getJSONArray("events")
-        // The events left out are read with the next request, which "more" says; a page cut short is
-        // still one the app continues from. The first event goes in whatever its size.
-        val kept = JSONArray()
-        var chars = 0
-        for (i in 0 until events.length()) {
-            val event = events.getJSONObject(i)
-            val size = event.toString().length + 1
-            if (kept.length() > 0 && chars + size > MAX_PAGE_CHARS) {
-                page.put("more", true)
-                break
-            }
-            chars += size
-            kept.put(event)
-        }
-        return page.put("events", kept).toString()
+        return EventPage.encode(page, MAX_PAGE_CHARS)
     }
 
     private data class DiscreteSnapshot(val from: Long, val rows: List<JSONObject>)
