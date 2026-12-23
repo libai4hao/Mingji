@@ -29,8 +29,8 @@ Mingji/
 
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
-| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，550 例 |
-| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，216 例 |
+| `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，551 例 |
+| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲、应用管理执行与回读 | `src/test`，220 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，126 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：尽力而为的 `ignoringFailure`（普通与接收者两种形式） | `src/test`，2 例 |
 
@@ -126,7 +126,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 分组 | 文件与职责 |
 |---|---|
 | 存储 | `MingjiStore.kt`（SQLite 表结构 v14、迁移、查询、写入、清理，实现 `MingjiStorage`；打开前把更新版本的库文件连同 WAL 等以移动日志方式改名为 `mingji.db.kept-vN`，`onDowngrade` 不再清表，无法安全移开时抛 `DatabaseUnavailableException`，`MingjiApp` 停用控制器并在界面显示无法打开记录的说明页；成功移开后记住旧库文件名，记录打开后弹窗提示一次旧记录仍保留）；`MingjiStorage.kt`（控制器、同步、报告与导出使用的存储接口，测试用内存假实现驱动流程）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
-| 同步 | `MingjiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；系统逐条历史分页区分成功／不支持／失败／不完整，失败保留读取时间重试并上报诊断，不支持则不再请求；分时段计数写入；`syncHistory` 可单独同步系统历史，供刷新先显示 spool 新事件） |
+| 同步 | `MingjiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；损坏或乱序事件单条上报并回滚，同页其余事件继续同步，`more=true` 但游标未前进时上报并保留游标待下次重试；系统逐条历史分页区分成功／不支持／失败／不完整，失败保留读取时间重试并上报诊断，不支持则不再请求；分时段计数写入；`syncHistory` 可单独同步系统历史，供刷新先显示 spool 新事件） |
 | 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace/proc 缺口判定；`profile` 与 `epoch` 通知不参与判定；缺口只单独计数，不扣时长；健康行优先显示真实中断）；`CollectionGaps.kt`（按窗口前的最近一条 `profile` 通知与窗口内的通知，判断该窗口是否缺调用跟踪、逐包字节）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
 | 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配，按采集档位生成探针配置）；`CollectionProfile.kt`（采集档位：详细/标准/省电，决定调用跟踪、逐包字节与连接表间隔）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |
 | 证据 | `Evidence.kt`（四档 `reported`/`inferred`/`partial`/`unobserved` 与界面/导出口径） |
@@ -167,7 +167,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 入口与协议 | `ProbeMain.kt`（`app_process` 入口：校验 uid=2000 与包名、写 `start`/`alive`/`stop`，启动/监督各采集器；`watchReoffer` 收到 reoffer 时清旧附件重新 offer；APK 切换退出前调用 `eventLog.dismiss()`）；`ProbeService.kt`（`IProbeService` 实现：读事件/历史/包信息、配置、诊断，以及应用管理与恢复动作；`enforceOwner()` 校验调用 UID，`attach` 时以 shell UID 单向回调 App 令牌 `TOKEN_HELLO`，附件状态由 `Attachment` 单独维护；`reinstall` 用 `commitVerdict` 区分已生效/未生效/未确认）；`ProbeProtocol.kt`（`VERSION`、常量、`isPackageName`、`isMonitorGreeting`）；`ProbeLaunch.kt`（App 侧启动/停止 shell 命令与 `umask 077`、`chmod 700`）；`ProbeClient.kt`（App 侧校验并接收探针 Binder，含一次性 `AppToken`） |
 | 事件缓冲 | `EventSpool.kt`（`/data/local/tmp/<包名>` 下按序号分段追加（当前段保留常驻输出流、自记段长，浅拷贝事件补 `seq`）、分页读取（每段缓存上次消费序号与字节偏移，游标回退时从头重扫）、裁剪、epoch）；`EventPage.kt`（`readEvents` 分页 JSON 直接拼装，每个事件只序列化一次） |
 | AppOps 采集 | `AccessWatcher.kt`（约 5 秒轮询 AppOps，观察在其他应用上的权限使用）；`AccessPolls.kt`（无法观察时用前后快照差分推断新访问）；`AppAccess.kt`（应用管理的权限/app-op/防火墙/后台限制读写与回读）；`DiscreteHistory.kt`（Android 11 的 `--include-discrete` 读取）；`AppOpsHistory.kt` / `AppOpsHistoryTable.kt`（分时段历史计数解析与分页） |
-| 跟踪采集 | `PerfettoTracer.kt`（连续 Perfetto 会话、停止时以 SIGTERM 让当前会话提前落盘、失败或内核缓冲丢事件时写 `trace` 通知）；`FtraceStats.kt`（从 trace 的 `ftrace_stats` 统计 overrun/commit_overrun/dropped_events）；`BinderCalls.kt`（从 trace 提取 AIDL 调用与线程）；`NetworkPackets.kt`（Android 14+ 包元数据聚合为连接字节数） |
+| 跟踪采集 | `PerfettoTracer.kt`（连续 Perfetto 会话、停止时以 SIGTERM 让当前会话提前落盘、失败或内核缓冲丢事件时写 `trace` 通知）；`FtraceStats.kt`（`Collector` 按 CPU 保存首个 START 与最新 END 快照，从 trace 的 `ftrace_stats` 取 overrun/commit_overrun/dropped_events 的 END−START 增量）；`BinderCalls.kt`（从 trace 提取 AIDL 调用与线程，并在同一次 proto 扫描中读取 ftrace 丢事件）；`NetworkPackets.kt`（Android 14+ 包元数据聚合为连接字节数） |
 | 连接与进程 | `ConnectionWatcher.kt`（内核 socket 表快照，默认 5 秒，可配 2–60 秒）；`ProcNet.kt`（`/proc/net` 解析）；`ProcessTreeScan.kt`；`EventLogWatcher.kt`（阻塞 logcat 读进程启动与原因；意外结束写 `proc` 缺口 note（60 秒节流）并等待 30 秒重启，计划内退出用 `dismiss()` 不记缺口）；`UidStates.kt` / `StateHistory.kt` / `ScreenStateWatch.kt`（事件时刻的进程重要性/屏幕状态；屏幕切换优先显示回调，兜底 30 秒轮询，漏报回落每秒；进程列表按 2 秒缓存，不在运行的 uid 重查间隔至少 500 ms）；`ObservationBucket.kt`（相同状态下重复观察合并） |
 | 辅助 | `LocationProviders.kt`、`MonitoringExclusions.kt`（白名单共享格式）、`Shell.kt`（输出上限可按调用指定）、`ShellContext.kt`（shell 身份 Context/AttributionSource）、`DumpText.kt`、`ProtoCursor.kt`、`ParseFailures.kt`（解析失败计数，进 `diagnostics()` 的 `parseFailures`） |
 | 应用管理与恢复 | `PackageDump.kt`（`dumpsys package` 解析）、`PackageApks.kt`（安装 APK 列表与身份令牌，流式导出备份）、`PackageInventory.kt`、`PackagePermissions.kt`、`PackageProtection.kt`（仅识别 ColorOS 两条拒绝原文）、`PackageEnabledChange.kt`（变更前后身份核对）、`UidStates.kt`、`SystemRemoval.kt`（`IPackageInstaller.uninstall` 反射实现所有用户卸载与移除更新，回落 `pm uninstall`）、`BackupIntegrity.kt`（备份包名/版本/签名/哈希校验） |
@@ -206,8 +206,8 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 文件 | 作用 |
 |---|---|
-| `code/scripts/check_repository.py` | 仓库契约检查：`version_errors`（AIDL 契约/协议版本、数据库版本与迁移步骤随改动递增）、`localization_errors`（中英字符串键对齐）、`rule_field_errors`（规则文件字段完整性）、`native_provenance_errors`（libadb 溯源哈希）、`readme_errors`（11 语言 README 标题与表格行数同中文版）、`readme_download_errors`（README 手动下载链接与 `docs/download-pages.json` 一致）、`manifest_errors`（`docs/release.json` 的 tag/apk 名及 `download_pages` 与 `docs/download-pages.json` 一致）、`repository_errors`（未跟踪被忽略文件） |
-| `code/scripts/test_repository.py` | 上述契约脚本的自测（13 例） |
+| `code/scripts/check_repository.py` | 仓库契约检查：`version_errors`（AIDL 契约/协议版本、数据库版本与迁移步骤随改动递增）、`localization_errors`（中英字符串键对齐）、`rule_field_errors`（规则文件字段完整性）、`native_provenance_errors`（libadb 溯源哈希）、`test_count_errors`（`@Test` 总数与文档口径一致）、`readme_errors`（11 语言 README 标题与表格行数同中文版）、`readme_download_errors`（README 手动下载链接与 `docs/download-pages.json` 一致）、`manifest_errors`（`docs/release.json` 的 tag/apk 名及 `download_pages` 与 `docs/download-pages.json` 一致）、`repository_errors`（未跟踪被忽略文件） |
+| `code/scripts/test_repository.py` | 上述契约脚本的自测（15 例） |
 | `code/scripts/release.py` | 发布工具：`identity --tag vX.Y.Z --output DIR`（校验 tag 与 Gradle versionName/versionCode 并生成两语说明）、`verify-apk`（校验签名 APK 的包名/版本/对齐/证书并写 `release.json`，并入 `docs/download-pages.json`）、`verify-published`（比对已发布 release 资产的 APK 与清单的大小/SHA-256）、`check-body`、`sync-pages`（把下载页回填到 `docs/release.json`） |
 | `code/scripts/test_release.py` | `release.py` 发布辅助函数的单测 |
 | `code/gradle/libs.versions.toml` | 依赖版本目录（Compose、Kotlin、AGP、Robolectric、Conscrypt/Shizuku 等） |
