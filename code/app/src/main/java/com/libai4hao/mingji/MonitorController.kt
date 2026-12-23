@@ -1036,12 +1036,23 @@ class MonitorController(
     fun refresh() {
         scope.launch(Dispatchers.IO) {
             syncState.withLock {
-                probeService()?.let { service ->
+                val service = probeService()
+                if (service == null) {
+                    reportFlow.rebuild()
+                } else {
                     configure(service)
-                    runCatching { sync.sync(service) }.onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
+                    // Show what the monitor recorded before reading the phone's own history, which can
+                    // page through days of access records: the first screen should not wait for it.
+                    val events = runCatching { sync.pullEvents(service) > 0 }
+                        .onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
+                        .getOrDefault(false)
                     reportFlow.refreshLocationProviders(service)
+                    if (events) reportFlow.rebuild()
+                    val history = runCatching { sync.syncHistory(service) }
+                        .onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
+                        .getOrDefault(false)
+                    if (history || !events) reportFlow.rebuild()
                 }
-                reportFlow.rebuild()
             }
             checkFreezes()
         }

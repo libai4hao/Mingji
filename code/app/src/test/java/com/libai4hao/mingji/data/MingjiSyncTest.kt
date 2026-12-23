@@ -75,6 +75,22 @@ class MingjiSyncTest {
         assertEquals(NOW, store.meta("system_counts_read_at"))
     }
 
+    @Test fun historySyncReadsTheSystemsRecordsWithoutPullingEvents() {
+        var discreteReads = 0
+        var countReads = 0
+        val syncing = MingjiSync(store, rules, { 1_000L })
+        val probe = FakeProbe(page(last = 1, events = listOf(accessEvent(1, NOW))))
+        probe.discrete = { _, offset, _ -> discreteReads++; discreteStatus("ok", offset) }
+        probe.counts = { countReads++; countsPage() }
+        syncing.syncHistory(probe, now = NOW)
+        assertEquals(0, probe.eventReads)
+        assertTrue(store.accesses(0, NOW + MINUTE).isEmpty())
+        assertEquals(1, discreteReads)
+        assertEquals(1, countReads)
+        assertEquals(NOW, store.meta("system_access_read_at"))
+        assertEquals(NOW, store.meta("system_counts_read_at"))
+    }
+
     @Test fun aGapAfterAPositionReadFromTheSameSpoolIsRecordedAsLost() {
         // This record read up to 2, and the same spool now holds 5 onward: 3 and 4 were dropped.
         knownPosition(seq = 2)
@@ -428,9 +444,11 @@ class MingjiSyncTest {
         var discrete: (Long, Int, Int) -> String = { _, offset, _ ->
             JSONObject().put("status", "ok").put("events", JSONArray()).put("next", offset).put("more", false).toString()
         }
+        var eventReads = 0
         /** Thrown by every read of the spool instead of an answer. */
         var broken: Throwable? = null
         override fun readEvents(epoch: Long, afterSeq: Long, max: Int): String {
+            eventReads++
             broken?.let { throw it }
             return if (pages.isEmpty()) emptyPage(epoch, afterSeq) else pages.removeAt(0)
         }

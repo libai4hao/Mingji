@@ -32,6 +32,12 @@ class MingjiSync(
             .onFailure { android.util.Log.w(TAG, "monitor events not read", it); onFailure("monitor events not read", it) }
             .getOrDefault(false)
         if (!history) return changed
+        return syncHistory(service, now) || changed
+    }
+
+    /** Reads only the system's own access record and counts; the monitor's spool is left as read. */
+    fun syncHistory(service: IProbeService, now: Long = System.currentTimeMillis()): Boolean {
+        var changed = false
         val nowElapsed = elapsed()
         // A phone whose dump has no discrete history is not asked again: the flag is kept in the
         // record, so every later sync skips the read instead of asking again on every retry.
