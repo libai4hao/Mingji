@@ -17,11 +17,12 @@ class LogExportShareTest {
 
     private class Entry(val name: String, val text: String)
 
-    private fun zip(store: FakeMingjiStorage, diagnostics: Map<String, ByteArray>, mode: ExportMode): List<Entry> {
+    private fun zip(store: FakeMingjiStorage, diagnostics: Map<String, ByteArray>, mode: ExportMode,
+                    only: AppKey? = null): List<Entry> {
         val out = ByteArrayOutputStream()
         LogExport(store, { it.pkg ?: "UID" }, { _, _ -> null }).writeZip(
             out, t0 - 1_000, t0 + 1_000, Report(t0, emptyList(), emptyList()), emptyList(), "README",
-            diagnostics, only = null, profile = null, capability = null, effects = emptyList(), mode = mode
+            diagnostics, only = only, profile = null, capability = null, effects = emptyList(), mode = mode
         )
         val entries = mutableListOf<Entry>()
         ZipInputStream(out.toByteArray().inputStream()).use { zin ->
@@ -99,5 +100,19 @@ class LogExportShareTest {
             assertEquals(1, byName.getValue("raw/expectations.csv").lines().count { it.contains("frequent") })
             assertTrue(byName.getValue("raw/app_updates.csv").contains("android.permission.RECORD_AUDIO"))
         }
+    }
+
+    @Test
+    fun singleAppExportKeepsUpdateNotesAndExpectationsToThatApp() {
+        val other = "com.example.other"
+        val store = store().apply {
+            noteRows += MingjiStore.UpdateNote(other, 1, 2, t0, listOf("android.permission.CAMERA"), t0)
+            expectationRows += MingjiStore.Expectation(other, "frequent", t0)
+        }
+        val byName = zip(store, emptyMap(), ExportMode.ARCHIVE, only = AppKey(10123, pkg)).associate { it.name to it.text }
+        assertTrue(byName.getValue("raw/app_updates.csv").contains(pkg))
+        assertFalse(byName.getValue("raw/app_updates.csv").contains(other))
+        assertTrue(byName.getValue("raw/expectations.csv").contains(pkg))
+        assertFalse(byName.getValue("raw/expectations.csv").contains(other))
     }
 }

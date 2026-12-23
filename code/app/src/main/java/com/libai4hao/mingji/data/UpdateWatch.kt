@@ -50,7 +50,11 @@ object UpdateWatch {
             current.versionCode < baseline.versionCode -> fresh to MingjiStore.UpdateNote(
                 pkg, baseline.versionCode, current.versionCode, current.updatedAt, emptyList(), now
             )
-            else -> if (fresh == baseline) null else fresh to null
+            else -> {
+                val sameFacts = baseline.versionCode == current.versionCode && baseline.updatedAt == current.updatedAt &&
+                    baseline.permissions == current.permissions && baseline.firstInstallTime == current.firstInstallTime
+                if (sameFacts) null else fresh to null
+            }
         }
     }
 

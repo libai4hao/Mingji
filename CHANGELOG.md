@@ -4,6 +4,11 @@ Notable changes to Mingji, newest first. The English in-app update notes come fr
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Exporting a single app's record now limits `raw/app_updates.csv` and `raw/expectations.csv` to that app, as the other raw tables and `summary.md` already are.
+- The update baseline is no longer rewritten on every ten-minute package check when a package's version, update time, install time and declared permissions did not change.
+
 ## [0.17.3] - 2026-12-24
 
 - Monitoring now checks what this phone and the chosen collection profile let it see (probe protocol 40): the app asks the monitor for which sources listen directly and which fall back to polling, whether Perfetto and the packet data source exist, whether the socket table is readable and whether call tracing, per-connection bytes, connections and process starts are on, and adds whether domain recording is on, running or paused by Private DNS. The result is written to `monitor_event` as a `capability` snapshot when it changes, shows as a line under the monitor card (opening a panel with every source), opens once after the first successful check so an unavailable source is not read as nothing having happened, and appears as a table in the export's `summary.md`. Snapshots do not change covered time or interruptions. Probe protocol 40 does not accept probes from earlier builds: the probe supervisor restarts it when the APK changes, and if monitoring does not resume, stop and start monitoring once so the probe restarts on protocol 40.

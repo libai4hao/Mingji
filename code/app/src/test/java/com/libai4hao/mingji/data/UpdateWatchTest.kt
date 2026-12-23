@@ -37,6 +37,8 @@ class UpdateWatchTest {
         assertEquals(MingjiStore.UpdateNote(pkg, 10, 11, now, listOf("b"), now), note)
         // Same version and same facts: nothing is rewritten.
         assertNull(UpdateWatch.diff(pkg, baseline, captured(11, listOf("a", "b")), now))
+        // Also at a later capture time: the baseline's captured_at must not force a rewrite on its own.
+        assertNull(UpdateWatch.diff(pkg, baseline, captured(11, listOf("a", "b")), now + hour))
     }
 
     @Test

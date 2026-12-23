@@ -139,14 +139,16 @@ class LogExport(
             }
             csv("raw/app_updates.csv", listOf("package", "from_version", "to_version", "updated_at", "added_permissions", "captured_at")) { emit ->
                 store.updateNotes().forEach { n ->
-                    if (n.updatedAt >= from && n.updatedAt <= to) {
+                    if (n.updatedAt >= from && n.updatedAt <= to && (only == null || n.pkg == only.pkg)) {
                         emit(listOf(n.pkg, n.fromVersion, n.toVersion, Csv.time(n.updatedAt), n.addedPermissions.joinToString(";").ifEmpty { null },
                             Csv.time(n.capturedAt)))
                     }
                 }
             }
             csv("raw/expectations.csv", listOf("package", "item", "marked_at")) { emit ->
-                store.expectations().forEach { e -> emit(listOf(e.pkg, e.item, Csv.time(e.createdAt))) }
+                store.expectations().forEach { e ->
+                    if (only == null || e.pkg == only.pkg) emit(listOf(e.pkg, e.item, Csv.time(e.createdAt)))
+                }
             }
             // Per-day totals kept by local date for up to 180 days, beyond the detail window: trend only.
             csv("raw/daily_counts.csv", listOf("day", "uid", "package", "category", "count", "denied", "background", "last_time")) { emit ->
