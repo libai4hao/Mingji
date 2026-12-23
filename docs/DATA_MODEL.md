@@ -48,17 +48,17 @@
 
 | 字段 | 含义 |
 |---|---|
-| `t`, `uid`, `pkg`, `action` | 时间、应用 UID/包名与实际生效的动作；整机卸载被系统收窄为当前用户时 `action` 按当前用户卸载记录，原始请求见 `requested` |
+| `t`, `uid`, `pkg`, `action` | 时间、应用 UID/包名与实际生效的动作；整机卸载被系统收窄为当前用户时 `action` 按当前用户卸载记录，原始请求见 `requested`。除包管理动作外，`appAccess`、`background` 与联网管理（含失败、未执行和退回读取的拒绝）也写一行，动作取 `permissionOff`、`permissionOn`、`permissionAllOff`、`permissionRestoreAll`、`opOff`、`opOn`、`bucketRestrict`、`bucketRestore`、`batteryRemove`、`batteryRestore`、`forceStop`、`networkDeny`、`networkAllow` |
 | `requested` | 用户请求的动作标识；与 `action` 不同时（整机卸载被收窄为当前用户）说明原本的请求 |
-| `ok` | 1 已生效，0 未生效或未执行（版本 12 之前的旧行只有成功操作，读取为 1） |
+| `ok` | 1 已生效，0 未生效或未执行（版本 12 之前的旧行只有成功操作，读取为 1）；权限、app-op、待机分组、省电豁免、联网与强行停止的行只在探针回读显示改动确已生效时为 1，监视器未运行时为 0、`result` 为 `NOT_APPLIED`，没有答复为 `UNVERIFIED` |
 | `result` | 结束状态名（`ManageStatus`，如 `DONE`、`VENDOR_BLOCKED`、`NO_MONITOR`、`FAILED`） |
 | `identity` | 执行身份：`shell` 或 `root`；只记录了曾尝试执行的记录（未执行时为为空），答复丢失的尝试只可能来自 shell 通道，仍记为 `shell` |
 | `scope` | 影响范围：`user` 仅当前用户，`phone` 所有用户与工作资料 |
 | `keep_data`, `reset_updates` | 操作时选择的选项：是否保留数据、是否先移除更新（适用于卸载／移除；旧行为空） |
-| `detail` | 手机返回的原文或厂商拒绝证据（最多 4,000 字），为空表示没有 |
+| `detail` | 手机返回的原文或厂商拒绝证据（最多 4,000 字），为空表示没有；权限与 app-op 的审计行存目标名（权限全名或 op 名，如 `android.permission.CAMERA`、`RUN_IN_BACKGROUND`），供「处理之后」按对象匹配 |
 | `auto` | 1 表示不是用户在此处发起、而是应用自行重试的操作（冻结失效后的自动重冻）；旧行为空，按 0 读取。这类尝试也写入审计并照常标记成败，但不进入 `userActions()` 时间线，避免把自动重冻当成用户刚做的冻结 |
 
-`userActions()` 只返回 `ok = 1`、且 `auto` 为 0（或空）的行供冻结/恢复/时间线等既有逻辑使用；`managementLog()` 返回全部尝试（升序），供导出 `raw/user_actions.csv` 使用；`managementLogPage(limit, offset)` 按时间与 rowid 倒序分页返回，供设置 › 应用管理 ›「管理操作日志」每次加载 50 条。版本 13 增加 `requested`、`keep_data`、`reset_updates` 三列；版本 14 增加 `auto` 列。`latestUnconfirmedUnfreeze(pkg)` 返回该应用最近一次结果为 `UNVERIFIED`（可能已生效）的解冻尝试时间，供冻结巡检在自动重冻前确认不会撤销用户刚做的解冻。
+`userActions()` 只返回 `ok = 1`、且 `auto` 为 0（或空）的行供冻结/恢复/时间线等既有逻辑使用；`managementLog()` 返回全部尝试（升序），供导出 `raw/user_actions.csv` 使用；`managementLogPage(limit, offset)` 按时间与 rowid 倒序分页返回，供设置 › 应用管理 ›「管理操作日志」每次加载 50 条。版本 14 增加 `auto` 列（权限、app-op、后台与联网的审计行不增表也不加列，沿用现有字段）。这些审计行即使 `auto` 为空（按 0 读取）也只进管理操作日志、时间线与导出，不改写「我改过的」由探针回读决定的列表；改动时间以 `t` 为准（`ownedChanges` 不携带时间）。「处理之后」只取 `ok = 1` 的审计行，按动作族取仍生效的最后一次限制（后续的恢复/允许或同族新改动覆盖前一次），旧版本没有审计行的改动不显示效果。`latestUnconfirmedUnfreeze(pkg)` 返回该应用最近一次结果为 `UNVERIFIED`（可能已生效）的解冻尝试时间，供冻结巡检在自动重冻前确认不会撤销用户刚做的解冻。
 
 ### call / connection / process_start
 

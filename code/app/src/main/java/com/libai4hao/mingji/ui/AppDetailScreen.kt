@@ -86,6 +86,9 @@ fun AppDetailScreen(
     }
     val name = managed?.backup?.takeIf { managed?.facts == null }?.label
         ?: key.pkg?.takeIf { key.uid < 0 } ?: labels.label(key)
+    val changes by produceState<List<com.libai4hao.mingji.data.AfterAction.Effect>>(emptyList(), key, state.ledger, manageRevision) {
+        value = controller.effects(key)
+    }
     val routine = detail?.routine ?: false
     var category by rememberSaveable(key) { mutableStateOf<String?>(null) }
     var allDestinations by rememberSaveable(key) { mutableStateOf(false) }
@@ -199,6 +202,7 @@ fun AppDetailScreen(
                 }
             }
         }
+        if (changes.isNotEmpty()) item(key = "effects") { EffectBlock(changes) }
         item {
             Segmented(
                 Range.entries.map { rangeLabel(it, state.session) },

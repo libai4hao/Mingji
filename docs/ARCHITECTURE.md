@@ -98,6 +98,7 @@ MingjiStore（mingji.db）
 
 ## 5. 权限与信任边界
 
+- “我改过的”只反映探针回读的当前状态（`ownedChanges` 不带时间，也不含联网以外的历史）。为能说“处理之后有没有用”，App 在 `appAccess`、`background` 与联网管理每次改动（含被拒绝、监视器未运行与无答复）时把请求与回读结果折算成 `user_action` 审计行（`ChangeAudit`，动作取 `permissionOff` 等 camelCase id，`detail` 存权限或 op 名，不增表）；`AfterAction` 取仍生效的限制类改动（后续恢复/允许或同族新改动覆盖前一次），按改动前 7 天与改动后两窗比较该应用的记录次数：覆盖由 `Coverage.spans` 按窗口裁剪后求和，结论只在处理后覆盖 ≥24 小时且 ≥ 处理后时长 50%、处理前覆盖 ≥12 小时且有记录时给出（`ABSENT`/`STILL`/`ELEVATED`），否则标 `NEED_MORE`/`BASELINE`/`NO_COVERAGE`；`ELEVATED` 只表示按覆盖时长折算的速率更高，不表述因果；`CollectionGaps` 或规则 `partial` 时标注不完整；`op_history` 不参与，强行停止不参与（`rules/effects.json` 由 `EffectsRules` 加载）。
 - 监测路径只观察：不注入、不 hook、不改写其他应用的代码或调用路径、不代理普通流量；应用管理动作由用户主动发起并确认，或由用户开启的「重新启用时自动停用」设置在巡检时对明迹停用过的应用自动再停用（自动重冻每次尝试成败都写审计；见 [ADR 0005](ADR/0005-app-management-boundaries.md)）。
 - 探针 Binder 的投递方必须持有 `android.permission.DUMP`（即 shell），并通过来源与协议版本校验；因为 `DUMP` 也能被授予第三方应用，App 对每个 offer 用单向 `attach(token)` 交出一个一次性令牌，只采用以 shell UID 回调该令牌 `TOKEN_HELLO` 的 Binder——调用方 UID 是内核记录的事务发送方 UID，普通应用伪造不了；能以 shell 身份发起 Binder 调用的应用（已授权 Shizuku 客户端）与探针同等可信，不在防护范围内——同信任级别也意味着它能读、改、删 `/data/local/tmp/<包名>` 下的未读事件缓冲（见 SECURITY 残余风险）。`ProbeService` 除 `protocolVersion` 外的接口（含 `attach`）另有调用 UID 校验（`enforceOwner`），只接受启动它的 App。应用管理策略仍由 App 判定，但探针侧会再拒绝 `ProbeProtocol.NEVER_CHANGE_PACKAGES` 中的「绝不可动」核心包（与应用 `rules/manage.json` 的 `corePackages` 由测试保证一致），请求即使绕过 App 直接到达探针也不会执行；App 选择以 root 直接执行管理命令时也先检查同一名单，命中即改走 shell 通道，由探针统一拒绝。
 - App 侧只信任“探针读到并报告的系统事实”，不根据返回值推断结果：应用管理操作在命令成功后仍会回读系统状态，回读失败按 `UNVERIFIED` 上报。

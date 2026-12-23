@@ -1,0 +1,39 @@
+{
+  "comment": "Which metric each successful change is observed by, for the after-action comparison. measure: access (the app's accesses, for permissionOff/opOff narrowed to the permission's category or the op), background (accesses while the app was not in front of the user or the screen was off, plus process starts), network (connections, DNS lookups and bytes sent in the background), all (accesses, calls, process starts, connections and lookups together). partial marks a metric the system can only show part of: a closed app op is silently ignored, byte counts need the packet source and the selected profile, and the firewall's view of refused connection attempts is limited. permissions maps a dangerous permission to the report category its access is recorded under; a permission not listed is observed over all of the app's accesses. Only discrete records are counted; the system's time-slot counts (op_history) have no moment to compare against and stay out.",
+  "actions": {
+    "permissionOff": { "measure": "access", "partial": false },
+    "permissionAllOff": { "measure": "access", "partial": false },
+    "opOff": { "measure": "access", "partial": true },
+    "bucketRestrict": { "measure": "background", "partial": false },
+    "batteryRemove": { "measure": "background", "partial": false },
+    "networkDeny": { "measure": "network", "partial": true },
+    "disable": { "measure": "all", "partial": false }
+  },
+  "permissions": {
+    "android.permission.ACCESS_FINE_LOCATION": "location_precise",
+    "android.permission.ACCESS_COARSE_LOCATION": "location_coarse",
+    "android.permission.ACCESS_BACKGROUND_LOCATION": "location_continuous",
+    "android.permission.CAMERA": "camera",
+    "android.permission.RECORD_AUDIO": "microphone",
+    "android.permission.READ_CONTACTS": "contacts_read",
+    "android.permission.WRITE_CONTACTS": "contacts_write",
+    "android.permission.READ_CALENDAR": "calendar_read",
+    "android.permission.WRITE_CALENDAR": "calendar_write",
+    "android.permission.READ_CALL_LOG": "call_log_read",
+    "android.permission.WRITE_CALL_LOG": "call_log_write",
+    "android.permission.READ_SMS": "sms_read",
+    "android.permission.RECEIVE_SMS": "sms_receive",
+    "android.permission.SEND_SMS": "sms_send",
+    "android.permission.READ_PHONE_STATE": "phone_state",
+    "android.permission.READ_PHONE_NUMBERS": "phone_number",
+    "android.permission.GET_ACCOUNTS": "accounts",
+    "android.permission.BLUETOOTH_SCAN": "bluetooth",
+    "android.permission.BLUETOOTH_CONNECT": "bluetooth",
+    "android.permission.NEARBY_WIFI_DEVICES": "wifi_info",
+    "android.permission.ACTIVITY_RECOGNITION": "activity_recognition",
+    "android.permission.BODY_SENSORS": "body_sensors",
+    "android.permission.READ_MEDIA_IMAGES": "photos",
+    "android.permission.READ_MEDIA_VIDEO": "videos",
+    "android.permission.READ_MEDIA_AUDIO": "audio_files"
+  }
+}

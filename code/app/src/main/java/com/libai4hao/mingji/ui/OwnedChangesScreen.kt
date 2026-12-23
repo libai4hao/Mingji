@@ -44,12 +44,14 @@ internal fun OwnedChangesScreen(controller: MonitorController, labels: AppLabels
     var attempt by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var effects by remember { mutableStateOf<List<com.libai4hao.mingji.data.AfterAction.Effect>>(emptyList()) }
     val monitor by controller.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LaunchedEffect(monitor.running, attempt) {
         pending = true
         answer = controller.ownedChanges()
         pending = false
+        effects = controller.effects()
     }
     val changes = remember(answer) { OwnedChanges.parse(answer) }
     val names by produceState(emptyMap<AppKey, String>(), changes, labels) {
@@ -106,6 +108,10 @@ internal fun OwnedChangesScreen(controller: MonitorController, labels: AppLabels
                                     }
                                 )
                             }
+                        }
+                        val mine = effects.filter { it.key == change.key }
+                        if (mine.isNotEmpty()) item(key = "effects:${change.key.pkg}:${change.key.uid}") {
+                            EffectBlock(mine)
                         }
                     }
                     item(key = "note") { GroupFooter(stringResource(R.string.owned_changes_note)) }

@@ -227,4 +227,22 @@ class LogExportSummaryTest {
         assertTrue(text.indexOf("## How these numbers were seen") < text.indexOf("## What this phone could see"))
         assertTrue(text.indexOf("## What this phone could see") < text.indexOf("| app | package | uid |"))
     }
+
+    @Test
+    fun theAfterChangeSectionShowsCountsAndOnlyGivesAVerdictWithCoverage() {
+        val rule = EffectsRules.Rule(EffectsRules.Measure.ACCESS, false)
+        val change = MingjiStore.UserAction(1_000L, 10_100, "a.b", "permissionOff", ok = true, result = "DONE",
+            detail = "android.permission.CAMERA")
+        val seen = AfterAction.Effect(AppKey(10_100, "a.b"), change, rule, "camera", AfterAction.Status.OBSERVED,
+            AfterAction.Verdict.ABSENT, AfterAction.Tally(total = 12), AfterAction.Tally(), 86_400_000L, 172_800_000L, false)
+        val thin = AfterAction.Effect(AppKey(10_100, "a.b"), change, rule, "camera", AfterAction.Status.NEED_MORE,
+            AfterAction.Verdict.NONE, AfterAction.Tally(total = 12), AfterAction.Tally(total = 3), 86_400_000L, 3_600_000L, true)
+        val section = LogExport.effectsSection(listOf(seen, thin), { "微信" }) { prefix, id -> prefix + id }
+
+        assertTrue(section.contains("## What came after a change"))
+        assertTrue(section.contains("| 微信 | manage_done_permissionOff | camera | not observed afterwards | 12 | 0 | 24 / 48 | - |"))
+        assertTrue(section.contains("| need more coverage to say | 12 | 3 | 24 / 1 | partial:"))
+        // Nothing in effect: no section at all.
+        assertEquals("", LogExport.effectsSection(emptyList(), { "微信" }) { _, _ -> null })
+    }
 }

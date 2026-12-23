@@ -66,9 +66,17 @@ fun actionName(item: com.libai4hao.mingji.data.TimelineItem): String? = when (it
         // A method several interfaces share ("startScan") is named for its interface when it can be.
         else namedOrNull("act_", "${item.call.iface.lowercase()}_${item.call.method.lowercase()}")
             ?: namedOrNull("act_", item.call.method.lowercase())
-    is com.libai4hao.mingji.data.TimelineItem.ActionItem -> namedOrNull("manage_done_", item.action.action)
+    is com.libai4hao.mingji.data.TimelineItem.ActionItem -> namedOrNull("manage_done_", actionId(item.action.action))
     else -> null
 }
+
+/** Resource ids are lower case: a camelCase action id ("networkDeny") names the resource "network_deny". */
+fun actionId(action: String): String =
+    action.replace(Regex("[A-Z]")) { "_" + it.value.lowercase() }
+
+/** A change made to an app in words (manage_done_<action>); an action without a name shows as its id. */
+@Composable
+fun changeName(action: String): String = named("manage_done_", actionId(action))
 
 @Composable
 fun groupName(id: String): String = named("group_", id)

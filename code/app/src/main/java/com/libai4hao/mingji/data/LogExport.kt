@@ -61,11 +61,12 @@ class LogExport(
         diagnostics: Map<String, ByteArray> = emptyMap(),
         only: AppKey? = null,
         profile: AppProfile? = null,
-        capability: Capability.Report? = null
+        capability: Capability.Report? = null,
+        effects: List<AfterAction.Effect> = emptyList()
     ) {
         val scratch = File.createTempFile("mingji-export-", ".zip")
         writeAtomically(out, scratch) { target ->
-            writeZip(target, from, to, report, sessions, readme, diagnostics, only, profile, capability)
+            writeZip(target, from, to, report, sessions, readme, diagnostics, only, profile, capability, effects)
         }
     }
 
@@ -80,7 +81,8 @@ class LogExport(
         diagnostics: Map<String, ByteArray> = emptyMap(),
         only: AppKey? = null,
         profile: AppProfile? = null,
-        capability: Capability.Report? = null
+        capability: Capability.Report? = null,
+        effects: List<AfterAction.Effect> = emptyList()
     ) {
         val shown = if (only == null) report else Report(report.from, report.groups, report.apps.filter { it.key == only },
             report.attention, report.timeline.filter { it.key == only }, report.groupOf, report.groupIcons, report.routineKinds,
@@ -106,7 +108,8 @@ class LogExport(
             text("README.txt", if (only == null) readme else readme + "\n" + only.pkg + " " + label(only) + "\n")
             val starts = store.processStarts(from, to, uid)
             text("summary.md", summary(shown, from, to, label, only, about(profile), starts.filter { only == null || it.appKey == only },
-                capability = capabilitySection(capability, name)))
+                capability = capabilitySection(capability, name),
+                effects = effectsSection(effects.filter { only == null || it.key == only }, label, name)))
             profile?.let { text("app/profile.json", it.toJson().toString(2)) }
             csv("timeline.csv", TIMELINE_HEADER) { emit -> timelineRows(shown, label, name).forEach(emit) }
             csv("sessions.csv", listOf("id", "start", "end", "covered_minutes", "interruptions", "lost_records", "last_seen")) { emit ->
@@ -215,7 +218,8 @@ class LogExport(
         fun summary(report: Report, from: Long, to: Long, label: (AppKey) -> String, only: AppKey? = null,
                     about: List<Pair<String, String>> = emptyList(),
                     starts: List<MingjiStore.ProcessStart> = emptyList(),
-                    capability: String = ""): String = buildString {
+                    capability: String = "",
+                    effects: String = ""): String = buildString {
             appendLine("# Mingji record summary")
             appendLine()
             appendLine("- Window: " + if (from <= 0) "every record kept, up to ${Csv.time(to)}"
@@ -262,6 +266,10 @@ class LogExport(
                 appendLine(capability.trimEnd())
                 appendLine()
             }
+            if (effects.isNotBlank()) {
+                appendLine(effects.trimEnd())
+                appendLine()
+            }
             val startsByKey = starts.groupBy { it.appKey }
             appendLine("| app | package | uid | kind | accesses | calls | refused | background | process_starts | destinations | sent_bytes | received_bytes | kinds_of_data |")
             appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
@@ -305,6 +313,51 @@ class LogExport(
                     .take(MAX_STARTS).forEach { (k, count) ->
                         appendLine("| ${cell(label(k.first))} | ${cell(k.second.ifEmpty { "-" })} | ${cell(k.third.ifEmpty { "-" })} | $count |")
                     }
+            }
+        }
+
+        /**
+         * What was observed after each limiting change still in effect: counts before and after it,
+         * from every source, with how much of each window monitoring covered. A verdict is given only
+         * when coverage was enough to support it; a comparison of counts, not proof of cause.
+         */
+        fun effectsSection(
+            effects: List<AfterAction.Effect>,
+            label: (AppKey) -> String,
+            name: (prefix: String, id: String) -> String?
+        ): String {
+            if (effects.isEmpty()) return ""
+            return buildString {
+                appendLine("## What came after a change")
+                appendLine()
+                appendLine("For each limiting change still in effect, what the app's records looked like before it (up to 7 days)")
+                appendLine("and after it, counted from every source. `not observed afterwards` means no matching record appeared in a")
+                appendLine("stretch monitoring covered long enough to say so, not that nothing happened; a rate higher than before is")
+                appendLine("only a comparison of counts, not proof that the change caused it. A change made before Mingji kept these")
+                appendLine("audit rows has no entry here.")
+                appendLine()
+                appendLine("| app | change | target | result | before | after | covered before/after (h) | note |")
+                appendLine("|---|---|---|---|---|---|---|---|")
+                effects.forEach { e ->
+                    val action = name("manage_done_", e.change.action) ?: e.change.action
+                    val result = when {
+                        e.status == AfterAction.Status.OBSERVED -> when (e.verdict) {
+                            AfterAction.Verdict.ABSENT -> "not observed afterwards"
+                            AfterAction.Verdict.STILL -> "still observed, ${e.after.primary(e.rule.measure)} after"
+                            AfterAction.Verdict.ELEVATED -> "still observed, higher than before"
+                            AfterAction.Verdict.NONE -> "-"
+                        }
+                        e.status == AfterAction.Status.NEED_MORE -> "need more coverage to say"
+                        e.status == AfterAction.Status.NO_COVERAGE -> "no coverage after the change"
+                        else -> "baseline too short"
+                    }
+                    val note = if (e.partial) "partial: some collection was off in this window" else ""
+                    appendLine(listOf(
+                        label(e.key), action, e.target ?: "-", result,
+                        e.before.primary(e.rule.measure).toString(), e.after.primary(e.rule.measure).toString(),
+                        "${e.coveredBeforeMs / 3_600_000} / ${e.coveredAfterMs / 3_600_000}", note.ifEmpty { "-" }
+                    ).joinToString(" | ", "| ", " |") { cell(it) })
+                }
             }
         }
 

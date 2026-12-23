@@ -49,6 +49,7 @@ import com.libai4hao.mingji.data.NetworkUsage
 import com.libai4hao.mingji.data.AppKinds
 import com.libai4hao.mingji.data.AttentionRules
 import com.libai4hao.mingji.data.Capability
+import com.libai4hao.mingji.data.ChangeAudit
 import com.libai4hao.mingji.data.CollectionProfile
 import com.libai4hao.mingji.data.Freezes
 import com.libai4hao.mingji.data.FreezeWatch
@@ -95,6 +96,8 @@ class MonitorController(
     private val probeState: StateFlow<com.libai4hao.mingji.probe.IProbeService?> = probe.service,
     private val probeService: () -> com.libai4hao.mingji.probe.IProbeService? = { probeState.value }
 ) {
+    private val effectRules by lazy { com.libai4hao.mingji.data.EffectsRules.load(context) }
+
     enum class Busy { STARTING, STOPPING }
     /**
      * SESSION: the chosen monitoring session (the latest unless one was picked); the others reach back
@@ -576,13 +579,19 @@ class MonitorController(
     suspend fun appAccess(key: com.libai4hao.mingji.data.AppKey, action: String, permission: String = ""):
         org.json.JSONObject? = withContext(Dispatchers.IO) {
         val pkg = key.pkg ?: return@withContext null
+        val at = System.currentTimeMillis()
         if (action == "networkDeny" || action == "networkAllow") {
-            return@withContext networkManagement.change(key, blocked = action == "networkDeny", expert = local.value.expertMode)
+            val answer = networkManagement.change(key, blocked = action == "networkDeny", expert = local.value.expertMode)
+            auditAccess(key.uid, pkg, action, "", answer, at)
+            return@withContext answer
         }
         val service = probeService()
         if (service == null) {
             val offline = JSONObject().put("lock", "monitor")
-            if (action != "permissions") return@withContext offline
+            if (action != "permissions") {
+                auditAccess(key.uid, pkg, action, permission, offline, at)
+                return@withContext offline
+            }
             val info = runCatching { context.packageManager.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS) }.getOrNull()
                 ?.takeIf { it.applicationInfo?.uid == key.uid } ?: return@withContext offline
             val flags = info.requestedPermissionsFlags ?: IntArray(0)
@@ -592,7 +601,9 @@ class MonitorController(
             }
             return@withContext offline.put("rows", org.json.JSONArray(rows))
         }
-        runCatching { org.json.JSONObject(service.appAccess(pkg, key.uid, action, permission, local.value.expertMode)) }.getOrNull()
+        val answer = runCatching { org.json.JSONObject(service.appAccess(pkg, key.uid, action, permission, local.value.expertMode)) }.getOrNull()
+        if (action != "permissions") auditAccess(key.uid, pkg, action, permission, answer, at)
+        answer
     }
 
     /**
@@ -652,15 +663,39 @@ class MonitorController(
     suspend fun background(key: com.libai4hao.mingji.data.AppKey, action: String = "background"):
         org.json.JSONObject? = withContext(Dispatchers.IO) {
         val pkg = key.pkg ?: return@withContext null
-        val service = if (action == "background") probeService() ?: return@withContext JSONObject().put("lock", "monitor")
-            else ensureMonitor() ?: return@withContext JSONObject().put("lock", "monitor")
         if (action == "background") {
+            val service = probeService() ?: return@withContext JSONObject().put("lock", "monitor")
             // A read that keeps a page waiting is reported as such rather than left pending.
             return@withContext withTimeoutOrNull(BACKGROUND_READ_TIMEOUT_MS) {
                 runCatching { org.json.JSONObject(service.appAccess(pkg, key.uid, action, "", local.value.expertMode)) }.getOrNull()
             } ?: JSONObject().put("lock", "timeout")
         }
-        runCatching { org.json.JSONObject(service.appAccess(pkg, key.uid, action, "", local.value.expertMode)) }.getOrNull()
+        val at = System.currentTimeMillis()
+        val service = ensureMonitor() ?: return@withContext JSONObject().put("lock", "monitor").also {
+            auditAccess(key.uid, pkg, action, "", it, at)
+        }
+        val answer = runCatching { org.json.JSONObject(service.appAccess(pkg, key.uid, action, "", local.value.expertMode)) }.getOrNull()
+        auditAccess(key.uid, pkg, action, "", answer, at)
+        answer
+    }
+
+    /**
+     * Keeps the attempt at a permission, app op, background or network change in user_action, the
+     * way package changes already are: every attempt, with whether the read-back showed the change in
+     * effect. The probe's "owned" marks carry no time; this is what lets a later comparison say
+     * when a change was made.
+     */
+    private fun auditAccess(uid: Int, pkg: String, request: String, target: String, answer: JSONObject?, at: Long) {
+        val result = ChangeAudit.evaluate(request, target, answer) ?: return
+        runCatching {
+            store.insertUserAction(MingjiStore.UserAction(
+                at, uid, pkg, result.action, ok = result.ok, result = result.status,
+                identity = "shell", detail = result.detail
+            ))
+        }.onFailure {
+            android.util.Log.w(TAG, "change audit failed", it)
+            note("change audit failed", it)
+        }
     }
 
     /**
@@ -1237,6 +1272,39 @@ class MonitorController(
      * Writes the record of [range] (null: everything kept) to [uri] as a zip of CSV files; see
      * [LogExport]. [label] and [name] give app names and texts in the language the user sees.
      */
+    /**
+     * What came after each limiting change still in effect, for [only] or for every app: the app's
+     * records before and after the change, compared only as counts and only where monitoring
+     * covered enough of both windows. Reads the stored records; nothing is changed or probed.
+     */
+    suspend fun effects(only: AppKey? = null): List<com.libai4hao.mingji.data.AfterAction.Effect> =
+        withContext(Dispatchers.IO) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val rows = store.managementLog(0L, now, only?.pkg, only?.uid).filter { it.ok }
+            if (rows.isEmpty()) return@runCatching emptyList()
+            val active = rows.groupBy { it.uid to it.pkg }.flatMap { (_, list) ->
+                com.libai4hao.mingji.data.AfterAction.active(list, effectRules)
+            }.filter { only == null || (it.uid == only.uid && it.pkg == only.pkg) }
+            if (active.isEmpty()) return@runCatching emptyList()
+            val from = (active.minOf { it.t } - com.libai4hao.mingji.data.AfterAction.BEFORE_MS).coerceAtLeast(0L)
+            val spans = store.sessions().flatMap { s -> reportFlow.coverage(s, now).spans }
+            val gaps = com.libai4hao.mingji.data.CollectionGaps.over(
+                from, now, store.lastMonitorEvent(ProbeProtocol.COLLECTION_CHANGED, from), store.monitorEvents(from - 1, now)
+            )
+            active.mapNotNull { change ->
+                com.libai4hao.mingji.data.AfterAction.evaluate(
+                    AppKey(change.uid, change.pkg), change, effectRules, spans, gaps, now
+                ) { metric, a, b ->
+                    com.libai4hao.mingji.data.AfterAction.count(store, rules, change.uid, metric, a, b)
+                }
+            }.sortedByDescending { it.change.t }
+        }.getOrElse {
+            android.util.Log.w(TAG, "effects failed", it)
+            emptyList()
+        }
+    }
+
     suspend fun export(
         uri: android.net.Uri,
         range: Range?,
@@ -1253,13 +1321,15 @@ class MonitorController(
             val pairingLog = java.io.File(context.filesDir, "logs/adb.log").takeIf { it.isFile }?.readBytes()
             // The capability snapshot in effect at the end of the window, for summary.md.
             val capability = store.lastMonitorEvent(Capability.STATE, to)?.reason?.let(Capability.Report::parse)
+            // What came after each limiting change still in effect, in the summary alongside the totals.
+            val effects = effects(only)
             // What the phone says about the app, alongside its records: the two are kept apart in the zip.
             val profile = only?.pkg?.let { AppProfile.read(context.packageManager, it) }
             (context.contentResolver.openOutputStream(uri)
                 ?: throw java.io.IOException("no output stream for export")).use { out ->
                 LogExport(store, label, name).write(out, from, to, reportFlow.report(from, to), sessions, readme,
                     listOfNotNull(pairingLog?.let { "pairing.log" to it }, "monitor.txt" to monitorDiagnostics().toByteArray()).toMap(),
-                    only, profile, capability)
+                    only, profile, capability, effects)
             }
         }.onFailure { android.util.Log.w(TAG, "export failed", it) }.isSuccess
     }
