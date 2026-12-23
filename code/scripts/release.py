@@ -186,8 +186,18 @@ def verify_published(tag, manifest, apk, trusted=None):
     return data
 
 
+def manifest_bytes(manifest):
+    """The bytes a manifest signature covers: [manifest] with CRLF normalized to LF.
+
+    The published manifest and its git blob use LF, but a Windows checkout with autocrlf writes
+    CRLF into the working tree. Normalizing here keeps a signature made or checked on either
+    platform tied to the published bytes instead of the local line endings.
+    """
+    return Path(manifest).read_bytes().replace(b"\r\n", b"\n")
+
+
 def sign_manifest(manifest, signature=None, key=None, key_id=None):
-    """Signs the exact bytes of [manifest] with the offline ECDSA P-256 key and writes the signature file.
+    """Signs the LF-normalized bytes of [manifest] with the offline ECDSA P-256 key and writes the signature file.
 
     The key is a PKCS#8 PEM file (never committed); the signature is text so it can sit next to the
     manifest in a release asset or a mirror branch: header, key id, Base64 of the DER signature.
@@ -201,7 +211,9 @@ def sign_manifest(manifest, signature=None, key=None, key_id=None):
         raise ValueError("a manifest signing key PEM is required")
     with tempfile.TemporaryDirectory() as tmp:
         raw = Path(tmp) / "signature.der"
-        subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key), "-out", str(raw), str(manifest)],
+        normalized = Path(tmp) / "manifest.json"
+        normalized.write_bytes(manifest_bytes(manifest))
+        subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key), "-out", str(raw), str(normalized)],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         encoded = base64.b64encode(raw.read_bytes()).decode("ascii")
     signature.write_text(f"{MANIFEST_HEADER}\n{key_id}\n{encoded}\n", encoding="utf-8")
@@ -266,8 +278,10 @@ def verify_manifest(manifest, signature, keys_path):
         signed = Path(tmp) / "signature.der"
         public.write_text(pem, encoding="ascii")
         signed.write_bytes(raw)
+        normalized = Path(tmp) / "manifest.json"
+        normalized.write_bytes(manifest_bytes(manifest))
         result = subprocess.run(
-            ["openssl", "dgst", "-sha256", "-verify", str(public), "-signature", str(signed), str(manifest)],
+            ["openssl", "dgst", "-sha256", "-verify", str(public), "-signature", str(signed), str(normalized)],
             capture_output=True, text=True)
         if result.returncode != 0:
             raise ValueError(f"manifest signature does not verify with key {key_id!r}")

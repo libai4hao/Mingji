@@ -114,6 +114,22 @@ class ManifestSignatureTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not a mingji manifest signature"):
             release.verify_manifest(self.manifest, signature, self.keys)
 
+    def test_crlf_and_lf_checkouts_share_one_signature(self):
+        signature = self.manifest.with_name(self.manifest.name + ".sig")
+        release.sign_manifest(self.manifest, signature, self.key, "test-key")
+        self.manifest.write_bytes(b'{"tag": "v1.2.3"}\r\n')
+        self.assertEqual("test-key", release.verify_manifest(self.manifest, signature, self.keys))
+        self.manifest.write_bytes(b'{"tag": "v1.2.4"}\r\n')
+        with self.assertRaisesRegex(ValueError, "does not verify"):
+            release.verify_manifest(self.manifest, signature, self.keys)
+
+    def test_a_different_lf_body_is_not_hidden_by_normalization(self):
+        signature = self.manifest.with_name(self.manifest.name + ".sig")
+        release.sign_manifest(self.manifest, signature, self.key, "test-key")
+        self.manifest.write_bytes(b'{"tag": "v1.2.3"}\r\n\r\n')
+        with self.assertRaisesRegex(ValueError, "does not verify"):
+            release.verify_manifest(self.manifest, signature, self.keys)
+
 
 class SignerDigestTest(unittest.TestCase):
     def test_old_and_scheme_qualified_signer_lines_both_parse(self):

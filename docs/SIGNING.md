@@ -115,14 +115,14 @@ Android 只允许同一签名（或 APK Signature Scheme v3 轮换链）的包�
 ```
 mingji-manifest-v1
 mingji-2026-12
-<Base64 的 DER 签名（SHA256withECDSA，覆盖 release.json 的原始字节）>
+<Base64 的 DER 签名（SHA256withECDSA，覆盖 release.json 按 LF 规范化后的字节）>
 ```
 
 - **私钥位置与备份**：离线私钥在仓库外保管，当前本机副本为 `D:\keys\mingji\update-manifest\manifest-signing-key.pem`（PKCS#8 PEM，权限仅本人可读）；公钥为同目录 `manifest-signing-key.pub.pem` / `.pub.der`。按第 3 节同样规则离线备份；丢失后不能吊销已发布的公钥，只能换一把新 key id 并在 App 中内置新公钥后发版（旧版本会拒收新清单，但仍可用 GitHub 上未过期的旧清单）。这把钥匙与 APK 签名 keystore 分开保管；泄露后攻击者可伪造清单，但装不上没有本应用 APK 签名证书的包。
 - **内置公钥**：`code/app/src/main/assets/update/manifest_keys.json` 的 `keys` 数组，每项 `{ "id": "<key id>", "public_key": "<Base64 X.509 SPKI>" }`。当前内置 `mingji-2026-12`。App 只接受签名里 `key id` 与内置公钥之一匹配且验签通过的清单（GitHub 来源同样必须验签），缺失、格式错、未知 key id 或签名不匹配的来源整份跳过，不回退到未签名信任。
 - **发布 secret**：GitHub 仓库 secret `MANIFEST_SIGNING_KEY_PKCS8_B64` = PKCS#8 PEM 文件的 Base64（单行，无换行），由 `release.yml` 解码到 `$RUNNER_TEMP/manifest-key.pem` 后立即 `sign-manifest`，再 `verify-manifest` 校验，步骤结束删除临时文件；可选 variable `MANIFEST_SIGNING_KEY_ID` 覆盖默认 `mingji-2026-12`。`publish-release.yml` 下载 `release.json.sig`、用仓库内公钥验签，并把清单与签名一起放进 `release-assets` 分支和 `docs/`。
 - **本地工具**：
-  - `release.py sign-manifest --manifest <path> --key <pem> [--signature <path>] [--key-id <id>]`：写 `<manifest>.sig`。
+  - `release.py sign-manifest --manifest <path> --key <pem> [--signature <path>] [--key-id <id>]`：写 `<manifest>.sig`。签名与验签前都把 manifest 的 `\r\n` 规范化为 `\n`：仓库内的 LF 字节才是签名对象，Windows 工作区 `core.autocrlf=true` 检出的 CRLF 文件与 CI、发布资产、App 收到的 LF 清单共用同一份签名；不要手改签名文件或用原始 CRLF 字节重新签名。
   - `release.py verify-manifest --manifest <path> --signature <path> [--keys <manifest_keys.json>]`：按内置公钥验签。
   - `release.py sync-pages` 会改写 `docs/release.json`，改后必须带 `--key <pem>` 重新签名，否则脚本在存在 `.sig` 时直接报错；`check_repository.py` 也会校验 `docs/release.json.sig` 存在且验签通过。
 - **轮换**：保留旧公钥，先随一个版本内置新公钥（`keys` 数组加新项，新 key id 如 `mingji-2027-06`），再切换发布 secret 为新私钥并用新 key id 签名；等仍在使用旧版本的客户端完成更新后，才可移除旧公钥并换 key id 前缀发版。
