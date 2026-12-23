@@ -100,3 +100,13 @@
 |详细档监测|294 / 243 / 262 ms|262 ms|543 帧|4（0.74%）|11 / 15 ms|0 / 4|
 
 冷启动 3 次中位数与滑动掉帧都落在单组测量的噪声内，没有观察到监测使设置启动或滑动明显变慢；每组仅 3 次冷启动、5 次滑动，不能据此给出统计显著性结论。
+
+## 0.17.2 覆盖安装复测（2026-12-24 00:00）
+
+设备与包：同一台 OnePlus PKG110（Android 17 / ColorOS，无线 adb，接电源），从 0.17.1（`versionCode 43`）覆盖安装按 tag `v0.17.2` 代码本地构建、发布证书（SHA-256 `45e78766a5c9364392e4d67396fe50e850b2cf25f9d99b545f2b1cb7e02d25a8`）签名的 0.17.2（`versionCode 44`，本地构建包而非 GitHub Release 资产）；安装前已停止监测，安装后原有记录与省电档设置保留。
+
+- 首页仍显示上一次监测记录（总计 55 次）；开始监测后探针以省电档启动（`connection watch on, every 30000 ms`、`call tracing off, packet trace off`）。
+- 运行中在「设置 › 监测 › 采集档位」切到详细：探针日志随即出现 `connection watch on, every 5000 ms` 与 `call tracing on, 84 methods, packet trace off`，`perfetto` 子进程启动，未重启探针即生效。
+- 详细档下按电源键息屏约 12 秒再亮屏：落在息屏窗口内的连接与访问事件写成 `screen:false`（如 `1798041680675`、`1798041691634`），亮屏后恢复 `screen:true`；期间探针保持运行、无崩溃。
+- 停止监测后 `mingji_probe` 与 `perfetto` 均退出，探针日志记录 `monitor exit code=0 reason=shutdown requested`；随后将采集档位恢复为省电，设备保持未监测。
+- 本次未推进的项：监听被系统接受但漏报时的 30 秒兜底补记与每秒回落、亮屏 5 秒 / 息屏 30 秒兜底复查间隔，均无法在不修改发布包、不注入测试钩子的情况下直接触发或读出；`android.network_packets` 仍不被本机 `perfetto --query` 列出（探针如实记录 `packet trace off`），逐包字节只能换支持机型再验；四态交替长采样仍需拔线后约 3–4 小时。
