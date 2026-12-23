@@ -224,7 +224,7 @@
 | 可靠性 | 探针崩溃由 supervisor 拉起；spool 裁剪/丢失可追踪；同步失败保留未写入批次并按退避重试；管理动作超时与结果不明如实上报 |
 | 兼容性 | 覆盖 Android 11–15 的已知差异（AppOps 历史、通知权限、前台服务类型、mDNS 解析 API、连接流量、API 33 安装器 flags 等）；未真机验证项列在 COMPATIBILITY 并不得在发布说明中当作已验收 |
 | 本地化 | 所有用户可见文字进字符串资源，英文（`values`）与中文（`values-zh`）成对完整；规则类别名称与说明同步维护 |
-| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 893 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
+| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 894 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
 | 可维护性 | 纯判定与状态机尽量独立成可单测文件（见 ARCHITECTURE 第 8 节与 CODE_MAP）；规则与数据版本受契约脚本约束 |
 
 ## 8. 范围外与已知限制
@@ -250,6 +250,7 @@
 2. 真机回归（R12）：2026-12-16 已在 OnePlus PKG110（Android 17 / ColorOS）完成 `a5e2e52` 构建的首页健康行/关注折叠、图表范围、双开关整机卸载入口与确认影响卡片、未监测管理文案（`NO_MONITOR`）回归；真实整机卸载与 HyperOS/三星机型、Android 11 配对、清空历史/分时段计数、工作日/休息日连续监测仍待验证（清单见 COMPATIBILITY §5/§8）。
 3. 持续重构：同步状态、生命周期与通知运行时状态已分别由 `MonitorSyncState`、`MonitorLifecycle` 持有，启动/恢复/停止编排在 `MonitorSessionFlow`，报告重建与通知展示分别在 `MonitorReportFlow`、`MonitorNoticeFlow`，Controller 已退化为组合根；后续新增纯判定继续配单测；`AirModePairingManager` 按 ARCHITECTURE 第 8 节已停在 `AdbConnectAttempt` 边界（配对执行与状态机耦合过紧），不再强拆。
 4. 长期归档：按第 11 节评估结论，暂不开发；若推进，先做导出 ZIP 的只读查看器。
+5. 报告增量汇总（4-D，单独立项）：按「天 + 应用」保存汇总表、入库时累加、界面只重算当天、时间线分页；属结构性改动，需先出设计（表结构、旧数据回填/迁移、与 30 天清理及导出统计口径对齐）再排期，不混在 0.17.1 性能评审批次内。
 
 已决议：旧蓝奏云包（0.15.7/0.15.8 与 `mingji-0.15.7-release.txt`）**保留**，遵循 CONTRIBUTING「旧包不必删，历史版本还能下」；README 手动下载链接与 `docs/download-pages.json` 的同步已由 `check_repository.py` 自动校验，不再依赖发版前人工确认。
 

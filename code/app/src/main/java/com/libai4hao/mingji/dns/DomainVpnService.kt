@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.SystemClock
 import android.system.OsConstants
 import android.util.Log
@@ -94,6 +95,7 @@ class DomainVpnService : VpnService() {
     private val tcpTickScheduled = AtomicBoolean(false)
     @Volatile private var tcpTickFuture: ScheduledFuture<*>? = null
     private val rebuildCheckScheduled = AtomicBoolean(false)
+    @Volatile private var recheckFuture: ScheduledFuture<*>? = null
 
     private data class NetworkSnapshot(
         val network: Network?,
@@ -258,18 +260,30 @@ class DomainVpnService : VpnService() {
         ignoringFailure { connectivity.registerDefaultNetworkCallback(defaultNetworkCallback) }
         // Keep the recorder flusher alive while capture is paused for Private DNS or a network
         // transition: already-observed lookups must still be committed.
-        flusher = Executors.newSingleThreadScheduledExecutor().apply {
-            scheduleWithFixedDelay({ ignoringFailure { recorder.flush(); recorderCounters = recorder.counters() } }, DomainRecorder.FLUSH_MS,
-                DomainRecorder.FLUSH_MS, TimeUnit.MILLISECONDS)
-            // TCP timeout handling is scheduled by [scheduleTcpTick] only while a TCP connection exists.
-            // Network callbacks can be delayed or dropped across a default-network handover (for
-            // example while the app is in the background). Re-read the system state regularly so
-            // a paused recording resumes, and a running one notices encryption, without waiting
-            // for the next UI visit.
-            scheduleWithFixedDelay({ ignoringFailure { refreshNow() } }, NETWORK_RECHECK_MS,
-                NETWORK_RECHECK_MS, TimeUnit.MILLISECONDS)
-        }
+        flusher = Executors.newSingleThreadScheduledExecutor()
+        flusher?.scheduleWithFixedDelay({ ignoringFailure { recorder.flush(); recorderCounters = recorder.counters() } }, DomainRecorder.FLUSH_MS,
+            DomainRecorder.FLUSH_MS, TimeUnit.MILLISECONDS)
+        // TCP timeout handling is scheduled by [scheduleTcpTick] only while a TCP connection exists.
+        // Network callbacks can be delayed or dropped across a default-network handover (for
+        // example while the app is in the background). Re-read the system state regularly so
+        // a paused recording resumes, and a running one notices encryption, without waiting
+        // for the next UI visit; the interval follows the screen state.
+        scheduleNetworkRecheck()
         instance = this
+    }
+
+    /** Schedules the next fallback network recheck, taking the interval from the current screen state. */
+    private fun scheduleNetworkRecheck() {
+        val scheduler = flusher ?: return
+        val interactive = getSystemService(PowerManager::class.java)?.isInteractive != false
+        val future = runCatching {
+            scheduler.schedule({
+                recheckFuture = null
+                ignoringFailure { refreshNow() }
+                scheduleNetworkRecheck()
+            }, networkRecheckMs(interactive), TimeUnit.MILLISECONDS)
+        }.getOrNull() ?: return
+        if (flusher == null) future.cancel(false) else recheckFuture = future
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -690,6 +704,8 @@ class DomainVpnService : VpnService() {
         synchronized(lifecycleLock) {
             startRequested = false
             closeTunnel()
+            recheckFuture?.cancel(false)
+            recheckFuture = null
             val scheduler = flusher
             flusher = null
             _serviceActive.value = false
@@ -721,8 +737,17 @@ class DomainVpnService : VpnService() {
         private const val RESEND_MS = 1_000L
         private const val TCP_TIMEOUT_MS = 3_000
         private const val MAX_IN_FLIGHT = 64
-        /** Safety net when a network callback is delayed or dropped during a default-network handover. */
-        internal const val NETWORK_RECHECK_MS = 1_000L
+        /**
+         * Safety net when a network callback is delayed or dropped during a default-network handover.
+         * Screen on checks more often; screen off leaves the phone alone for longer because the
+         * callbacks remain the main path and the screen being off usually means no interactive use.
+         */
+        internal const val NETWORK_RECHECK_INTERACTIVE_MS = 5_000L
+        internal const val NETWORK_RECHECK_IDLE_MS = 30_000L
+        internal fun networkRecheckMs(interactive: Boolean): Long =
+            if (interactive) NETWORK_RECHECK_INTERACTIVE_MS else NETWORK_RECHECK_IDLE_MS
+        /** Wait before rebuilding after an unexpected reader exit, so no path retries in a tight loop. */
+        internal const val READER_REBUILD_WAIT_MS = 1_000L
         /** How often TCP connections are sent retransmissions and timed out, while any exist. */
         private const val TCP_TICK_MS = 250L
         /** A reader exit this soon after establishment counts toward [MAX_RAPID_READER_EXITS]. */
@@ -872,12 +897,12 @@ internal class ReaderExitWatch {
 
     /** False for one recheck interval after an unexpected exit, so no path rebuilds in a tight loop. */
     fun canRebuild(now: Long): Boolean =
-        lastUnexpectedExitAt == Long.MIN_VALUE || now - lastUnexpectedExitAt >= DomainVpnService.NETWORK_RECHECK_MS
+        lastUnexpectedExitAt == Long.MIN_VALUE || now - lastUnexpectedExitAt >= DomainVpnService.READER_REBUILD_WAIT_MS
 
     /** How long until [canRebuild] turns true; 0 when a rebuild is allowed already. */
     fun rebuildWaitMs(now: Long): Long =
         if (lastUnexpectedExitAt == Long.MIN_VALUE) 0L
-        else (DomainVpnService.NETWORK_RECHECK_MS - (now - lastUnexpectedExitAt)).coerceAtLeast(0L)
+        else (DomainVpnService.READER_REBUILD_WAIT_MS - (now - lastUnexpectedExitAt)).coerceAtLeast(0L)
 
     /**
      * A tunnel was closed, normally or after its exit was counted: advance the generation so any

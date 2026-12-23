@@ -78,8 +78,8 @@ class DomainVpnServiceLifecycleTest {
         assertEquals(1, watch.onReaderExit(generation, now = 2_500))
         watch.closed(now = 2_500)
         assertFalse(watch.canRebuild(2_600))
-        assertFalse(watch.canRebuild(2_500 + DomainVpnService.NETWORK_RECHECK_MS - 1))
-        assertTrue(watch.canRebuild(2_500 + DomainVpnService.NETWORK_RECHECK_MS))
+        assertFalse(watch.canRebuild(2_500 + DomainVpnService.READER_REBUILD_WAIT_MS - 1))
+        assertTrue(watch.canRebuild(2_500 + DomainVpnService.READER_REBUILD_WAIT_MS))
 
         watch.established(now = 4_000)
         watch.closed(now = 5_000)
@@ -93,9 +93,14 @@ class DomainVpnServiceLifecycleTest {
         val generation = watch.established(now = 1_000)
         watch.onReaderExit(generation, now = 2_500)
         watch.closed(now = 2_500)
-        assertEquals(DomainVpnService.NETWORK_RECHECK_MS - 100, watch.rebuildWaitMs(2_600))
-        assertEquals(1L, watch.rebuildWaitMs(2_500 + DomainVpnService.NETWORK_RECHECK_MS - 1))
-        assertEquals(0L, watch.rebuildWaitMs(2_500 + DomainVpnService.NETWORK_RECHECK_MS))
+        assertEquals(DomainVpnService.READER_REBUILD_WAIT_MS - 100, watch.rebuildWaitMs(2_600))
+        assertEquals(1L, watch.rebuildWaitMs(2_500 + DomainVpnService.READER_REBUILD_WAIT_MS - 1))
+        assertEquals(0L, watch.rebuildWaitMs(2_500 + DomainVpnService.READER_REBUILD_WAIT_MS))
+    }
+
+    @Test fun networkRecheckUsesAShorterIntervalWhileTheScreenIsOn() {
+        assertEquals(5_000L, DomainVpnService.networkRecheckMs(interactive = true))
+        assertEquals(30_000L, DomainVpnService.networkRecheckMs(interactive = false))
     }
 
     @Test fun aReportFromADeliberatelyClosedTunnelIsIgnored() {
