@@ -8,6 +8,7 @@
 |---|---|
 | 最低系统 | Android 11（API 30） |
 | 目标系统 | Android 16（API 36） |
+| 主验证环境 | Android 17（API 37，如 OnePlus PKG110 / ColorOS）按 `targetSdk 36` 行为运行 |
 | 编译 | `compileSdk = 37`（minor 2，build-tools `37.0.0`）、`targetSdk = 36`，JDK 17；AGP `9.5.3`、Gradle `9.9.4`、Kotlin `2.5.0`（AGP 内置 Kotlin） |
 | 机型 | 64 位 ARM（`arm64-v8a`） |
 | 语言 | 中文、英文 |

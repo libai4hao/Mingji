@@ -5,7 +5,7 @@
 ## 1. 存储位置与版本
 
 - 数据库：应用私有目录 `mingji.db`，当前版本 **14**（`MingjiStore.VERSION`）。
-- 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件，App 读过即删。
+- 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件（另有 `probe.log`、`probe.lock`、`reoffer`），目录 0700、文件 0600、属主 shell；App 读过即删，未读时保留（默认上限 256 MB）。任何以 shell 身份运行的程序都能读、改、删该目录（见 [SECURITY](../SECURITY.md) 残余风险）。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件；私钥文件 `adb_key` 存的是由 Android Keystore 内 AES-256-GCM 密钥封装的密文（`MINGJI-ADB-KEY-V1` 头加 Base64），公钥在 `adb_key.pub`，旧版明文 PEM 首次加载时原地迁移。
 - 卸载备份：为「恢复已卸载应用」保留的安装包，写在应用外部文件目录 `getExternalFilesDir/backups/<包名>/`（`AppBackups.kt`），因为恢复时要由 shell 身份的探针读取并安装；权威的恢复清单仍在应用私有目录。
 - 其余数据不写入外部存储，不设云端备份（`allowBackup=false`）。
@@ -63,7 +63,7 @@
 ### call / connection / process_start
 
 - `call`：`iface`/`method` 是系统服务或内容提供者的调用名，`count` 为合并次数，`thread` 用于区分同名方法的调用线程。调用结果不可见，界面会标注“仅观察到调用”。
-- `connection`：`proto` 为传输协议，`addr`/`port` 为目标；`sent`/`received` 仅在系统支持按连接统计流量时有值，`*_unattended` 记录无归属进程的流量。
+- `connection`：`proto` 为传输协议，`addr`/`port` 为目标；`sent`/`received` 仅在系统支持按连接统计流量时有值；`sent_unattended` 是其中的子集，只累计应用在后台（非前台状态）或息屏时发出的字节，用于「后台上传」关注项与详情/导出的「在后台上传」；`received` 不区分前后台，没有对应的 `received_unattended`。
 - `process_start`：`reason`、`component` 取自事件日志，说明进程为何被拉起。
 
 ### dns

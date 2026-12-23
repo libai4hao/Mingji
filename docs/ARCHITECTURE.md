@@ -69,7 +69,7 @@ App 侧负责启动的类与入口：
 AppOps / 事件日志 / Perfetto / 连接表 / 进程扫描
         │（探针，shell 身份）
         ▼
-EventSpool（按序号分段的追加文件，位于 `/data/local/tmp/<包名>`，目录 0700、文件 0600，仅 shell 可读；App 经 Binder 分页读取，未读时保留）
+EventSpool（按序号分段的追加文件，位于 `/data/local/tmp/<包名>`，目录 0700、文件 0600，只对 shell 身份可读 —— 任何 shell 身份程序都能读、改、删，见 SECURITY 残余风险；App 经 Binder 分页读取，未读时保留）
         │  MingjiSync.pullEvents（分页、游标、epoch）
         ▼
 MingjiStore（mingji.db）
@@ -99,7 +99,7 @@ MingjiStore（mingji.db）
 ## 5. 权限与信任边界
 
 - 监测路径只观察：不注入、不 hook、不改写其他应用的代码或调用路径、不代理普通流量；应用管理动作由用户主动发起并确认，或由用户开启的「重新启用时自动停用」设置在巡检时对明迹停用过的应用自动再停用（自动重冻每次尝试成败都写审计；见 [ADR 0005](ADR/0005-app-management-boundaries.md)）。
-- 探针 Binder 的投递方必须持有 `android.permission.DUMP`（即 shell），并通过来源与协议版本校验；因为 `DUMP` 也能被授予第三方应用，App 对每个 offer 用单向 `attach(token)` 交出一个一次性令牌，只采用以 shell UID 回调该令牌 `TOKEN_HELLO` 的 Binder——调用方 UID 是内核记录的事务发送方 UID，普通应用伪造不了；能以 shell 身份发起 Binder 调用的应用（已授权 Shizuku 客户端）与探针同等可信，不在防护范围内。`ProbeService` 除 `protocolVersion` 外的接口（含 `attach`）另有调用 UID 校验（`enforceOwner`），只接受启动它的 App。应用管理策略仍由 App 判定，但探针侧会再拒绝 `ProbeProtocol.NEVER_CHANGE_PACKAGES` 中的「绝不可动」核心包（与应用 `rules/manage.json` 的 `corePackages` 由测试保证一致），请求即使绕过 App 直接到达探针也不会执行；App 选择以 root 直接执行管理命令时也先检查同一名单，命中即改走 shell 通道，由探针统一拒绝。
+- 探针 Binder 的投递方必须持有 `android.permission.DUMP`（即 shell），并通过来源与协议版本校验；因为 `DUMP` 也能被授予第三方应用，App 对每个 offer 用单向 `attach(token)` 交出一个一次性令牌，只采用以 shell UID 回调该令牌 `TOKEN_HELLO` 的 Binder——调用方 UID 是内核记录的事务发送方 UID，普通应用伪造不了；能以 shell 身份发起 Binder 调用的应用（已授权 Shizuku 客户端）与探针同等可信，不在防护范围内——同信任级别也意味着它能读、改、删 `/data/local/tmp/<包名>` 下的未读事件缓冲（见 SECURITY 残余风险）。`ProbeService` 除 `protocolVersion` 外的接口（含 `attach`）另有调用 UID 校验（`enforceOwner`），只接受启动它的 App。应用管理策略仍由 App 判定，但探针侧会再拒绝 `ProbeProtocol.NEVER_CHANGE_PACKAGES` 中的「绝不可动」核心包（与应用 `rules/manage.json` 的 `corePackages` 由测试保证一致），请求即使绕过 App 直接到达探针也不会执行；App 选择以 root 直接执行管理命令时也先检查同一名单，命中即改走 shell 通道，由探针统一拒绝。
 - App 侧只信任“探针读到并报告的系统事实”，不根据返回值推断结果：应用管理操作在命令成功后仍会回读系统状态，回读失败按 `UNVERIFIED` 上报。
 - 配对与连接先向系统确认端口对端的属主（`PortOwner`，`ConnectivityManager.getConnectionOwnerUid`）：属主是 UID ≥ 10000 的应用时拒绝，不把调试或配对通道交给冒充的本地服务（配对本身走 TLS + SPAKE2，配对码不是明文发送的）。这一步依赖“使用情况访问”（`GET_USAGE_STATS` app op），新装机默认未授予；系统答不出来时按原有逻辑继续，并把答案写进配对日志。**实测边界（Android 17 / OnePlus PKG110，权限已授予）**：本机回环连接一律得不到答案（以已知 UID 的监听为对照、两个参数方向各试一次，均返回无答案），只有经网卡路由的连接才会作答；因此在这类系统上本地端口不会被拒，这一层只是尽力而为，设置 › 连接 ›「端口校验」显示访问状态，文案不再承诺必然拒绝。
 - 记录只在本机：数据库随应用卸载删除，`allowBackup=false`；更新包另做大小、SHA-256、包名与签名校验。

@@ -15,7 +15,8 @@
 
 ## 决策
 
-1. **只读静态清单**：更新检查不调用 GitHub API，只读取 `release.json`。来源与顺序写在 `assets/update/mirrors.json`，不写死在代码；当前顺序为 jsDelivr 镜像分支 `release-assets` 上的清单 `release.json` 与稳定 `mingji.apk`（`direct`，清单与包体）→ GitHub latest release（`github`，清单与包体兜底），`pan123` 仅占位关闭。`release-assets` 分支只保存每次发布通过 `verify-apk` 的 APK 与描述它的 `release.json`，由 `Publish release mirror` 工作流在草稿发布后放进同一次提交并一起刷新 jsDelivr 缓存；`docs/release.json` 是仓库内的同份清单快照，由同一工作流自动提交。**2026-12-23 修订**：清单只从本仓 GitHub Release 读取，镜像（`mirrors.json` 的 `direct` 条目）只提供包体，且必须带 `apk` 地址；镜像分支上的 `release.json` 不再被 App 读取，仅随工作流同步。
+1. **只读静态清单，清单只认本仓发布**：更新检查不调用 GitHub API，只读取 `release.json`。在清单没有独立签名之前，清单**只从本仓 GitHub Release 读取**（`releases/latest/download/release.json`）；来源与顺序写在 `assets/update/mirrors.json`，不写死在代码。镜像（`mirrors.json` 的 `direct` 条目）只提供包体，必须带 `apk` 地址；`manifest` 字段自 2026-12-23 起不再被 App 读取，仅为旧配置保留解析。`release-assets` 分支只保存每次发布通过 `verify-apk` 的 APK 与描述它的 `release.json`，由 `Publish release mirror` 工作流在草稿发布后放进同一次提交并一起刷新 jsDelivr 缓存；镜像分支与 `docs/release.json` 快照上的 `release.json` 仅随工作流同步、供发布与镜像工具使用，App 不读。理由：清单决定下哪份包、校验哪个摘要，能改清单的人就能把检查指向自己的包。
+   - 修订记录：2026-12-16 初版为「jsDelivr 清单 + 包体 → GitHub 兜底」；2026-12-23 修订为上面的「清单只认 GitHub、镜像只供包体」，旧顺序作废。若将来给清单加独立签名，镜像才可重新成为清单来源（见 PRD UPD-01）。
 2. **白名单与拒绝策略**：`Mirrors.PROVIDERS = {"github", "direct"}`；未知 provider、缺 https 地址或清单字段不合法（tag/包名/APK 名/大小/SHA-256/双语说明）时整份拒绝并退回仅 GitHub，不猜测可用性。
 3. **手动下载页与镜像分离**：需要浏览器执行的分享页不放进 `mirrors`，而是作为 `download_pages` 单独承载。唯一人工维护处是 `docs/download-pages.json`；2026-12-17 蓝奏云入口失效后改为列出 jsDelivr 镜像页。发布时由 `release.py verify-apk` 并入 `release.json`，换包后由 `release.py sync-pages` 回填 `docs/release.json`，覆盖 release 资产后触发 `Publish release mirror` 刷新镜像分支与 jsDelivr 缓存。
 4. **发布说明固定提示**：发布工作流用 `release.py notice` 把当前手动下载链接、个人构建签名不兼容、以及“切换版本前先导出记录，卸载会丢失本机数据”的提示固定追加到 GitHub Releases 说明；README 同时给出 jsDelivr 镜像下载链接，不再要求读者打开 JSON 查找。
