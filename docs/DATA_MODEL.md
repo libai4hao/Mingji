@@ -23,7 +23,7 @@
 | `dns` | 某应用对某域名的查询 | 无（按 `t`、`uid` 索引） |
 | `op_history` | 系统给出的分时段访问计数 | `(span_from, uid, pkg, op)` |
 | `session` | 一次监测：开始到停止 | 主键 `id` |
-| `monitor_event` | 探针的 start / alive / stop / lost / epoch / trace / proc；App 写入的 profile（会话开始与切换采集档位，`reason` 为档位 id） | `(t, state)` |
+| `monitor_event` | 探针的 start / alive / stop / lost / epoch / trace / proc；App 写入的 profile（会话开始与监测运行中切换采集档位，`reason` 为档位 id） | `(t, state)` |
 | `user_action` | 每次管理操作尝试（含失败与未执行），带结果、执行身份与范围 | 无（按 `pkg`、`t` 索引） |
 | `package_event` | 从本应用冻结后又被系统恢复等事件 | 无（按 `pkg`、`t` 索引） |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |

@@ -1104,7 +1104,11 @@ class MonitorController(
         local.update { it.copy(profile = profile) }
         val t = System.currentTimeMillis()
         scope.launch(Dispatchers.IO) {
-            recordCollectionNote(profile, t)
+            // A profile picked while monitoring is stopped only applies to the next session; noting
+            // it now would mark the idle time as uncollected by that profile. Starting the session
+            // writes its own note in [openSessionIfNone].
+            val sessionOpen = local.value.session?.let { it.latest && it.running } == true
+            if (sessionOpen || probeState.value != null) recordCollectionNote(profile, t)
             refresh()
         }
     }

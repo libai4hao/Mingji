@@ -42,6 +42,7 @@ import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -91,6 +92,7 @@ class DomainVpnService : VpnService() {
     /** Which tunnel is current, and how many reader exits in a row came right after establishment. */
     private val readerWatch = ReaderExitWatch()
     private val tcpTickScheduled = AtomicBoolean(false)
+    @Volatile private var tcpTickFuture: ScheduledFuture<*>? = null
     private val rebuildCheckScheduled = AtomicBoolean(false)
 
     private data class NetworkSnapshot(
@@ -461,17 +463,29 @@ class DomainVpnService : VpnService() {
     private fun scheduleTcpTick() {
         if (!tcpTickScheduled.compareAndSet(false, true)) return
         val scheduler = flusher
-        val queued = scheduler != null && runCatching {
-            scheduler.schedule({ ignoringFailure { tcpTick() } }, TCP_TICK_MS, TimeUnit.MILLISECONDS)
-        }.isSuccess
-        if (!queued) tcpTickScheduled.set(false)
+        val future = scheduler?.let {
+            runCatching { it.schedule({ ignoringFailure { tcpTick() } }, TCP_TICK_MS, TimeUnit.MILLISECONDS) }.getOrNull()
+        }
+        if (future == null) {
+            tcpTickScheduled.set(false)
+        } else {
+            tcpTickFuture = future
+        }
     }
 
     private fun tcpTick() {
+        tcpTickFuture = null
         tcpTickScheduled.set(false)
         val tcp = tcpEndpoint ?: return
         ignoringFailure { tcp.tick() }
         if (tcp.hasConnections()) scheduleTcpTick()
+    }
+
+    /** Stops the pending TCP tick, if any, so a tunnel opened later does not wait for the old timer. */
+    private fun cancelTcpTick() {
+        tcpTickFuture?.cancel(false)
+        tcpTickFuture = null
+        tcpTickScheduled.set(false)
     }
 
     /** After a reader died, rebuild explicitly once the wait is over instead of relying on the recheck tick. */
@@ -668,6 +682,7 @@ class DomainVpnService : VpnService() {
         reader?.interrupt(); reader = null
         ignoringFailure { tun?.close() }; tun = null; output = null
         tcpEndpoint?.clear(); tcpEndpoint = null
+        cancelTcpTick()
         _running.value = false
     }
 

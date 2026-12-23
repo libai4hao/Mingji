@@ -29,6 +29,7 @@ internal class EventSpool(
     @Volatile var exclusions = MonitoringExclusions()
 
     private var seq: Long
+    /** The segment [output] appends to. The resident writer forbids deleting or renaming it: call [closeWriter] first. */
     private var current: File
     private val epoch: Long
     private var rotateAfterWriteFailure = false
@@ -61,8 +62,19 @@ internal class EventSpool(
     /** Events kept between two checks for space; each check lists the segments and asks the file system. */
     private var appendsSinceTrim = 0
 
-    /** The open output for [current], kept across appends so an event costs one write, not open and close. */
+    /**
+     * The open output for [current], kept across appends so an event costs one write, not open and close.
+     * [current] is the newest segment and is never deleted or renamed while its writer may be open;
+     * [deleteSegment] enforces this, and any future code that retires or moves [current] must call
+     * [closeWriter] first.
+     */
     private var output: java.io.FileOutputStream? = null
+
+    /** Deletes a retired segment, refusing the open one so [output] never writes into a deleted file. */
+    private fun deleteSegment(file: File) {
+        check(file != current) { "the open spool segment must not be deleted while its writer is open" }
+        file.delete()
+    }
 
     private fun writer(): java.io.FileOutputStream {
         val open = output
@@ -131,7 +143,7 @@ internal class EventSpool(
     fun read(knownEpoch: Long, cursor: Long, max: Int): JSONObject {
         val after = cursor.takeIf { knownEpoch == epoch && it in 0..seq } ?: 0L
         val all = segments()
-        all.zipWithNext().forEach { (segment, next) -> if (firstSequence(next) - 1 <= after) segment.delete() }
+        all.zipWithNext().forEach { (segment, next) -> if (firstSequence(next) - 1 <= after) deleteSegment(segment) }
         val kept = all.filter { it.exists() }
         val keptNames = kept.mapTo(HashSet()) { it.name }
         scanMarks.keys.retainAll(keptNames)
@@ -224,7 +236,7 @@ internal class EventSpool(
             val over = limitBytes > 0 && all.sumOf { it.length() } > limitBytes
             val short = usableBytes() < MIN_FREE_BYTES
             if (!over && !short) break
-            all.first().delete()
+            deleteSegment(all.first())
             all = all.drop(1)
         }
     }
