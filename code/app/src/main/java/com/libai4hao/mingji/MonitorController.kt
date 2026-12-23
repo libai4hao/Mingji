@@ -97,6 +97,7 @@ class MonitorController(
     private val probeService: () -> com.libai4hao.mingji.probe.IProbeService? = { probeState.value }
 ) {
     private val effectRules by lazy { com.libai4hao.mingji.data.EffectsRules.load(context) }
+    private val lastUpdateCapture = java.util.concurrent.atomic.AtomicLong(0L)
 
     enum class Busy { STARTING, STOPPING }
     /**
@@ -227,7 +228,8 @@ class MonitorController(
             filesDir = context.filesDir, store = store, rules = rules, owners = owners, usage = usage,
             appKinds = appKinds, attentionRules = attentionRules, monitoringExclusions = monitoringExclusions,
             syncState = syncState, sessionBook = sessionBook, local = local,
-            showIndicator = { noticeFlow.showIndicator() }
+            showIndicator = { noticeFlow.showIndicator() },
+            expectations = { store.expectations().map { it.pkg to it.item }.toSet() }
         )
     }
     private val noticeFlow: MonitorNoticeFlow by lazy {
@@ -1110,6 +1112,47 @@ class MonitorController(
                 }
             }
             checkFreezes()
+            captureUpdatesIfDue()
+        }
+    }
+
+    /**
+     * Reads the installed packages' versions and declared permissions in one batch, at most once
+     * every ten minutes: on monitoring start and when the app comes to the screen. Only third-party
+     * packages not excluded from monitoring keep a baseline.
+     */
+    private fun captureUpdatesIfDue() {
+        val now = System.currentTimeMillis()
+        val prev = lastUpdateCapture.get()
+        if (prev != 0L && now - prev < UPDATE_CAPTURE_MS) return
+        if (!lastUpdateCapture.compareAndSet(prev, now)) return
+        runCatching {
+            val skip = { pkg: String, uid: Int ->
+                pkg == context.packageName || monitoringExclusions.value.hides(uid, pkg) ||
+                    appKinds.kindOf(AppKey(uid, pkg)).id != com.libai4hao.mingji.data.AppKind.THIRD_PARTY.id
+            }
+            com.libai4hao.mingji.data.UpdateWatch.capture(context.packageManager, store, skip, now)
+        }.onFailure { note("update snapshot failed", it) }
+    }
+
+    /** One update of an app seen within the last seven days, and what was newly observed after it. */
+    data class AppUpdate(val note: MingjiStore.UpdateNote, val observed: com.libai4hao.mingji.data.UpdateWatch.Observed)
+
+    /**
+     * Updates of [key] recorded in the last seven days, newest first, each with what was newly seen
+     * afterwards in the records kept around it. Nothing is read from the phone here.
+     */
+    suspend fun updateChanges(key: AppKey): List<AppUpdate> = withContext(Dispatchers.IO) {
+        val pkg = key.pkg ?: return@withContext emptyList()
+        runCatching {
+            val now = System.currentTimeMillis()
+            val notes = store.updateNotes(pkg).filter { it.updatedAt >= now - UPDATE_SHOW_MS && it.updatedAt <= now }
+            if (notes.isEmpty()) return@runCatching emptyList()
+            val spans = store.sessions().flatMap { s -> reportFlow.coverage(s, now).spans }
+            notes.take(3).map { AppUpdate(it, com.libai4hao.mingji.data.UpdateWatch.observe(store, rules, key.uid, it, spans, now)) }
+        }.getOrElse {
+            android.util.Log.w(TAG, "update changes failed", it)
+            emptyList()
         }
     }
 
@@ -1273,6 +1316,17 @@ class MonitorController(
      * [LogExport]. [label] and [name] give app names and texts in the language the user sees.
      */
     /**
+     * Marks one attention item of an app as matching expectations, or clears the mark: reminders stop
+     * counting it, records stay. Keyed by package, not uid, and kept outside the monitoring window.
+     */
+    suspend fun setExpectation(key: AppKey, item: String, expected: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val pkg = key.pkg ?: return@withContext false
+        val ok = runCatching { store.setExpectation(pkg, item, expected, System.currentTimeMillis()) }.isSuccess
+        if (ok) syncState.withLock { reportFlow.rebuild() }
+        ok
+    }
+
+    /**
      * What came after each limiting change still in effect, for [only] or for every app: the app's
      * records before and after the change, compared only as counts and only where monitoring
      * covered enough of both windows. Reads the stored records; nothing is changed or probed.
@@ -1311,14 +1365,21 @@ class MonitorController(
         readme: String,
         label: (AppKey) -> String,
         name: (prefix: String, id: String) -> String?,
-        only: AppKey? = null
+        only: AppKey? = null,
+        mode: com.libai4hao.mingji.data.ExportMode = com.libai4hao.mingji.data.ExportMode.ARCHIVE
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val now = System.currentTimeMillis()
+            val share = mode == com.libai4hao.mingji.data.ExportMode.SHAREABLE
             val (from, to) = reportFlow.exportWindow(range, now)
             val sessions = store.sessions().filter { s -> s.start <= to && (s.end ?: now) >= from }
                 .map { LogExport.SessionRow(it, reportFlow.coverage(it, now)) }
-            val pairingLog = java.io.File(context.filesDir, "logs/adb.log").takeIf { it.isFile }?.readBytes()
+            // Raw logs may name ports, paths and the phone; the shareable copy carries a small state summary instead.
+            val pairingLog = if (share) null else java.io.File(context.filesDir, "logs/adb.log").takeIf { it.isFile }?.readBytes()
+            val diagnostics = if (share) mapOf(
+                "pairing-state.txt" to sharePairingState().toByteArray(),
+                "monitor-summary.txt" to shareMonitorSummary().toByteArray()
+            ) else listOfNotNull(pairingLog?.let { "pairing.log" to it }, "monitor.txt" to monitorDiagnostics().toByteArray()).toMap()
             // The capability snapshot in effect at the end of the window, for summary.md.
             val capability = store.lastMonitorEvent(Capability.STATE, to)?.reason?.let(Capability.Report::parse)
             // What came after each limiting change still in effect, in the summary alongside the totals.
@@ -1328,10 +1389,38 @@ class MonitorController(
             (context.contentResolver.openOutputStream(uri)
                 ?: throw java.io.IOException("no output stream for export")).use { out ->
                 LogExport(store, label, name).write(out, from, to, reportFlow.report(from, to), sessions, readme,
-                    listOfNotNull(pairingLog?.let { "pairing.log" to it }, "monitor.txt" to monitorDiagnostics().toByteArray()).toMap(),
-                    only, profile, capability, effects)
+                    diagnostics, only, profile, capability, effects, mode)
             }
         }.onFailure { android.util.Log.w(TAG, "export failed", it) }.isSuccess
+    }
+
+    /** Version and state enums only: no ports, no loopback addresses, no phone output. */
+    private fun sharePairingState(): String = buildString {
+        val st = lifecycle.current
+        appendLine("pairing state summary")
+        appendLine("app_version: " + BuildConfig.VERSION_NAME)
+        appendLine("android_api: " + android.os.Build.VERSION.SDK_INT)
+        appendLine("busy: " + (st.busy?.name ?: "none"))
+        appendLine("problem: " + (st.problem?.name ?: "none"))
+        appendLine("session_open: " + store.hasOpenSession())
+        appendLine("method: " + access.method.value)
+        appendLine("root: " + access.root.state.value)
+        appendLine("shizuku: " + access.shizuku.state.value)
+    }
+
+    /** What the monitor is doing, counted, without its own log, the phone model or any address. */
+    private fun shareMonitorSummary(): String = buildString {
+        val st = lifecycle.current
+        val shown = local.value
+        appendLine("monitor summary")
+        appendLine("app_version: " + BuildConfig.VERSION_NAME)
+        appendLine("probe_protocol: " + com.libai4hao.mingji.probe.ProbeProtocol.VERSION)
+        appendLine("android_api: " + android.os.Build.VERSION.SDK_INT)
+        appendLine("busy: " + (st.busy?.name ?: "none"))
+        appendLine("problem: " + (st.problem?.name ?: "none"))
+        appendLine("session_open: " + store.hasOpenSession())
+        appendLine("profile: " + shown.profile.id)
+        appendLine("capability_items: " + (shown.capability?.items?.size ?: 0))
     }
 
     fun unpair() {
@@ -1372,6 +1461,10 @@ class MonitorController(
         const val KEY_ALLOW_REMOVE = "allow_remove_preinstalled"
         const val KEY_EXPERT = "expert_mode"
         const val DEFAULT_SPOOL_MB = 256
+        /** How often the installed packages are read for update baselines. */
+        const val UPDATE_CAPTURE_MS = 10 * 60_000L
+        /** How long after an update its new behavior is shown on the app's page. */
+        const val UPDATE_SHOW_MS = 7 * 24 * 3_600_000L
         /** A background read runs three platform commands, each bounded on the monitor's side; this bounds the page. */
         const val BACKGROUND_READ_TIMEOUT_MS = 60_000L
         /** One package-manager pass over every installed app, on a phone with several hundred of them. */

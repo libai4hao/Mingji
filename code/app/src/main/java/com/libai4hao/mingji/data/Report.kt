@@ -26,6 +26,23 @@ data class GroupSummary(val id: String, val categories: List<CategorySummary>, v
 /** An item the overview raises, with the apps it concerns, most affected first. */
 data class Attention(val id: String, val apps: List<AppKey>)
 
+/** Separates raised attention from items marked as matching expectations, item by item, by package (never uid). */
+object SplitAttention {
+    class Split(val raised: List<Attention>, val expected: List<Attention>)
+
+    fun of(attention: List<Attention>, marked: Set<Pair<String, String>>): Split {
+        if (marked.isEmpty()) return Split(attention.filter { it.apps.isNotEmpty() }, emptyList())
+        fun isMarked(id: String, key: AppKey) = key.pkg?.let { (it to id) in marked } == true
+        val raised = attention.mapNotNull { item ->
+            item.copy(apps = item.apps.filter { !isMarked(item.id, it) }).takeIf { it.apps.isNotEmpty() }
+        }
+        val expected = attention.mapNotNull { item ->
+            item.copy(apps = item.apps.filter { isMarked(item.id, it) }).takeIf { it.apps.isNotEmpty() }
+        }
+        return Split(raised, expected)
+    }
+}
+
 data class AppSummary(
     val key: AppKey,
     /** Accesses that went through; refused ones are [denied]. */
@@ -99,8 +116,12 @@ class Report(
     /** The system's long-term counts over the window, slot by slot, for kinds of data Mingji can name. */
     val systemSlots: List<SystemSlot> = emptyList(),
     /** Which kinds of data the collection profile in effect over the window left out. */
-    val collection: CollectionGaps = CollectionGaps()
+    val collection: CollectionGaps = CollectionGaps.NONE,
+    /** Apps behind attention items the user marked as matching expectations: shown apart, never counted as raised. */
+    val expected: List<Attention> = emptyList()
 ) {
+    /** Raised with its expected part left out: what every reminder and count uses. */
+    val raised: List<Attention> get() = attention
     internal val timelineSource = TimelineSource(timeline, LogEntry::item)
     internal val latestNetwork = timeline.firstOrNull { it.item is TimelineItem.NetItem ||
         (it.item as? TimelineItem.Segment)?.head is TimelineItem.NetItem }?.item?.t
@@ -251,7 +272,9 @@ class ReportBuilder(
     /** Whether [pkg] is a persistent system app, always running as part of the system (the status bar, the phone service). */
     private val persistentOf: (pkg: String?) -> Boolean = { false },
     /** Whether [pkg] is bound by the system as one of its location providers. */
-    private val locationProviderOf: (pkg: String?) -> Boolean = { false }
+    private val locationProviderOf: (pkg: String?) -> Boolean = { false },
+    /** The (package, attention item) pairs marked as matching expectations: kept out of [Report.attention]. */
+    private val expectedOf: () -> Set<Pair<String, String>> = { emptySet() }
 ) {
     private data class GroupedRecords(val inputs: List<TimelineItem>, val records: List<TimelineItem>)
     private val groupedByWindow = LinkedHashMap<Long, Map<AppKey, GroupedRecords>>()
@@ -421,8 +444,11 @@ class ReportBuilder(
         val collection = CollectionGaps.over(from, to,
             store.lastMonitorEvent(com.libai4hao.mingji.probe.ProbeProtocol.COLLECTION_CHANGED, from),
             store.monitorEvents(from, to))
-        return Report(from, groups, sorted, attention(sorted), timeline, categoryGroups(), rules.groups.associate { it.id to it.icon },
-            attentionRules?.routineKinds.orEmpty(), systemSlots, collection)
+        // Marked items keep their records and their place in rankings; only the raised list leaves them out.
+        val marked = expectedOf()
+        val split = SplitAttention.of(attention(sorted), marked)
+        return Report(from, groups, sorted, split.raised, timeline, categoryGroups(), rules.groups.associate { it.id to it.icon },
+            attentionRules?.routineKinds.orEmpty(), systemSlots, collection, split.expected)
     }
 
     fun detail(key: AppKey, from: Long, to: Long): AppDetail {

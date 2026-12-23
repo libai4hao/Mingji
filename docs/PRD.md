@@ -152,7 +152,9 @@
 | VIEW-06（P1） | 应用详情 | 展示单应用的趋势曲线、类别统计、时间线、系统计数（含开始监测前的系统记录）、网络活动与域名关联（附连接表采样与流量口径说明）；支持单独导出该应用 |
 | VIEW-07（P1） | 应用档案 | 展示系统报告的版本与 SDK、安装包大小与拆分、明文 HTTP/可调试、共享 UID、签名证书指纹（可复制）、同 UID/同签名应用、按架构的原生库、声明的四类组件；长列表先显示前 20 条（可展开） |
 | VIEW-08（P0） | 证据分级 | 界面与导出统一使用四档：`reported`（系统直接报告）、`inferred`（多信号推断，如连接归属）、`partial`（已知一部分，如仅观察到调用/系统时段计数/本地转发 DNS）、`unobserved`（无信号，如直接读文件、加密 DNS） |
-| VIEW-09（P0） | 日志导出 | 「设置 › 日志 › 导出日志」选择时段导出 ZIP：`timeline.csv`、`raw/*` 原始表、`sessions.csv`、`summary.md`（含按数据种类与进程启动原因的合计表）、`README.txt`、诊断文件；导出范围仅保留窗口内；CSV 含公式注入防护；诊断只含设备型号、启动方式、构建耗时与日志，不含记录内容 |
+| VIEW-09（P0） | 日志导出 | 「设置 › 日志 › 导出日志」选择时段与导出方式（完整归档 / 可分享）导出 ZIP：`timeline.csv`、`raw/*` 原始表（含 `expectations.csv`、`app_updates.csv`）、`sessions.csv`、`summary.md`（含按数据种类与进程启动原因的合计表、能力快照表、处理之后对比、窗口内应用更新）、`README.txt`、诊断文件；导出范围仅保留窗口内；CSV 含公式注入防护；诊断只含设备型号、启动方式、构建耗时与日志，不含记录内容。可分享版：`timeline.csv` 的 destination/address、`raw/connections.csv` 的 address、`raw/user_actions.csv` 的 detail 清空，`raw/dns.csv` 的 domain 写 `(redacted)` 且 answers 清空，其余计数、端口、协议与字节保留；诊断改为 `pairing-state.txt` 与 `monitor-summary.txt`（仅版本、API 与状态枚举/计数，不含型号、路径、端口与原始日志）；`app/profile.json` 去掉 `same_signer_packages` 与 `shared_uid_packages`；README 顶部声明是可分享版本；文件名带 `-share`；默认仍为完整归档 |
+| VIEW-10（P1） | 标记为符合预期 | 在关注项明细的应用行与应用详情的关注区，可按应用按项「标记为符合预期（继续记录）」或取消，确认文案写明清继续记录、与「不再监测此应用（停止记录并隐藏历史）」的区别；标记后该项不入首屏关注卡、关注排序、热力图与提醒，首屏显示「另有 M 项已标记为符合预期」，时间线、排行、应用详情与导出照常保留；关注项明细单独列出已标记项可取消 |
+| VIEW-11（P2） | 更新后变化 | 应用详情在更新后 7 天内显示「更新后变化」：版本变化（降级标明）、新声明权限（系统声明）；更新后新观察到的数据类别、后台行为与域名（开启域名记录时），仅列出更新后出现而此前 30 天未出现的项；更新前监测覆盖或该应用记录不足时显示「基线不足，无法对比」；域名记录未开启或期间无记录时说明无法对比域名；文案写明只说明新观察到、不代表因果 |
 
 ### 5.4 应用管理（MGT）
 
@@ -225,7 +227,7 @@
 | 可靠性 | 探针崩溃由 supervisor 拉起；spool 裁剪/丢失可追踪；同步失败保留未写入批次并按退避重试；管理动作超时与结果不明如实上报 |
 | 兼容性 | 覆盖 Android 11–16 的已知差异（AppOps 历史、通知权限、前台服务类型、mDNS 解析 API、连接流量、API 33 安装器 flags 等）；Android 17 以 API 36 行为实测（主验证环境，未加入 17 行为变更）；未真机验证项列在 COMPATIBILITY 并不得在发布说明中当作已验收 |
 | 本地化 | 所有用户可见文字进字符串资源，英文（`values`）与中文（`values-zh`）成对完整；规则类别名称与说明同步维护 |
-| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 936 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
+| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 950 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
 | 可维护性 | 纯判定与状态机尽量独立成可单测文件（见 ARCHITECTURE 第 8 节与 CODE_MAP）；规则与数据版本受契约脚本约束 |
 
 ## 8. 范围外与已知限制

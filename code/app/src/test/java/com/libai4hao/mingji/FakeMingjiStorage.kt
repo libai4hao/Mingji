@@ -92,6 +92,34 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
     override fun managementLogPage(limit: Int, offset: Int): List<MingjiStore.UserAction> =
         userActionRows.sortedByDescending { it.t }.drop(offset).take(limit)
 
+    val expectationRows = mutableListOf<MingjiStore.Expectation>()
+
+    override fun expectations(): List<MingjiStore.Expectation> = expectationRows.toList()
+
+    override fun setExpectation(pkg: String, item: String, expected: Boolean, at: Long) {
+        if (expected) {
+            if (expectationRows.none { it.pkg == pkg && it.item == item }) expectationRows += MingjiStore.Expectation(pkg, item, at)
+        } else expectationRows.removeAll { it.pkg == pkg && it.item == item }
+    }
+
+    val baselineRows = mutableListOf<MingjiStore.UpdateBaseline>()
+    val noteRows = mutableListOf<MingjiStore.UpdateNote>()
+
+    override fun updateBaselines(): List<MingjiStore.UpdateBaseline> = baselineRows.toList()
+
+    override fun saveUpdateBaseline(b: MingjiStore.UpdateBaseline) {
+        baselineRows.removeAll { it.pkg == b.pkg }
+        baselineRows += b
+    }
+
+    override fun updateNotes(pkg: String?): List<MingjiStore.UpdateNote> =
+        noteRows.filter { pkg == null || it.pkg == pkg }.sortedByDescending { it.updatedAt }
+
+    override fun insertUpdateNote(note: MingjiStore.UpdateNote) {
+        noteRows.removeAll { it.pkg == note.pkg && it.updatedAt == note.updatedAt }
+        noteRows += note
+    }
+
     override fun startSession(t: Long): Long {
         val id = nextSessionId++
         sessionRows.add(0, MingjiStore.Session(id, t, null))

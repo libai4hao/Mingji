@@ -127,7 +127,75 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         if (oldVersion < 12) addUserActionAudit(db)
         if (oldVersion < 13) addUserActionRequestAndOptions(db)
         if (oldVersion < 14) addUserActionAuto(db)
+        if (oldVersion < 15) createExpectationAndUpdateTables(db)
     }
+
+    /** Expectations and update baselines: small, kept outside the monitoring window, and no sensitive content. */
+    private fun createExpectationAndUpdateTables(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS app_expectation (
+            pkg TEXT NOT NULL, item TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (pkg, item))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS app_update_baseline (
+            pkg TEXT PRIMARY KEY, version_code INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+            permissions TEXT NOT NULL, captured_at INTEGER NOT NULL, first_install_time INTEGER NOT NULL DEFAULT 0)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS app_update_note (
+            pkg TEXT NOT NULL, from_version INTEGER, to_version INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+            added_permissions TEXT NOT NULL, captured_at INTEGER NOT NULL, PRIMARY KEY (pkg, updated_at))""")
+    }
+
+    override fun expectations(): List<Expectation> =
+        readableDatabase.rawQuery("SELECT pkg, item, created_at FROM app_expectation ORDER BY created_at, pkg, item", null)
+            .use { c -> buildList { while (c.moveToNext()) add(Expectation(c.getString(0), c.getString(1), c.getLong(2))) } }
+
+    override fun setExpectation(pkg: String, item: String, expected: Boolean, at: Long) {
+        if (expected) {
+            // Marking again keeps the original time; unmarking removes the row so a later mark starts over.
+            writableDatabase.execSQL(
+                "INSERT OR IGNORE INTO app_expectation (pkg, item, created_at) VALUES (?, ?, ?)", arrayOf<Any>(pkg, item, at)
+            )
+        } else {
+            writableDatabase.execSQL("DELETE FROM app_expectation WHERE pkg = ? AND item = ?", arrayOf<Any>(pkg, item))
+        }
+    }
+
+    override fun updateBaselines(): List<UpdateBaseline> =
+        readableDatabase.rawQuery(
+            "SELECT pkg, version_code, updated_at, permissions, captured_at, first_install_time FROM app_update_baseline ORDER BY pkg", null
+        ).use { c -> buildList {
+            while (c.moveToNext()) add(UpdateBaseline(c.getString(0), c.getLong(1), c.getLong(2),
+                decodeList(c.getString(3)), c.getLong(4), c.getLong(5)))
+        } }
+
+    override fun saveUpdateBaseline(b: UpdateBaseline) {
+        writableDatabase.insertWithOnConflict("app_update_baseline", null, ContentValues().apply {
+            put("pkg", b.pkg); put("version_code", b.versionCode); put("updated_at", b.updatedAt)
+            put("permissions", encodeList(b.permissions)); put("captured_at", b.capturedAt)
+            put("first_install_time", b.firstInstallTime)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    override fun updateNotes(pkg: String?): List<UpdateNote> {
+        val where = if (pkg != null) "WHERE pkg = ?" else ""
+        val args = pkg?.let { arrayOf(it) }
+        return readableDatabase.rawQuery(
+            "SELECT pkg, from_version, to_version, updated_at, added_permissions, captured_at FROM app_update_note $where " +
+                "ORDER BY updated_at DESC", args
+        ).use { c -> buildList {
+            while (c.moveToNext()) add(UpdateNote(c.getString(0), if (c.isNull(1)) null else c.getLong(1), c.getLong(2),
+                c.getLong(3), decodeList(c.getString(4)), c.getLong(5)))
+        } }
+    }
+
+    override fun insertUpdateNote(note: UpdateNote) {
+        writableDatabase.insertWithOnConflict("app_update_note", null, ContentValues().apply {
+            put("pkg", note.pkg); put("from_version", note.fromVersion); put("to_version", note.toVersion)
+            put("updated_at", note.updatedAt); put("added_permissions", encodeList(note.addedPermissions))
+            put("captured_at", note.capturedAt)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** Package names never contain a comma, so a comma-joined list round-trips without a JSON layer. */
+    private fun encodeList(items: List<String>): String = items.joinToString(",")
+    private fun decodeList(text: String?): List<String> = text?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
 
     /**
      * An older build than the one that wrote this database cannot read it, and would fail on every
@@ -548,6 +616,22 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
         val auto: Boolean = false
     )
 
+    /** One attention item of one app marked as matching expectations: reminders drop it, records stay. Keyed by package, never uid. */
+    data class Expectation(val pkg: String, val item: String, val createdAt: Long)
+
+    /** What a package looked like when last captured, to tell what an update changed. */
+    data class UpdateBaseline(
+        val pkg: String, val versionCode: Long, val updatedAt: Long,
+        val permissions: List<String>, val capturedAt: Long,
+        val firstInstallTime: Long = 0L
+    )
+
+    /** The difference one update brought for a package: what it newly declares; behavior is compared from records. */
+    data class UpdateNote(
+        val pkg: String, val fromVersion: Long?, val toVersion: Long, val updatedAt: Long,
+        val addedPermissions: List<String>, val capturedAt: Long
+    )
+
     /** Seen about an app frozen from here, without the user asking here. */
     enum class PackageEvent(val id: String) {
         /** Found turned on again after it was frozen from here; who turned it on is not known. */
@@ -959,7 +1043,7 @@ class MingjiStore(context: Context, private val exclusionState: StateFlow<Monito
     private companion object {
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
-        const val VERSION = 14
+        const val VERSION = 15
         const val KEY_KEPT_DATABASE = "kept_database_notice"
         /** Held while checking for, setting aside and opening the database: two helpers must not race. */
         private val databaseOpenLock = Any()

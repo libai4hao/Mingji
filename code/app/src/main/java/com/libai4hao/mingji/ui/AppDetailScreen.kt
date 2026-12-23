@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,11 +90,18 @@ fun AppDetailScreen(
     val changes by produceState<List<com.libai4hao.mingji.data.AfterAction.Effect>>(emptyList(), key, state.ledger, manageRevision) {
         value = controller.effects(key)
     }
+    val updates by produceState<List<MonitorController.AppUpdate>>(emptyList(), key, state.ledger, manageRevision) {
+        value = controller.updateChanges(key)
+    }
+    val ledger = state.ledger
+    val attentionItems = ledger?.let { l ->
+        l.attention.filter { key in it.apps }.map { it.id to true } + l.expected.filter { key in it.apps }.map { it.id to false }
+    }.orEmpty()
+    var askingAttention by remember(key) { mutableStateOf<Pair<String, Boolean>?>(null) }
     val routine = detail?.routine ?: false
     var category by rememberSaveable(key) { mutableStateOf<String?>(null) }
     var allDestinations by rememberSaveable(key) { mutableStateOf(false) }
     val list = rememberLazyListState()
-    val ledger = state.ledger
     // Worked out away from the main thread: a month of records takes a moment.
     val activity by produceState<com.libai4hao.mingji.data.Activity?>(null, ledger, state.spans, key, category) {
         value = ledger?.let { l ->
@@ -169,6 +177,7 @@ fun AppDetailScreen(
                 }
             }
         }
+        if (updates.isNotEmpty()) item(key = "updates") { UpdateBlock(updates) }
         // What may be done to the app comes first, right under its name.
         managed?.let { m ->
             item(key = "manage") {
@@ -200,6 +209,23 @@ fun AppDetailScreen(
                     ListRow(stringResource(R.string.export_app), leading = { IconTile(MingjiIcons.FileText) },
                         onClick = onOpenExport) { Chevron() }
                 }
+            }
+        }
+        if (attentionItems.isNotEmpty()) item(key = "attention") {
+            GroupTitle(stringResource(R.string.app_attention_section), Modifier.padding(top = 24.dp))
+            Card {
+                attentionItems.forEachIndexed { index, (id, raised) ->
+                    if (index > 0) InsetDivider(start = 16.dp)
+                    ListRow(title = attentionName(id), subtitle = if (raised) null else stringResource(R.string.expect_done),
+                        onClick = { askingAttention = id to raised }) {
+                        TextButton(onClick = { askingAttention = id to raised }) {
+                            Text(stringResource(if (raised) R.string.expect_mark else R.string.expect_unmark))
+                        }
+                    }
+                }
+            }
+            askingAttention?.let { (id, raised) ->
+                ExpectationDialog(controller, key, id, raised) { askingAttention = null }
             }
         }
         if (changes.isNotEmpty()) item(key = "effects") { EffectBlock(changes) }

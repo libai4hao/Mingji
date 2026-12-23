@@ -44,6 +44,9 @@ fun ExportScreen(controller: MonitorController, labels: AppLabels, onBack: () ->
     val scope = rememberCoroutineScope()
     // A range by name; ALL stands for every record kept.
     var choice by rememberSaveable { mutableStateOf(state.range.name) }
+    // Complete archive by default; a shareable copy removes what a problem report should not carry.
+    var mode by rememberSaveable { mutableStateOf(com.libai4hao.mingji.data.ExportMode.ARCHIVE.name) }
+    val exportMode = com.libai4hao.mingji.data.ExportMode.valueOf(mode)
     // An export runs in this page's scope, so it dies with the page: the flag is not saved, or a
     // killed process would come back with the button stuck on its progress state.
     var busy by remember { mutableStateOf(false) }
@@ -52,7 +55,8 @@ fun ExportScreen(controller: MonitorController, labels: AppLabels, onBack: () ->
     // A choice saved by a build that named the ranges differently falls back to the current one.
     val chosenRange = Range.entries.firstOrNull { it.name == choice } ?: state.range
     val rangeText = if (choice == ALL) stringResource(R.string.export_range_all) else rangeLabel(chosenRange, state.session)
-    val readme = stringResource(R.string.export_readme, rangeText,
+    val readme = (if (exportMode == com.libai4hao.mingji.data.ExportMode.SHAREABLE) stringResource(R.string.export_readme_shareable) + "\n\n" else "") +
+        stringResource(R.string.export_readme, rangeText,
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())) +
         if (only != null) "\n" + stringResource(R.string.export_readme_app) else ""
 
@@ -63,7 +67,7 @@ fun ExportScreen(controller: MonitorController, labels: AppLabels, onBack: () ->
         scope.launch {
             outcome = controller.export(uri, if (choice == ALL) null else chosenRange, readme, labels::label, { prefix, id ->
                 resourceText(context, prefix, id)
-            }, only)
+            }, only, exportMode)
             busy = false
         }
     }
@@ -88,10 +92,30 @@ fun ExportScreen(controller: MonitorController, labels: AppLabels, onBack: () ->
                 }
             }
             item {
+                GroupTitle(stringResource(R.string.export_mode_title), Modifier.padding(top = 20.dp))
+                Card {
+                    com.libai4hao.mingji.data.ExportMode.entries.forEachIndexed { index, value ->
+                        if (index > 0) InsetDivider(start = 16.dp)
+                        SelectionRow(
+                            if (value == com.libai4hao.mingji.data.ExportMode.ARCHIVE) stringResource(R.string.export_mode_archive)
+                            else stringResource(R.string.export_mode_share),
+                            selected = exportMode == value
+                        ) { mode = value.name; outcome = null }
+                        Text(
+                            stringResource(if (value == com.libai4hao.mingji.data.ExportMode.ARCHIVE) R.string.export_mode_archive_desc
+                            else R.string.export_mode_share_desc),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 12.dp)
+                        )
+                    }
+                }
+            }
+            item {
                 PrimaryButton(stringResource(R.string.action_export), busy = busy) {
                     val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
                     val app = only?.pkg?.let { "-$it" }.orEmpty()
-                    save.launch("mingji$app-$stamp-${choice.lowercase()}.zip")
+                    val suffix = if (exportMode == com.libai4hao.mingji.data.ExportMode.SHAREABLE) "-share" else ""
+                    save.launch("mingji$app-$stamp-${choice.lowercase()}$suffix.zip")
                 }
             }
             outcome?.let { ok ->

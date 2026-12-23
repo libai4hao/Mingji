@@ -187,7 +187,9 @@ internal fun HomeScreen(
         }
 
         item {
-            Box(Modifier.padding(top = RANGE_GAP)) { AttentionCard(ledger.attention, onOpenAttention, activity) }
+            Box(Modifier.padding(top = RANGE_GAP)) {
+                AttentionCard(ledger.attention, onOpenAttention, activity, expectedCount = ledger.expected.sumOf { it.apps.size })
+            }
         }
 
         if (ledger.collection.any) item(key = "collection-note") {

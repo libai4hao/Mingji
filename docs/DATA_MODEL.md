@@ -4,7 +4,7 @@
 
 ## 1. 存储位置与版本
 
-- 数据库：应用私有目录 `mingji.db`，当前版本 **14**（`MingjiStore.VERSION`）。
+- 数据库：应用私有目录 `mingji.db`，当前版本 **15**（`MingjiStore.VERSION`）。
 - 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件（另有 `probe.log`、`probe.lock`、`reoffer`），目录 0700、文件 0600、属主 shell；App 读过即删，未读时保留（默认上限 256 MB）。任何以 shell 身份运行的程序都能读、改、删该目录（见 [SECURITY](../SECURITY.md) 残余风险）。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件；私钥文件 `adb_key` 存的是由 Android Keystore 内 AES-256-GCM 密钥封装的密文（`MINGJI-ADB-KEY-V1` 头加 Base64），公钥在 `adb_key.pub`，旧版明文 PEM 首次加载时原地迁移。
 - 卸载备份：为「恢复已卸载应用」保留的安装包，写在应用外部文件目录 `getExternalFilesDir/backups/<包名>/`（`AppBackups.kt`），因为恢复时要由 shell 身份的探针读取并安装；权威的恢复清单仍在应用私有目录。
@@ -26,6 +26,9 @@
 | `monitor_event` | 探针的 start / alive / stop / lost / epoch / trace / proc；App 写入的 profile（会话开始与监测运行中切换采集档位，`reason` 为档位 id）与 capability（`reason` 为本机能看见什么的能力快照 JSON） | `(t, state)` |
 | `user_action` | 每次管理操作尝试（含失败与未执行），带结果、执行身份与范围 | 无（按 `pkg`、`t` 索引） |
 | `package_event` | 从本应用冻结后又被系统恢复等事件 | 无（按 `pkg`、`t` 索引） |
+| `app_expectation` | 按应用按关注项“标记为符合预期”（只降提醒，照常记录；键为包名，不用 uid） | 主键 `(pkg, item)` |
+| `app_update_baseline` | 每个第三方应用上次采集的版本号、首次安装时间、更新时间与声明权限，用于判断更新与差异 | 主键 `pkg` |
+| `app_update_note` | 每次更新的版本变化与新声明权限（页面上的新行为对比由记录实时计算） | 主键 `(pkg, updated_at)` |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
 
 ### access
@@ -81,6 +84,14 @@
 `op_history` 保存系统自己的长时段计数：每个应用、每个操作、每个时间槽一行，区分前台、后台与各自被拒的次数。时间槽的粒度随新旧变化（近期约 15 分钟，较早的为天或周），因此**只有时段，没有具体时刻**；界面按槽的中点把它放进曲线上，并标注“来自系统记录”。
 
 覆盖范围是最近 31 天（`MingjiSync.COUNT_DAYS`），每次读取整窗重读并替换；读取失败时保留已有内容并上报问题。允许名单里被隐藏的应用，其槽位在刷新时保留。
+
+### app_expectation、app_update_baseline 与 app_update_note
+
+版本 15 新增三张表，均不随 30 天窗口清理，导出为 `raw/expectations.csv` 与 `raw/app_updates.csv`。
+
+- `app_expectation(pkg, item, created_at)`：`item` 取关注项 id（`background`、`sent_in_background`、`frequent`、`frequent_denied`、`frequent_low`）。重复标记保留原 `created_at`，取消标记删除该行；标记后该应用的这项行为不再进入 `Report.attention`、首屏关注卡、热力图与提醒，但仍计入 `Report.expected` 并在关注项明细与「我改过的」式入口单独列出，时间线、排行、应用详情与导出照常保留。它与监测白名单（MON-06）无关：后者停止记录并隐藏历史。
+- `app_update_baseline(pkg, version_code, updated_at, permissions, captured_at, first_install_time)`：`permissions` 为逗号分隔的权限名（权限名不含逗号）；采集时机为监测启动后与 App 到前台刷新时，限频 10 分钟，批量读 `getInstalledPackages(GET_PERMISSIONS)`，只保留第三方且未被监测排除的包；系统包与明迹自身跳过。
+- `app_update_note(pkg, from_version, to_version, updated_at, added_permissions, captured_at)`：`version_code` 变大且首次安装时间不变记为更新（`updated_at` 取系统的 `lastUpdateTime`）；变小记为降级（`from_version > to_version`）；首次安装时间变化视为重装，只重置基线不记更新；首次见到的包只写基线。行为对比（新类别、新后台行为、新域名）不落表：由 `UpdateWatch.observe` 在应用详情打开时比较 `updated_at` 前 30 天与之后的记录，更新前无覆盖或无记录时标“基线不足”。
 
 ### session 与 monitor_event
 

@@ -175,7 +175,8 @@ internal fun showIdleHint(paired: Boolean, pairingFlow: Boolean, running: Boolea
     paired && !pairingFlow && !running && busy == null && problem == null
 
 @Composable
-internal fun AttentionCard(items: List<Attention>, onOpen: (String) -> Unit, activity: com.libai4hao.mingji.data.Activity? = null) {
+internal fun AttentionCard(items: List<Attention>, onOpen: (String) -> Unit, activity: com.libai4hao.mingji.data.Activity? = null,
+                           expectedCount: Int = 0) {
     val raised = items.filter { it.apps.isNotEmpty() }
     // High-sensitivity items lead; repeated reads of the app list are folded below so routine list
     // reads do not push location, clipboard or contacts out of the first screen.
@@ -191,8 +192,13 @@ internal fun AttentionCard(items: List<Attention>, onOpen: (String) -> Unit, act
             AttentionStrip(timed, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp))
             InsetDivider(start = 16.dp)
         }
+        if (expectedCount > 0) {
+            Text(stringResource(R.string.attention_expected_note, expectedCount), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))
+        }
         if (primary.isEmpty() && quiet.isEmpty()) {
-            Text(stringResource(R.string.attention_none), style = MaterialTheme.typography.bodyMedium,
+            Text(stringResource(if (expectedCount > 0) R.string.attention_empty_but_expected else R.string.attention_none),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
             return@Card
         }

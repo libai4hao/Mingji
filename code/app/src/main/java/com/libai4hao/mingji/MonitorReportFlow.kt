@@ -48,7 +48,9 @@ internal class MonitorReportFlow(
     private val syncState: MonitorSyncState,
     private val sessionBook: SessionBook,
     private val local: MutableStateFlow<Local>,
-    private val showIndicator: () -> Unit
+    private val showIndicator: () -> Unit,
+    /** The (package, attention item) pairs marked as matching expectations; read on every report build. */
+    private val expectations: () -> Set<Pair<String, String>> = { emptySet() }
 ) {
     /** The apps the system has bound as its location providers, as the monitor last read them; kept across restarts. */
     @Volatile private var locationProviders: Set<String> = emptySet()
@@ -64,7 +66,8 @@ internal class MonitorReportFlow(
         attentionRules = attentionRules,
         packagesOfUid = { uid -> owners.packagesOf(uid).filterNot { monitoringExclusions.value.hides(uid, it) } },
         persistentOf = appKinds::persistent,
-        locationProviderOf = { pkg -> pkg != null && pkg in locationProviders }
+        locationProviderOf = { pkg -> pkg != null && pkg in locationProviders },
+        expectedOf = expectations
     )
 
     private class Built(val report: Report, val window: Pair<Long, Long>, val spans: List<LongRange>, val activity: Activity)

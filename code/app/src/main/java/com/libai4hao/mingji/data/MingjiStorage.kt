@@ -35,6 +35,16 @@ interface MingjiStorage {
     fun managementLog(from: Long, to: Long = Long.MAX_VALUE, pkg: String? = null, uid: Int? = null): List<MingjiStore.UserAction>
     fun managementLogPage(limit: Int, offset: Int): List<MingjiStore.UserAction>
 
+    /** Attention items marked as matching expectations; kept outside the monitoring window. */
+    fun expectations(): List<MingjiStore.Expectation>
+    fun setExpectation(pkg: String, item: String, expected: Boolean, at: Long)
+
+    /** What each package declared when last captured, and what each update since brought. */
+    fun updateBaselines(): List<MingjiStore.UpdateBaseline>
+    fun saveUpdateBaseline(b: MingjiStore.UpdateBaseline)
+    fun updateNotes(pkg: String? = null): List<MingjiStore.UpdateNote>
+    fun insertUpdateNote(note: MingjiStore.UpdateNote)
+
     fun startSession(t: Long): Long
     fun endSession(id: Long, t: Long)
     fun sessions(): List<MingjiStore.Session>

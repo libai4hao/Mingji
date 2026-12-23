@@ -136,7 +136,8 @@ private fun appSummaryText(app: AppSummary): String {
  * look. [value] replaces the time on the right, for lists measured by something else.
  */
 @Composable
-fun AppRow(app: AppSummary, labels: AppLabels, value: String? = null, routine: Boolean = false, onClick: () -> Unit) {
+fun AppRow(app: AppSummary, labels: AppLabels, value: String? = null, routine: Boolean = false, onClick: () -> Unit,
+           trailing: (@Composable () -> Unit)? = null) {
     // What it did, every kind of data it reached, most used first; the time leads the row.
     ListRow(
         title = labels.label(app.key),
@@ -146,7 +147,7 @@ fun AppRow(app: AppSummary, labels: AppLabels, value: String? = null, routine: B
         extra = { AppBadges(app, routine) }
     ) {
         if (value != null) TrailingValue(value)
-        Chevron()
+        if (trailing != null) trailing() else Chevron()
     }
 }
 

@@ -25,6 +25,9 @@ internal fun writeAtomically(out: OutputStream, scratch: File, writeScratch: (Ou
     }
 }
 
+/** Two ways to export: the complete archive, or a shareable copy with domains, addresses and raw diagnostics removed. */
+enum class ExportMode { ARCHIVE, SHAREABLE }
+
 /**
  * Writes the record of a time window as a zip of CSV files, split by purpose:
  *
@@ -62,11 +65,12 @@ class LogExport(
         only: AppKey? = null,
         profile: AppProfile? = null,
         capability: Capability.Report? = null,
-        effects: List<AfterAction.Effect> = emptyList()
+        effects: List<AfterAction.Effect> = emptyList(),
+        mode: ExportMode = ExportMode.ARCHIVE
     ) {
         val scratch = File.createTempFile("mingji-export-", ".zip")
         writeAtomically(out, scratch) { target ->
-            writeZip(target, from, to, report, sessions, readme, diagnostics, only, profile, capability, effects)
+            writeZip(target, from, to, report, sessions, readme, diagnostics, only, profile, capability, effects, mode)
         }
     }
 
@@ -82,11 +86,13 @@ class LogExport(
         only: AppKey? = null,
         profile: AppProfile? = null,
         capability: Capability.Report? = null,
-        effects: List<AfterAction.Effect> = emptyList()
+        effects: List<AfterAction.Effect> = emptyList(),
+        mode: ExportMode = ExportMode.ARCHIVE
     ) {
+        val share = mode == ExportMode.SHAREABLE
         val shown = if (only == null) report else Report(report.from, report.groups, report.apps.filter { it.key == only },
             report.attention, report.timeline.filter { it.key == only }, report.groupOf, report.groupIcons, report.routineKinds,
-            report.systemSlots.filter { it.key == only }, report.collection)
+            report.systemSlots.filter { it.key == only }, report.collection, report.expected.filter { only in it.apps })
         val uid = only?.uid
         ZipOutputStream(out).use { zip ->
             fun text(path: String, content: String) {
@@ -109,14 +115,38 @@ class LogExport(
             val starts = store.processStarts(from, to, uid)
             text("summary.md", summary(shown, from, to, label, only, about(profile), starts.filter { only == null || it.appKey == only },
                 capability = capabilitySection(capability, name),
-                effects = effectsSection(effects.filter { only == null || it.key == only }, label, name)))
-            profile?.let { text("app/profile.json", it.toJson().toString(2)) }
-            csv("timeline.csv", TIMELINE_HEADER) { emit -> timelineRows(shown, label, name).forEach(emit) }
+                effects = effectsSection(effects.filter { only == null || it.key == only }, label, name),
+                updates = updatesSection(store.updateNotes().filter { it.updatedAt in from..to && (only == null || it.pkg == only.pkg) }, label)))
+            profile?.let {
+                val json = it.toJson()
+                // Which other apps share a signer or a uid says what else the user installed: left out of the shareable copy.
+                if (share) { json.remove("same_signer_packages"); json.remove("shared_uid_packages") }
+                text("app/profile.json", json.toString(2))
+            }
+            val destinationIndex = TIMELINE_HEADER.indexOf("destination")
+            val addressIndex = TIMELINE_HEADER.indexOf("address")
+            csv("timeline.csv", TIMELINE_HEADER) { emit ->
+                timelineRows(shown, label, name).forEach { row ->
+                    // The shareable copy drops what a conversation happened with; counts, kinds and ports stay.
+                    if (!share) emit(row) else emit(row.toMutableList().also { it[destinationIndex] = null; it[addressIndex] = null })
+                }
+            }
             csv("sessions.csv", listOf("id", "start", "end", "covered_minutes", "interruptions", "lost_records", "last_seen")) { emit ->
                 sessions.forEach { s ->
                     emit(listOf(s.session.id, Csv.time(s.session.start), Csv.time(s.session.end), s.coverage.coveredMs / 60_000,
                         s.coverage.interruptions, s.coverage.lostEvents, Csv.time(s.coverage.lastSeen)))
                 }
+            }
+            csv("raw/app_updates.csv", listOf("package", "from_version", "to_version", "updated_at", "added_permissions", "captured_at")) { emit ->
+                store.updateNotes().forEach { n ->
+                    if (n.updatedAt >= from && n.updatedAt <= to) {
+                        emit(listOf(n.pkg, n.fromVersion, n.toVersion, Csv.time(n.updatedAt), n.addedPermissions.joinToString(";").ifEmpty { null },
+                            Csv.time(n.capturedAt)))
+                    }
+                }
+            }
+            csv("raw/expectations.csv", listOf("package", "item", "marked_at")) { emit ->
+                store.expectations().forEach { e -> emit(listOf(e.pkg, e.item, Csv.time(e.createdAt))) }
             }
             csv("raw/accesses.csv", listOf("time", "time_ms", "end_time", "op", "uid", "package", "attribution", "count", "state",
                 "screen_on", "result", "proxied", "source")) { emit ->
@@ -135,14 +165,15 @@ class LogExport(
             csv("raw/connections.csv", listOf("time", "time_ms", "end_time", "uid", "protocol", "address", "port", "sockets",
                 "state", "screen_on", "sent_bytes", "received_bytes", "sent_in_background_bytes")) { emit ->
                 store.forEachConnection(from, to, uid) { c ->
-                    emit(listOf(Csv.time(c.t), c.t, Csv.time(c.end), c.uid, c.proto, c.addr, c.port, c.count, c.state, c.screen,
-                        c.sent, c.received, c.sentUnattended))
+                    emit(listOf(Csv.time(c.t), c.t, Csv.time(c.end), c.uid, c.proto, if (share) null else c.addr, c.port, c.count,
+                        c.state, c.screen, c.sent, c.received, c.sentUnattended))
                 }
             }
             csv("raw/dns.csv", listOf("time", "time_ms", "end_time", "uid", "domain", "query_type", "answers", "result", "lookups")) { emit ->
                 store.forEachLookup(from, to, uid) { l ->
-                    emit(listOf(Csv.time(l.t), l.t, Csv.time(l.end), l.uid, l.domain, l.type, l.answers.joinToString(";").ifEmpty { null },
-                        l.rcode, l.count))
+                    emit(listOf(Csv.time(l.t), l.t, Csv.time(l.end), l.uid,
+                        if (share) "(redacted)" else l.domain, l.type,
+                        if (share) null else l.answers.joinToString(";").ifEmpty { null }, l.rcode, l.count))
                 }
             }
             csv("raw/process_starts.csv", listOf("time", "time_ms", "pid", "uid", "process", "reason", "component")) { emit ->
@@ -156,10 +187,11 @@ class LogExport(
             csv("raw/user_actions.csv", listOf("time", "time_ms", "uid", "package", "requested", "action", "ok", "result", "identity", "scope", "keep_data", "reset_updates", "detail")) { emit ->
                 store.managementLog(from, to, uid = uid).forEach { a ->
                     emit(listOf(Csv.time(a.t), a.t, a.uid, a.pkg, a.requested, a.action, a.ok, a.result,
-                        a.identity, a.scope, a.keepData, a.resetUpdates, a.detail))
+                        a.identity, a.scope, a.keepData, a.resetUpdates, if (share) null else a.detail))
                 }
             }
-            diagnostics.forEach { (path, bytes) ->
+            // Raw logs never enter the shareable copy, even if a caller hands them in.
+            diagnostics.filterKeys { !share || it !in setOf("pairing.log", "monitor.txt") }.forEach { (path, bytes) ->
                 zip.putNextEntry(ZipEntry("diagnostics/$path"))
                 zip.write(bytes)
                 zip.closeEntry()
@@ -219,7 +251,8 @@ class LogExport(
                     about: List<Pair<String, String>> = emptyList(),
                     starts: List<MingjiStore.ProcessStart> = emptyList(),
                     capability: String = "",
-                    effects: String = ""): String = buildString {
+                    effects: String = "",
+                    updates: String = ""): String = buildString {
             appendLine("# Mingji record summary")
             appendLine()
             appendLine("- Window: " + if (from <= 0) "every record kept, up to ${Csv.time(to)}"
@@ -268,6 +301,10 @@ class LogExport(
             }
             if (effects.isNotBlank()) {
                 appendLine(effects.trimEnd())
+                appendLine()
+            }
+            if (updates.isNotBlank()) {
+                appendLine(updates.trimEnd())
                 appendLine()
             }
             val startsByKey = starts.groupBy { it.appKey }
@@ -357,6 +394,25 @@ class LogExport(
                         e.before.primary(e.rule.measure).toString(), e.after.primary(e.rule.measure).toString(),
                         "${e.coveredBeforeMs / 3_600_000} / ${e.coveredAfterMs / 3_600_000}", note.ifEmpty { "-" }
                     ).joinToString(" | ", "| ", " |") { cell(it) })
+                }
+            }
+        }
+
+        /** App updates seen in the window with the permissions the new version newly declares; behavior changes are on the app page. */
+        fun updatesSection(notes: List<MingjiStore.UpdateNote>, label: (AppKey) -> String): String {
+            if (notes.isEmpty()) return ""
+            return buildString {
+                appendLine("## App updates in this window")
+                appendLine()
+                appendLine("As the system reported the installed packages: version before and after, and the permissions the new version")
+                appendLine("newly declares. Whether anything new was observed afterwards is on the app's page in Mingji.")
+                appendLine()
+                appendLine("| app | package | from | to | updated | newly declared permissions |")
+                appendLine("|---|---|---|---|---|---|")
+                notes.forEach { n ->
+                    appendLine(listOf(label(AppKey(0, n.pkg)), n.pkg, n.fromVersion?.toString() ?: "-", n.toVersion.toString(),
+                        Csv.time(n.updatedAt) ?: "-", n.addedPermissions.joinToString(", ").ifEmpty { "-" })
+                        .joinToString(" | ", "| ", " |") { cell(it) })
                 }
             }
         }
