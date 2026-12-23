@@ -155,7 +155,7 @@
 | VIEW-09（P0） | 日志导出 | 「设置 › 日志 › 导出日志」选择时段与导出方式（完整归档 / 可分享）导出 ZIP：`timeline.csv`、`raw/*` 原始表（含 `expectations.csv`、`app_updates.csv`、`daily_counts.csv`）、`sessions.csv`、`summary.md`（含按数据种类与进程启动原因的合计表、能力快照表、处理之后对比、窗口内应用更新）、`README.txt`、诊断文件；导出范围仅保留窗口内；CSV 含公式注入防护；诊断只含设备型号、启动方式、构建耗时与日志，不含记录内容。可分享版：`timeline.csv` 的 destination/address、`raw/connections.csv` 的 address、`raw/user_actions.csv` 的 detail 清空，`raw/dns.csv` 的 domain 写 `(redacted)` 且 answers 清空，其余计数、端口、协议与字节保留；诊断改为 `pairing-state.txt` 与 `monitor-summary.txt`（仅版本、API 与状态枚举/计数，不含型号、路径、端口与原始日志）；`app/profile.json` 去掉 `same_signer_packages` 与 `shared_uid_packages`；README 顶部声明是可分享版本；文件名带 `-share`；默认仍为完整归档 |
 | VIEW-10（P1） | 标记为符合预期 | 在关注项明细的应用行与应用详情的关注区，可按应用按项「标记为符合预期（继续记录）」或取消，确认文案写明清继续记录、与「不再监测此应用（停止记录并隐藏历史）」的区别；标记后该项不入首屏关注卡、关注排序、热力图与提醒，首屏显示「另有 M 项已标记为符合预期」，时间线、排行、应用详情与导出照常保留；关注项明细单独列出已标记项可取消 |
 | VIEW-11（P2） | 更新后变化 | 应用详情在更新后 7 天内显示「更新后变化」：版本变化（降级标明）、新声明权限（系统声明）；更新后新观察到的数据类别、后台行为与域名（开启域名记录时），仅列出更新后出现而此前 30 天未出现的项；更新前监测覆盖或该应用记录不足时显示「基线不足，无法对比」；域名记录未开启或期间无记录时说明无法对比域名；文案写明只说明新观察到、不代表因果 |
-| VIEW-12（P2） | 长期趋势 | 按本机日界、应用与类别按天累加访问汇总（放行次数 `count`、拒绝 `denied`、后台/息屏时放行 `background`），保留 180 天，超出 30 天明细窗口仍保留按天趋势；首页在关注卡后显示「此前趋势」卡（最近 5 天倒序，并说明更早的天数）；只作趋势、不含单条记录与证据档位；升级到 v16 时从现存 `access` 回填；随每小时清理按本地日裁剪；导出 `raw/daily_counts.csv` 给出同一口径 |
+| VIEW-12（P2） | 长期趋势 | 按本机日界、应用与类别按天累加访问汇总（放行次数 `count`、拒绝 `denied`、后台/息屏时放行 `background`），保留 180 天，超出 30 天明细窗口仍保留按天趋势；首页在关注卡后显示「更早趋势（按天汇总）」卡（显示选中窗口之前最近的 5 天，按日期倒序，并说明更早的天数）；只作趋势、不含单条记录与证据档位；升级到 v16 时从现存 `access` 回填；随每小时清理按本地日裁剪；导出 `raw/daily_counts.csv` 给出同一口径 |
 
 ### 5.4 应用管理（MGT）
 
@@ -254,7 +254,7 @@
 2. 真机回归（R12）：2026-12-16 已在 OnePlus PKG110（Android 17 / ColorOS）完成 `a5e2e52` 构建的首页健康行/关注折叠、图表范围、双开关整机卸载入口与确认影响卡片、未监测管理文案（`NO_MONITOR`）回归；真实整机卸载与 HyperOS/三星机型、Android 11 配对、清空历史/分时段计数、工作日/休息日连续监测仍待验证（清单见 COMPATIBILITY §5/§8）。2026-12-24 在 OnePlus PKG110（Android 17 / ColorOS，无线调试）上完成本批评审改动的真机走查：DB v15→v16 迁移与回填、`daily_agg`「更早趋势」卡、能力自检面板与监测卡摘要、协议 41 加密 spool 端到端解密入库、可分享导出入口（未实际导出）；处理之后、符合预期、更新后变化与带签名清单的更新检查尚未在真机走查，见 COMPATIBILITY §11。
 3. 持续重构：同步状态、生命周期与通知运行时状态已分别由 `MonitorSyncState`、`MonitorLifecycle` 持有，启动/恢复/停止编排在 `MonitorSessionFlow`，报告重建与通知展示分别在 `MonitorReportFlow`、`MonitorNoticeFlow`，Controller 已退化为组合根；后续新增纯判定继续配单测；`AirModePairingManager` 按 ARCHITECTURE 第 8 节已停在 `AdbConnectAttempt` 边界（配对执行与状态机耦合过紧），不再强拆。
 4. 长期归档：按第 11 节评估结论，暂不开发；若推进，先做导出 ZIP 的只读查看器。
-5. 报告增量汇总（4-D）：已完成 `daily_agg` 按天×应用×类别汇总表（v16，入库累加、180 天保留、旧库回填、导出 `raw/daily_counts.csv`、首页「此前趋势」卡，见 VIEW-12）；时间线分页与界面只重算当天仍在后续性能批次。
+5. 报告增量汇总（4-D）：已完成 `daily_agg` 按天×应用×类别汇总表（v16，入库累加、180 天保留、旧库回填、导出 `raw/daily_counts.csv`、首页「更早趋势（按天汇总）」卡，见 VIEW-12）；时间线分页与界面只重算当天仍在后续性能批次。
 
 已决议：旧蓝奏云包（0.15.7/0.15.8 与 `mingji-0.15.7-release.txt`）**保留**，遵循 CONTRIBUTING「旧包不必删，历史版本还能下」；README 手动下载链接与 `docs/download-pages.json` 的同步已由 `check_repository.py` 自动校验，不再依赖发版前人工确认。
 

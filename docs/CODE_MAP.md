@@ -135,7 +135,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 | 导出 | `LogExport.kt`（ZIP 组装：timeline.csv、raw/*（含 expectations.csv、app_updates.csv、daily_counts.csv）、sessions.csv、summary.md、app/profile.json、README.txt、诊断文件；`ExportMode.ARCHIVE`/`SHAREABLE`：可分享版清空或脱敏域名、地址、user_action.detail，去 profile 同签名/同 UID 列表，诊断由控制器换成 `pairing-state.txt`/`monitor-summary.txt`）；`Csv.kt`（RFC 4180 与公式注入防护） |
 | 网络与域名 | `NetworkUsage.kt`（系统按 uid 流量统计）；`NetCorrelation.kt`（连接与访问的时间关联）；`DomainNames.kt`（同一 uid 的连接匹配此前域名查询） |
 | 分类与排序 | `AppKinds.kt`（third_party/preinstalled/system_app/system）；`AppListOrder.kt`（应用列表筛选与排序规则）；`PackageOwners.kt`（仅在 UID 唯一归属时解析包名）；`Notice.kt`（通知摘要与关注提醒去重键） |
-| `daily_agg` 关联 | `DailyAgg.kt`（见上行存储组）；`HomeCards.EarlierTrendCard`（首页关注卡后的「此前趋势」卡）；`LogExport` 写 `raw/daily_counts.csv`；`MonitorReportFlow.rebuild()` 每小时清理时调用 `store.pruneDaily(DailyAgg.dayOf(daysEndingToday(now, 180)))` |
+| `daily_agg` 关联 | `DailyAgg.kt`（见上行存储组）；`HomeCards.EarlierTrendCard`（首页关注卡后的「更早趋势（按天汇总）」卡）；`LogExport` 写 `raw/daily_counts.csv`；`MonitorReportFlow.rebuild()` 每小时清理时调用 `store.pruneDaily(DailyAgg.dayOf(daysEndingToday(now, 180)))` |
 
 ### 3.4 `dns/`（可选域名记录）
 
@@ -224,7 +224,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 - `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`、`ManageFlowTest`（经控制器驱动 `MonitorManageFlow`：调用、备份失败不触达监控、丢答复回读、审计、无监控不启动、未提供的动作不触达监控）、`ManageHardListTest`（探针硬名单与 `manage.json` 一致）、`MonitorControllerConstructionTest`、`MonitorFlowTest`（假探针 + 内存假存储驱动刷新/会话/实时重建/一次管理动作）、`MonitorStateOwnershipTest`（拆出的同步状态、生命周期状态与通知运行时状态的不变量）；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录、恢复、通知状态与设置页说明选择；`update/` 覆盖版本比较、镜像/下载页解析与发布清单，以及注入假网络后的检查→下载→`Range` 续传→校验整条流程（`UpdateFlowTest`）；`ui/OpenedLogsTest`。
 - `code/core/probe/src/test/.../probe/`：探针启动命令、spool、AppOps 解析（discrete/history/table）、事件日志、连接与包元数据、备份完整性、包 dump/权限/保护、SystemRemoval、包管理命令判定与假 shell 驱动下的回读分支（`PackageCommandChecksTest`）、ProtoCursor 等。
 - `code/core/adb/src/test/.../adb/`：配对状态机、配对决策/报文、信任、搜索规则、mDNS 解析、回环端口、密钥（含 Keystore 封装文件的读写、旧 PEM 迁移与拒绝路径）、连接失败策略、ADB shell 回复等。
-- `code/core/util/src/test/.../util/`：`IgnoringFailureTest`（共享 helper 的普通与接收者形式）。
+- `code/core/util/src/test/.../util/`：`IgnoringFailureTest`（共享 helper 的普通与接收者形式）、`SpoolCryptoTest`（段密钥 RSA-OAEP 包装与解包、AES-GCM 封解、换序号或改动密文字节无法解开的格式约束）。
 
 常用校验命令见 [CONTRIBUTING](../CONTRIBUTING.md)「构建与测试」；Windows 下需显式指定 JDK 17（如 `JAVA_HOME`）并运行 `.\gradlew.bat`。
 

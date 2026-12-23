@@ -74,11 +74,11 @@ EventSpool（按序号分段的追加文件，位于 `/data/local/tmp/<包名>`�
         │  MingjiSync.pullEvents（分页、游标、epoch、解密）
         ▼
 MingjiStore（mingji.db，含按天×应用×类别累加的 daily_agg 汇总表）
-        ├── Report / Activity / Timeline（界面展示，含「此前几天」趋势卡）
+        ├── Report / Activity / Timeline（界面展示，含「更早趋势（按天汇总）」卡）
         └── Export（CSV + daily_counts.csv + summary.md，zip）
 ```
 
-`MingjiStore` 在每次写入一条已归属应用的 `access` 行时同步累加 `daily_agg`（放行次数 `count`、拒绝 `denied`、后台/息屏时放行 `background`，按本机日界归日）；只增不重算，旧库升级到 v16 时从现存 `access` 回填。`daily_agg` 保留 180 天，随每小时的报告清理一起裁剪；首页的「此前趋势」与关注项的变化对比直接读取它，不再扫逐条记录。
+`MingjiStore` 在每次写入一条已归属应用的 `access` 行时同步累加 `daily_agg`（放行次数 `count`、拒绝 `denied`、后台/息屏时放行 `background`，按本机日界归日）；只增不重算，旧库升级到 v16 时从现存 `access` 回填。`daily_agg` 保留 180 天，随每小时的报告清理一起裁剪。读取方只有首页「更早趋势（按天汇总）」卡（`DailyAgg.earlier` 取选中窗口之前的整日汇总）与导出 `raw/daily_counts.csv`；处理之后、更新后变化等对比仍按各自时间窗读取明细记录。
 
 `EventSpool` 在每个监测进程内按段缓存上次消费的序号与字节偏移，App 分页读取大分段时从上次停止处继续解析，不再每页从段首重新解析；游标回退或文件变短时重扫该段，已删除分段的缓存随下一次读取清理。
 
