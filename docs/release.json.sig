@@ -1,3 +1,3 @@
 mingji-manifest-v1
 mingji-2026-12
-MEUCIQDcfjgxboRLonW23DkEGbprbLll/1wUO4WO/YmJGXn0QAIgI0SYj+Hp8apyFTWqiZ1jes4mckg6dEZftXTxUFSebAk=
+MEQCIAFChRAym8/elbFnJV8HDVHNCq+meu12Aba3L4aTcy/AAiADOvo1NYECSdCdFaNDsCNzKMJz7dIC/t/NQ5TT1VfL+w==
