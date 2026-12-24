@@ -335,7 +335,7 @@
     <string name="settings_notice_persistent">Persistent notification</string>
     <string name="settings_notice_summary">Show summary</string>
     <string name="settings_notice_alerts">Attention alerts</string>
-    <string name="settings_notice_desc">While monitoring, the notification shows how long it has run and a button to stop. The summary adds this session\'s accesses and how many were in the background; alerts tell you when an app is newly raised for attention, once per app and item in each session. Both keep the record up to date about once a minute while the screen is on, which uses a little more battery. The lock screen shows no app names.</string>
+    <string name="settings_notice_desc">While monitoring, the notification shows how long it has run and a button to stop. The summary adds this session\'s accesses and how many were in the background; alerts tell you when an app is newly raised for attention, once per app and item in each session. Both keep the record up to date about once a minute while the screen is on, which uses a little more battery; some phones freeze the app once it is in the background, and the summary and alerts then catch up when you return to Mingji. The lock screen shows no app names.</string>
     <string name="settings_notice_off_desc">Monitoring goes on without the notification; its status shows only in Mingji. The domain recording notification is not affected.</string>
     <string name="settings_notice_blocked">Notifications from Mingji are turned off. Tap to open the system settings.</string>
     <string name="catd_location_precise">Gets your location through the precise location permission, down to a few metres: which building or shop you are in.</string>
