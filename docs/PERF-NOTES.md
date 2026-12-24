@@ -214,3 +214,13 @@
 - **会话收尾**：期间「本次」累计 158 次访问；02:28:41 手动停止，`monitor exit code=0 reason=shutdown requested`，`supervisor: monitor exited rc=0 after 2491s`。最后一段 `ran=29251 exit=-749 parse=328 overlap=1250`，随后补记 `ran=1581 exit=-28419 parse=67`。
 - **说明**：深度 Doze 下探针仍大约每 50 秒完成一轮（30 秒 trace + 退出与解析），tracing 期间 CPU 未长时间挂起；本轮验证的是深度 Doze 下按启动时刻的排期与 2 秒重叠保持正常、记录不断档，没有做电量或 CPU 功耗对照。期间未充电（`AC powered: false`，电量 93%→91%）。日志副本 `code/build/doze-deep-c8e0c95.log`。
 - 结束后采集档位恢复省电，设备回桌面，设备端临时文件已删。
+
+### 第八轮：提醒通知 postAlert 真机触发（02:34–02:39）
+
+同一台设备，已安装的 `c8e0c95` 干净 release 包（versionCode 47），详细档（`call tracing on, 84 methods`，02:34:57 探针启动 `pid=14351`），仅在「设置 → 通知」打开「需要关注提醒」（常驻通知开、显示监测摘要关）。
+
+- **制造剪贴板读取**：在系统设置搜索框输入 `mingji-copytest`，`Ctrl+A` 后 `KEYCODE_COPY` 复制（`cmd appops get com.android.settings WRITE_CLIPBOARD` 为 `allow; time=+5.5s`）。逐个试启动应用看谁会读剪贴板：拼多多（`READ_CLIPBOARD time=+3.5s`）与淘宝（`+0.6s`）启动时读；知乎、微信、Edge、Clipto 不读（最近一次分别在 15 天、4 天、36 天、279 天前）。
+- **累计读取**：循环 12 次 HOME → 启动拼多多 → 等 4.2 秒，02:38:19 结束；期间输入法随应用启动弹出。
+- **提醒已触发**：02:38:25 明迹切回前台，02:38:34 检查时通知栏已有提醒：`id=2003`、`tag=frequent`、`channel=attention`、`importance=3`，标题「短时间内反复读取」、正文「微信输入法」（`com.tencent.wetype`），与「正在监测」常驻通知在同一分组；监测页「需要关注 2 项」：`后台敏感行为 15 个应用`、`短时间内反复读取 1 个应用`（首次在真机出现 `frequent` 项）。截屏 `code/build/alert-page-c8e0c95.png`、`code/build/alert-shade-c8e0c95.png`。
+- **说明**：提醒里的应用是微信输入法而不是拼多多（`cmd appops get com.tencent.wetype READ_CLIPBOARD` 最近一次在 2 分半前，拼多多最近一次在 1 分钟前），推测输入法在每次应用启动/输入时读剪贴板，累计超过剪贴板 10 次/小时的阈值。「同一应用同一项只提醒一次」本次只产生一条记录，未重复验证。
+- **恢复**：02:39 手动停止监测（运行 265 秒，「本次」193 次访问，`monitor exit code=0 reason=shutdown requested`），关闭「需要关注提醒」，采集档位恢复省电，设备回桌面；测试写入的剪贴板文本（`mingji-copytest`）仍留在剪贴板，下次复制会被覆盖。测试时手机接 USB。
