@@ -1,18 +1,18 @@
 {
-  "version_name": "0.17.4",
-  "version_code": 46,
+  "version_name": "0.17.5",
+  "version_code": 47,
   "package": "com.libai4hao.mingji",
   "min_sdk": 30,
-  "tag": "v0.17.4",
-  "commit": "9497ce296dab5731332b8007e5b9fac578dd09d9",
+  "tag": "v0.17.5",
+  "commit": "15e59a2a99b9aff5dd8f809a117cebc3ae63ae6b",
   "prerelease": false,
-  "apk": "mingji-0.17.4.apk",
-  "size_bytes": 6532739,
-  "sha256": "27661224d09cf28f5d341ea1c4de975f3f1ceb3d6e84db867e11748fb1434fad",
+  "apk": "mingji-0.17.5.apk",
+  "size_bytes": 6528643,
+  "sha256": "477d686cfeaba3fe7643ac88bd445c41623b76f2625fcba7201294e727d23f91",
   "signing_certificate_sha256": "45e78766a5c9364392e4d67396fe50e850b2cf25f9d99b545f2b1cb7e02d25a8",
   "release_notes": {
-    "en": "- The monitor's encrypted event segments now wrap their segment key with RSA-OAEP using MGF1-SHA-1, which is the MGF1 digest Android Keystore authorizes by default on Android 11–17. The earlier MGF1-SHA-256 request made the app fail to open every sealed event on Android 17 (`INCOMPATIBLE_MGF_DIGEST`), so new live records stopped appearing and monitoring coverage read as zero after upgrading.\n- Exporting a single app's record now limits `raw/app_updates.csv` and `raw/expectations.csv` to that app, as the other raw tables and `summary.md` already are.\n- The update baseline is no longer rewritten on every ten-minute package check when a package's version, update time, install time and declared permissions did not change.\n- A truncated event page now carries only the wrapped keys of the encrypted segments whose events are on that page.\n- After an app update, the domain note now says domains cannot be compared whenever no lookups were recorded after the update, even if there were lookups before it.",
-    "zh": "- 修复 0.17.3 开启监测后新事件全部无法解密（INCOMPATIBLE_MGF_DIGEST）、首页计时停在 0:00:01、监测覆盖一直为 0 的问题：事件缓冲的段密钥改回用 Android Keystore 默认支持的 MGF1-SHA-1 包装，恢复实时记录；旧版本留下的未读密文段会按丢失计，新段正常入库。\n- 单应用导出进一步收口：raw/app_updates.csv 与 raw/expectations.csv 也只保留该应用的记录。\n- 每十分钟的安装包检查在版本、更新时间、安装时间与声明权限都没有变化时，不再重复改写更新基线。\n- 事件分页被截断时只携带该页事件所属加密段的包装密钥；应用更新后若更新之后没有域名查询记录，域名提示会明确说明无法对比。"
+    "en": "- Search fields on the Apps tab, monitoring exclusions and network management now take focus and open the keyboard when any part of the field is tapped, including the search icon and the padding around the text.",
+    "zh": "搜索框整栏可点，修复应用 tab 无法唤起输入法的问题。"
   },
   "download_pages": [
     {
