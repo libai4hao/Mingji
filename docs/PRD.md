@@ -1,6 +1,6 @@
 # 产品需求文档（PRD）· 明迹 Mingji
 
-- 适用版本：`0.17.3`（versionCode 45，个人分支 `libai4hao/Mingji`）
+- 适用版本：`0.17.4`（versionCode 46，个人分支 `libai4hao/Mingji`）
 - 口径日期：2026-12-24
 - 口径来源：当前 `main` 代码、`README.md`、`CHANGELOG.md` 与 `docs/` 下既有设计文档。本文按当前实际行为反推需求，不包含虚构的路线图；若与代码不一致，以代码为准并同步修订本文。
 - 关联文档：[README](../README.md)（用户视角）、[ARCHITECTURE](ARCHITECTURE.md)（设计与不变量）、[DATA_MODEL](DATA_MODEL.md)（数据口径）、[COMPATIBILITY](COMPATIBILITY.md)（系统差异与未验证项）、[CODE_MAP](CODE_MAP.md)（代码落点）、[SECURITY](../SECURITY.md)（威胁模型）。
