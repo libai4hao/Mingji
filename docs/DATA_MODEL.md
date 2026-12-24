@@ -89,7 +89,7 @@
 
 ### app_expectation、app_update_baseline 与 app_update_note
 
-版本 15 新增三张表，均不随 30 天窗口清理，导出为 `raw/expectations.csv` 与 `raw/app_updates.csv`。
+版本 15 新增三张表，均不随 30 天窗口清理，导出为 `raw/expectations.csv` 与 `raw/app_updates.csv`：前者导出当前全部标记，不按导出时间窗口过滤；后者只含窗口内的更新；单应用导出时两者都按包名过滤。
 
 - `app_expectation(pkg, item, created_at)`：`item` 取关注项 id（`background`、`sent_in_background`、`frequent`、`frequent_denied`、`frequent_low`）。重复标记保留原 `created_at`，取消标记删除该行；标记后该应用的这项行为不再进入 `Report.attention`、首屏关注卡、热力图与提醒，但仍计入 `Report.expected` 并在关注项明细与「我改过的」式入口单独列出，时间线、排行、应用详情与导出照常保留。它与监测白名单（MON-06）无关：后者停止记录并隐藏历史。
 - `app_update_baseline(pkg, version_code, updated_at, permissions, captured_at, first_install_time)`：`permissions` 为逗号分隔的权限名（权限名不含逗号）；采集时机为监测启动后与 App 到前台刷新时，限频 10 分钟，批量读 `getInstalledPackages(GET_PERMISSIONS)`，只保留第三方且未被监测排除的包；系统包与明迹自身跳过。

@@ -8,6 +8,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - Exporting a single app's record now limits `raw/app_updates.csv` and `raw/expectations.csv` to that app, as the other raw tables and `summary.md` already are.
 - The update baseline is no longer rewritten on every ten-minute package check when a package's version, update time, install time and declared permissions did not change.
+- A truncated event page now carries only the wrapped keys of the encrypted segments whose events are on that page.
+- After an app update, the domain note now says domains cannot be compared whenever no lookups were recorded after the update, even if there were lookups before it.
 
 ## [0.17.3] - 2026-12-24
 

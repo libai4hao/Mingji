@@ -49,7 +49,7 @@ internal fun UpdateBlock(updates: List<MonitorController.AppUpdate>) {
                             if (observed.newBackground.isNotEmpty()) add(stringResource(R.string.update_new_background, newBg))
                             if (observed.newDomains.isNotEmpty()) add(stringResource(R.string.update_new_domains,
                                 observed.newDomains.take(5).joinToString(", ")))
-                            else if (!observed.dnsRecorded) add(stringResource(R.string.update_dns_off))
+                            else if (!observed.dnsRecordedAfter) add(stringResource(R.string.update_dns_off))
                             if (observed.addedPermissions.isEmpty() && observed.newCategories.isEmpty() &&
                                 observed.newBackground.isEmpty() && observed.newDomains.isEmpty()) add(stringResource(R.string.update_no_changes))
                         }

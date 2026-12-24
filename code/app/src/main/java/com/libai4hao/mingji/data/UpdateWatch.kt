@@ -28,7 +28,8 @@ object UpdateWatch {
         val newBackground: List<String>,
         val newDomains: List<String>,
         val baselineInsufficient: Boolean,
-        val dnsRecorded: Boolean
+        /** Whether any domain lookup of the app was kept after the update; without one domains cannot be compared. */
+        val dnsRecordedAfter: Boolean
     )
 
     /**
@@ -116,7 +117,7 @@ object UpdateWatch {
         val afterDomains = LinkedHashSet<String>()
         store.forEachLookup(beforeFrom, t, uid) { l -> beforeDomains.add(l.domain) }
         store.forEachLookup(t, now, uid) { l -> afterDomains.add(l.domain) }
-        val dnsRecorded = beforeDomains.isNotEmpty() || afterDomains.isNotEmpty()
+        val dnsRecordedAfter = afterDomains.isNotEmpty()
         val newDomains = afterDomains.filter { it !in beforeDomains }.sorted()
 
         val hadRecordsBefore = beforeCats.isNotEmpty() || beforeDomains.isNotEmpty()
@@ -128,7 +129,7 @@ object UpdateWatch {
             newBackground = if (insufficient) emptyList() else (afterBg - beforeBg).sorted(),
             newDomains = if (insufficient) emptyList() else newDomains,
             baselineInsufficient = insufficient,
-            dnsRecorded = dnsRecorded
+            dnsRecordedAfter = dnsRecordedAfter
         )
     }
 }

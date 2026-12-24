@@ -42,4 +42,16 @@ class EventPageTest {
         assertFalse(encoded.getBoolean("more"))
         assertEquals(first.getString("text"), encoded.getJSONArray("events").getJSONObject(0).getString("text"))
     }
+
+    @Test fun keepsOnlyKeysOfEncryptedSegmentsWhoseEventsWereKept() {
+        val first = JSONObject().put("seq", 3).put("seg", "3").put("enc", "a")
+        val second = JSONObject().put("seq", 4).put("seg", "4").put("enc", "b")
+        val keys = JSONObject().put("3", "key3").put("4", "key4")
+        val page = page(JSONArray().put(first).put(second)).put("keys", keys)
+        val limit = first.toString().length + 1
+        val encoded = JSONObject(EventPage.encode(page, limit))
+        assertEquals(1, encoded.getJSONArray("events").length())
+        assertEquals("key3", encoded.getJSONObject("keys").getString("3"))
+        assertFalse(encoded.getJSONObject("keys").has("4"))
+    }
 }

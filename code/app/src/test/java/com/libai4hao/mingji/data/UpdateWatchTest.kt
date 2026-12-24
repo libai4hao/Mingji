@@ -90,13 +90,21 @@ class UpdateWatchTest {
         assertEquals(listOf("camera"), observed.newCategories)
         assertEquals(listOf("camera"), observed.newBackground)
         assertEquals(listOf("new.example.com"), observed.newDomains)
-        assertTrue(observed.dnsRecorded)
+        assertTrue(observed.dnsRecordedAfter)
         assertEquals(listOf("android.permission.RECORD_AUDIO"), observed.addedPermissions)
 
         val noDns = UpdateWatch.observe(FakeMingjiStorage().apply {
             accessRows += store.accessRows.filter { it.op == "android:read_contacts" }
         }, rules, uid, note, listOf(installed..now), now)
-        assertFalse(noDns.dnsRecorded)
+        assertFalse(noDns.dnsRecordedAfter)
         assertTrue(noDns.newDomains.isEmpty())
+
+        // Lookups before the update do not make domains comparable after it: without any after, say so.
+        val beforeOnlyDns = UpdateWatch.observe(FakeMingjiStorage().apply {
+            accessRows += store.accessRows.filter { it.op == "android:read_contacts" }
+            lookupRows += MingjiStore.Lookup(updated - hour, updated - hour, uid, "old.example.com", 1, emptyList(), 0, 1)
+        }, rules, uid, note, listOf(installed..now), now)
+        assertFalse(beforeOnlyDns.dnsRecordedAfter)
+        assertTrue(beforeOnlyDns.newDomains.isEmpty())
     }
 }
