@@ -7,6 +7,7 @@ import com.libai4hao.mingji.util.ignoringFailure
 import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.util.concurrent.TimeUnit
 
 /**
@@ -62,6 +63,11 @@ internal class PerfettoTracer(
     private var sessionCounter = 0
     private var watermarkNs = 0L
     private var packetWatermarkNs = 0L
+    /**
+     * The buffer a finished trace is read into, kept across sessions and grown only when a trace
+     * needs more room ([readTraceInto]). Only the tracer thread reads a trace, so it needs no lock.
+     */
+    private var traceBuffer = ByteArray(0)
     private val clients = HashMap<Int, Client?>()
     private val buckets = LinkedHashMap<CallKey, ObservationBucket>()
     @Volatile private var finishing = false
@@ -262,7 +268,9 @@ internal class PerfettoTracer(
             check(ended && session.process.exitValue() == 0) { "Perfetto did not finish successfully" }
             check(session.file.isFile && session.file.length() > 0L) { "Perfetto did not produce a trace" }
             val parseStarted = SystemClock.uptimeMillis()
-            record(session.file.readBytes(), session.startedAt)
+            val (buffer, length) = readTraceInto(session.file, traceBuffer)
+            traceBuffer = buffer
+            record(traceBuffer, length, session.startedAt)
             val parseMs = SystemClock.uptimeMillis() - parseStarted
             val overlapMs = next?.let { eofUptime - it.startedUptime }
             ProbeMain.log("trace session ran=${eofUptime - session.startedUptime}ms exit=${eofUptime - session.startedUptime - SESSION_MS}ms " +
@@ -284,9 +292,9 @@ internal class PerfettoTracer(
         }
     }
 
-    private fun record(trace: ByteArray, startedAt: Long) {
+    private fun record(trace: ByteArray, length: Int, startedAt: Long) {
         if (packetsOn) {
-            val packets = NetworkPackets.parse(trace, packetWatermarkNs)
+            val packets = NetworkPackets.parse(trace, packetWatermarkNs, length = length)
             packetWatermarkNs = packets.watermarkNs
             // Trace timestamps use the boot clock.
             val offset = System.currentTimeMillis() - SystemClock.elapsedRealtimeNanos() / 1_000_000
@@ -296,6 +304,7 @@ internal class PerfettoTracer(
         val hostNames = HashMap<Int, String?>()
         val result = BinderCalls.parse(trace, watermarkNs,
             selected = { iface, method -> iface in interfaces || "$iface.$method" in methods },
+            length = length,
             providerOperation = { pid, code ->
                 val host = hostNames.getOrPut(pid) { commandLine(pid)?.takeIf { it in providerHosts } }
                 val operation = providerCodes[code]
@@ -447,4 +456,34 @@ internal class PerfettoTracer(
         internal fun isTraceGap(eofUptime: Long, nextStartedUptime: Long): Boolean =
             nextStartedUptime - eofUptime > GAP_TOLERANCE_MS
     }
+}
+
+/**
+ * Reads all of [file] into [buffer] and returns the buffer used and how many of its first bytes are
+ * valid. Bytes after that count may still hold the tail of an earlier, longer trace: they are not
+ * part of this one. [buffer] is kept when it already has room and is replaced by a larger array
+ * only when a trace needs more: a trace is read once per session and can be tens of megabytes, so a
+ * new array per session only added that size to the probe's heap again and again. A file that is
+ * longer than its size when reading began grows the buffer as it is read.
+ */
+internal fun readTraceInto(file: File, buffer: ByteArray): Pair<ByteArray, Int> {
+    var target = buffer
+    val size = file.length().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    if (target.size < size) target = ByteArray(size)
+    var read = 0
+    FileInputStream(file).use { input ->
+        while (true) {
+            if (read == target.size) {
+                val next = input.read()
+                if (next < 0) break
+                target = target.copyOf(maxOf(target.size * 2, read + 1))
+                target[read++] = next.toByte()
+                continue
+            }
+            val n = input.read(target, read, target.size - read)
+            if (n < 0) break
+            read += n
+        }
+    }
+    return target to read
 }

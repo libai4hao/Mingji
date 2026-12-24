@@ -25,11 +25,15 @@ object NetworkPackets {
 
     data class Result(val flows: Map<Flow, Bytes>, val watermarkNs: Long)
 
-    /** Packets later than [watermarkNs]; the returned watermark is the latest packet time seen. */
-    fun parse(trace: ByteArray, watermarkNs: Long): Result {
+    /**
+     * Packets later than [watermarkNs]; the returned watermark is the latest packet time seen. Only
+     * the first [length] bytes of [trace] are read: a caller may reuse a buffer that holds an
+     * earlier trace beyond that point.
+     */
+    fun parse(trace: ByteArray, watermarkNs: Long, length: Int = trace.size): Result {
         val flows = HashMap<Flow, Bytes>()
         var latest = watermarkNs
-        val packets = ProtoCursor(trace, 0, trace.size)
+        val packets = ProtoCursor(trace, 0, length.coerceIn(0, trace.size))
         while (packets.next()) {
             if (packets.field != 1 || !packets.isMessage) continue
             val packet = packets.child()

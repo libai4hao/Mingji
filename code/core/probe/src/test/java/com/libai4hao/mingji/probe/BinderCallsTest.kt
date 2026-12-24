@@ -53,6 +53,27 @@ class BinderCallsTest {
         assertTrue(result.calls.isEmpty())
     }
 
+    @Test fun bytesBeyondTheLengthAreNotRead() {
+        // A trace with one call, and an earlier, longer trace's tail still in the buffer after it.
+        val first = callTrace(ts = 1_000_000, debugId = 77)
+        val stale = first + callTrace(ts = 9_000_000, debugId = 78)
+        val clean = BinderCalls.parse(first, 0L, selected = { _, _ -> true })
+        val bounded = BinderCalls.parse(stale, 0L, selected = { _, _ -> true }, length = first.size)
+        assertEquals(clean, bounded)
+        // The tail is a real call: reading the whole buffer would pick it up.
+        val whole = BinderCalls.parse(stale, 0L, selected = { _, _ -> true })
+        assertEquals(clean.calls.size + 1, whole.calls.size)
+    }
+
+    /** A complete trace of one call: transaction, receipt, the server's slice and the client's process. */
+    private fun callTrace(ts: Long, debugId: Int): ByteArray {
+        val transaction = event(ts, 100, 50, vint(1, debugId.toLong()) + vint(3, 200) + vint(5, 0) + vint(6, 1))
+        val received = event(ts + 100, 201, 51, vint(1, debugId.toLong()))
+        val slice = event(ts + 200, 201, 3, message(2, "B|201|AIDL::java::IInterface::method::server".toByteArray()))
+        val process = message(1, vint(1, 100) + message(3, "com.client".toByteArray()) + vint(5, 10_001))
+        return message(1, message(1, message(2, transaction) + message(2, received) + message(2, slice)) + message(2, process))
+    }
+
     /** One FtraceEvent: timestamp, thread id, and the event's own message. */
     private fun event(ts: Long, tid: Int, field: Int, body: ByteArray) =
         vint(1, ts) + vint(2, tid.toLong()) + message(field, body)

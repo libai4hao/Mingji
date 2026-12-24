@@ -64,6 +64,22 @@ class NetworkPacketsTest {
         assertTrue(result.flows.keys.single() in setOf(NetworkPackets.Flow(10_123, "udp", 40_000, 443)))
     }
 
+    @Test fun bytesBeyondTheLengthAreNotRead() {
+        val first = trace(event(ts = 5_000, direction = 2, length = 100))
+        val stale = first + trace(event(ts = 9_000, direction = 1, length = 7))
+        val clean = NetworkPackets.parse(first, watermarkNs = 0)
+        val bounded = NetworkPackets.parse(stale, watermarkNs = 0, length = first.size)
+        assertEquals(clean.watermarkNs, bounded.watermarkNs)
+        assertEquals(clean.flows.keys, bounded.flows.keys)
+        val bytes = bounded.flows.getValue(NetworkPackets.Flow(10_123, "tcp", 40_000, 443))
+        assertEquals(100, bytes.sent)
+        assertEquals(0, bytes.received)
+        // The tail is a real packet: reading the whole buffer would count it.
+        val whole = NetworkPackets.parse(stale, watermarkNs = 0)
+        assertEquals(9_000, whole.watermarkNs)
+        assertEquals(7, whole.flows.getValue(NetworkPackets.Flow(10_123, "tcp", 40_000, 443)).received)
+    }
+
     // A TracePacket inside a Trace, as the trace config writes them.
 
     private fun event(ts: Long, direction: Long = 2, length: Long = 0, proto: Long = 6): ByteArray = packet(ts,

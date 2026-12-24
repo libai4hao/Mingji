@@ -39,13 +39,16 @@ object BinderCalls {
 
     /**
      * Calls whose slice is later than [watermarkNs] and accepted by [selected]. The returned
-     * watermark is the latest timestamp seen, for the next, overlapping trace.
+     * watermark is the latest timestamp seen, for the next, overlapping trace. Only the first
+     * [length] bytes of [trace] are read: a caller may reuse a buffer that holds an earlier trace
+     * beyond that point.
      */
     fun parse(
         trace: ByteArray,
         watermarkNs: Long,
         providerOperation: (serverPid: Int, code: Int) -> Pair<String, String>? = { _, _ -> null },
-        selected: (iface: String, method: String) -> Boolean
+        selected: (iface: String, method: String) -> Boolean,
+        length: Int = trace.size
     ): Result {
         val transactions = HashMap<Long, Transaction>()
         val received = HashMap<Int, MutableList<Received>>()
@@ -97,7 +100,7 @@ object BinderCalls {
         // One pass over the trace: ftrace_stats and process_tree sit beside the event bundles in each
         // TracePacket, so neither the loss counters nor the processes and threads are read by scanning
         // the whole trace a second time.
-        val packets = ProtoCursor(trace, 0, trace.size)
+        val packets = ProtoCursor(trace, 0, length.coerceIn(0, trace.size))
         while (packets.next()) {
             if (packets.field != 1 || !packets.isMessage) continue
             val packet = packets.child()
