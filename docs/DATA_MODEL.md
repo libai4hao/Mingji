@@ -99,7 +99,7 @@
 
 - `session` 从用户点“开始监测”到停止；期间探针重启、连接中断都不新开 session。
 - `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`、`epoch`、`trace`、`proc`，以及 App 写入的 `profile` 与 `capability`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断；同一次 session 内出现的 `start` 也按同一个间隔判，7.5 分钟以内的算重启（APK 被替换、supervisor 拉起崩溃的探针），不打断这段监测。`profile` 的 `reason` 为 `saver`、`standard` 或 `full`，只说明从该时刻起监测采集哪些数据（窗口内是否缺调用跟踪/逐包字节以它为准，没有比窗口更早的 `profile` 时按 `full`），与 `epoch` 一样不参与覆盖与中断判定。`capability` 的 `reason` 是 JSON `{"items":[{"id","status"}]}`，状态取 `ok`、`degraded`、`off`、`unavailable`、`unknown`，项为监视的各项来源（访问记录、使用中状态、系统历史、系统计数、调用跟踪、逐包数据源、网络连接、进程启动、域名记录）；它在会话开始、探针交接或重连、切档、域名记录状态变化且值不同时写一条，同样不参与覆盖与中断判定，导出 `summary.md` 取窗口结束前最近一条。
-- `trace` 的 `reason` 记下失败的那一步（`trace start`、`trace read`、`trace kill`、`trace drain`、`trace write`），或内核 ftrace 环形缓冲丢事件（`trace lost`，由 `FtraceStats` 从 `ftrace_stats` 的 overrun、commit_overrun、dropped_events 检出）：那一段的调用没进记录（丢事件时已记录的调用保留），但探针仍在跑，所以不计中断、不扣监测时长，只单独计数。
+- `trace` 的 `reason` 记下失败的那一步（`trace start`、`trace read`、`trace kill`、`trace drain`、`trace write`）、相邻两段跟踪实际出现空档（`trace gap`，下一段的启动时刻晚于上一段退出时刻超过 100 ms 容差），或内核 ftrace 环形缓冲丢事件（`trace lost`，由 `FtraceStats` 从 `ftrace_stats` 的 overrun、commit_overrun、dropped_events 检出）：那一段的调用没进记录（丢事件时已记录的调用保留），但探针仍在跑，所以不计中断、不扣监测时长，只单独计数。
 - `proc` 表示进程启动的事件日志读取中断、探针正在 30 秒后重起：这期间（以及与事件日志一起退出到重新接入之间）的进程启动没有记录，但探针本身仍在运行，所以同样不计中断、不扣监测时长，只单独计数；事件日志反复失败时每分钟最多记一条。
 - `alive` 的 `reason` 为 `slept` 时，表示上一条通知以来的间隔里设备在休眠、探针仍存活，这段间隔计入监测时长，不算中断。
 - `lost` 的 `reason` 记录丢失的条数，来自事件缓冲的序号缺口；只有上一次读到的位置属于同一个缓冲（epoch 相同）时才计。

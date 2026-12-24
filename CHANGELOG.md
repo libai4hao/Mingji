@@ -6,7 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
-- Consecutive Perfetto trace sessions are now scheduled from each session's own start time, so the two-second overlap between them no longer erodes by the time spent draining and parsing the previous trace; a stretch left uncovered between two traces is now recorded as a calls gap instead of looking like no app made a call.
+- Consecutive Perfetto trace sessions are now scheduled from each session's own start time, so the two-second overlap between them no longer erodes by the time spent draining and parsing the previous trace; a stretch left uncovered between two traces is now recorded as a break in the call records instead of looking like no app made a call.
 - The persistent notification's summary and attention alerts are now built without the parts of a report they never show, and the running monitor's card keeps the open session's report for up to a minute while another range is on screen instead of rebuilding it on every refresh.
 - Trace parsing skips rows that cannot be a call before decoding them, reads process names in the same pass, and reads each finished trace into one buffer reused between sessions instead of allocating a new one its size; report building streams lookups and connections, reads monitor coverage for all sessions in one query, and reuses the earlier-days trend between rebuilds unless the daily totals changed.
 

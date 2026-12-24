@@ -31,7 +31,7 @@ App 侧负责启动的类与入口：
 - `MonitorController`：协调刷新、会话、通知、应用管理与诊断，对上层界面只暴露状态流与动作。同步锁与重建统计由 `MonitorSyncState` 持有；忙/等待/问题状态、网络 ADB 端点检查与重试、通知运行时状态与后台更新任务由 `MonitorLifecycle` 持有；启动、恢复、停止与强制结束的编排在 `MonitorSessionFlow`，报告重建与通知展示分别在 `MonitorReportFlow` 和 `MonitorNoticeFlow`，控制器保留会话开合、同步、应用管理与诊断等组合根职责。`MingjiApp.onCreate` 把它交给 IO 线程预热（构造末尾才 `startCollectors()`）；`state` 是 `stateIn(Eagerly, UiState())`，默认值先出，首屏只在预热没赶上时等剩下的构造时间，这段构造耗时写进诊断的 `controller built in N ms`。
 - `MonitorStartRules`：启动阶段的判定（能否后台恢复、结束后留下哪个问题、网络启动失败的原因、启动后的提示与自愈重试），纯函数，由 `MonitorController` 调用。
 - `MonitorNoticeRules`：常驻通知的判定（何时清掉"已通知过"标记、何时报中断、何时改报停止、每种问题用哪句话），纯函数，由 `MonitorNoticeFlow.showIndicator` 调用。
-- `MonitorRefreshRules`：刷新节奏的判定（何时清理旧记录、实时拉取何时值得重建、会话范围是否已直接显示当前会话、建好的报告是否仍属于当前视图），纯函数，由 `MonitorController.refresh` 与 `MonitorReportFlow.rebuild` 调用。
+- `MonitorRefreshRules`：刷新节奏的判定（何时清理旧记录、实时拉取何时值得重建、会话范围是否已直接显示当前会话、建好的报告是否仍属于当前视图、开放会话的报告缓存是否仍可复用（`liveCacheReusable`，缓存时长 `LIVE_CACHE_TTL_MS` 为 60 秒）），纯函数，由 `MonitorController.refresh` 与 `MonitorReportFlow.rebuild` 调用。
 - `access/AccessMethod`、`RootShell`、`ShizukuShell`：按所选方式启动探针。
 - `AirModePairingManager`（`core/adb`）：无线调试的配对、发现与重连编排；配对状态保存在 App 私有目录，本地 ADB 私钥（PKCS#8）由 Android Keystore 内不可导出的 AES-256-GCM 密钥封装后存放，旧版明文 PEM 首次加载时原地迁移为同一把密钥（Keystore 暂时不可用或封装失败时报密钥不可用并保留原文件，不视为密钥损坏）；一次连接尝试的细节（候选端点顺序、密钥、健康与身份校验、回环端口核对）在 `AdbConnectAttempt`。
 - `ProbeLaunch`：探针启动参数（包名、协议版本、APK 路径）与启动前的前置检查。
@@ -52,14 +52,14 @@ App 侧负责启动的类与入口：
 - 探针启动时写 `start`、每 5 分钟写 `alive`、正常停止时写 `stop`；相邻两条通知间隔不超过 7.5 分钟视为这段时间在监测。
 - 心跳按墙钟判定：`uptimeMillis` 在设备休眠时不走，只靠延迟任务会让心跳在睡一晚之后迟到数小时。探针用一个短周期检查墙钟，唤醒后写一条带 `slept` 原因的 `alive`；App 把这条之前的间隔计入监测时长，不算中断。
 - 超过间隔的静默算一次中断；同一次 session 内出现新的 `start` 也按同一个间隔判定：距上一条通知没超过 7.5 分钟的 `start` 算重启（APK 被替换时探针自己以 `apk_changed` 收尾、supervisor 把崩溃的探针拉回来），既不打断这段监测也不留空档；超过间隔的 `start` 才算中断。中断时间不计入监测时长，也不在曲线上画出来。
-- 跟踪会话没能产出（启动、读取、收尾、写入任一步失败）或内核 ftrace 缓冲丢事件时，探针另外写一条 `trace` 通知，`reason` 记下失败的那一步或 `trace lost`；它只说明那一段的调用没记到（丢事件时已记录的调用保留），不说明探针没在跑，所以既不算中断也不扣监测时长，App 单独计「调用记录中断」次数。同一步骤（或同一种原因）60 秒内的重复只写一条。
+- 跟踪会话按每段启动时刻（`SystemClock.uptimeMillis`）排期：下一段在本段启动后 28 秒（30 秒时长减 2 秒重叠）启动，再阻塞等本段退出并解析完，所以排空与解析的延迟不会把重叠窗口往后推。跟踪会话没能产出（启动、读取、收尾、写入任一步失败）、相邻两段实际出现空档（下一段启动晚于上一段退出超过 100 ms 容差），或内核 ftrace 缓冲丢事件时，探针另外写一条 `trace` 通知，`reason` 记下失败的那一步、`trace gap` 或 `trace lost`；它只说明那一段的调用没记到（丢事件时已记录的调用保留），不说明探针没在跑，所以既不算中断也不扣监测时长，App 单独计「调用记录中断」次数。同一步骤（或同一种原因）60 秒内的重复只写一条。
 - 读取进程启动的事件日志子进程意外结束（EOF 或异常）时，探针写一条 `proc` 通知（`reason` 为异常类名或 `event log ended`），等待 30 秒后重启读取；60 秒内重复失败只写一条。它同样只说明这段的进程启动没记到，不算中断也不扣监测时长，App 单独计「进程启动记录中断」。计划内退出不写缺口：APK 被替换的切换分支在退出前先调用 `EventLogWatcher.dismiss()`。
 - 探针由 supervisor 负责重启：以退出码 0 退出表示“该停”（用户停止、重复实例、APK 已变），其它退出码由 supervisor 重新拉起；连续快速退出按 5 秒 → 30 秒 → 300 秒退避，本次运行超过 60 秒后计数清零。
 - 探针停止时若 Perfetto 跟踪无法收尾，会杀掉该跟踪并把已记录的内容标为不完整，而不是让停止失败。
 - 事件缓冲（spool）以序号连续写入；缓冲被裁剪或探针重启会留下序号缺口，App 读到缺口时写入 `lost` 事件，UI 与导出都会显示丢失条数。同步时损坏或乱序的单条事件分别上报并回滚该条，同页其余事件继续写入；整页无法解析，或 `more=true` 但游标未前进时，上报失败并保留已提交的页面与原游标，待下次同步重试，spool 读取失败不阻塞同轮系统历史的读取。
 - 事件缓冲加密（协议 41）：App 在 Android Keystore 生成不可导出的 RSA-2048 密钥（别名为 `mingji-spool-key`，仅用于解密），并把公钥经 `configure` 的 `spoolKey` 下发给探针持久化；探针每开新段随机生成 AES-256 段密钥，用该公钥 RSA-OAEP（SHA-256，MGF1-SHA-1，与 Android Keystore 默认 MGF1 摘要一致）包装后写在段头首行，每条事件用 AES-256-GCM 加密（AAD 为 `mingji-spool-v1:<段首seq>`），`seq` 保留明文以支持分页与缺口检测。分页读取时 App 按需收到段的包装密钥并解密；段密钥解不开（无密钥、密钥不匹配或格式损坏）时该条按丢失计 1 并继续前进，不阻塞同页其他事件。换钥（App 换发公钥）时探针关闭当前段、下一条事件开新段，绝不把密文尾段续写成明文。
 - 采集档位（`CollectionProfile`）分详细（默认，全部采集）、标准（关逐包字节，连接表 10 秒）、省电（再关调用跟踪，连接表 30 秒）；App 访问记录与连接表三档都采，只改探针 `configure` 的 `calls.enabled`、`network.intervalMs`、`network.packets`，协议不变。App 在会话开始与监测运行中切换档位时写 `profile` 通知（`reason` 为档位 id；未监测时切档只存设置，不写通知），它不参与覆盖与中断判定；`CollectionGaps` 按窗口前的最近一条 `profile` 与窗口内的通知判断该窗口是否缺调用跟踪或逐包字节，监测页与导出 `summary.md` 据此标明未采集。会话开始、探针交接或重连、切档以及域名记录状态变化时，App 调探针 `capabilities()`（协议 40 起）并合成能力快照，以 `capability` 写入 `monitor_event`（值相同且同一会话内不重复）：它只描述这台手机和当前所选能看见什么，不记录瞬时故障，也不参与覆盖判定；首页监测卡显示摘要并可打开逐项清单，首次监测成功后弹出一次，导出 `summary.md` 给出最近一次快照表。
-- 前台实时刷新只在有新记录、时间线未滚动且距上次重建不少于 15 秒与上次重建耗时的 19 倍时重建报告；后台通知更新只拉探针事件（`history=false`，不跑 dumpsys 系统访问记录与计数），且只有在拉到新事件或前台重建过报告时才重建会话报告。普通刷新先把探针 spool 拉到新事件就重建一次首屏，再读系统访问历史，历史有变化时再重建。
+- 前台实时刷新只在有新记录、时间线未滚动且距上次重建不少于 15 秒与上次重建耗时的 19 倍时重建报告；后台通知更新只拉探针事件（`history=false`，不跑 dumpsys 系统访问记录与计数），且只有在拉到新事件或前台重建过报告时才重建会话报告，且摘要与提醒只用 `ReportBuilder.report(..., summaryOnly = true)` 的轻量报告（不做分组、日趋势与用户操作时间线）。普通刷新先把探针 spool 拉到新事件就重建一次首屏，再读系统访问历史，历史有变化时再重建。屏幕显示的不是「本次」范围时，运行中监测卡用的开放会话报告按会话缓存，最多 60 秒复用一次。
 - 屏幕状态由 `DisplayManager` 回调驱动，`ScreenStateWatch` 决定何时记录与下次轮询间隔：注册监听后每 30 秒兜底轮询一次，轮询发现监听漏掉的切换时补记并回落为每秒轮询；监听注册失败时同样按每秒轮询。
 - 跟踪的 ftrace 环形缓冲丢事件时（`FtraceStats` 读 `ftrace_stats` 的 overrun、commit_overrun、dropped_events，按各 CPU 的 END 快照减首个 START 快照得到本次跟踪的增量，并入 `BinderCalls` 的同一次 proto 扫描），复用 `trace` 缺口同一通道写 note，调用记录保留、缺口如实标注；事件缓冲 `EventSpool` 常驻当前段的输出流、自记段长并以浅拷贝补 `seq`，每个事件一次写入、不再二次序列化；`readEvents` 分页由 `EventPage` 直接拼装 JSON，每个事件只序列化一次。
 - 域名记录的 TCP 重传与超时定时器只在存在 TCP 连接时运行；读线程意外退出后的重建等待由显式延时任务在到期时触发，不依赖周期巡检。兜底网络复查的间隔跟随屏幕状态：亮屏每 5 秒、息屏每 30 秒重读非 VPN 网络与隐私策略；网络回调与默认网络回调仍是主路径，但回调延迟或丢失时，策略变化最迟会延后一个复查间隔生效（ADR 0007 的不降级保护仍由回调与复查共同承担）。
@@ -86,7 +86,7 @@ MingjiStore（mingji.db，含按天×应用×类别累加的 daily_agg 汇总表
 
 同一处也不再为每条记录造对象：各类数据的总数、后台占比与最后时间在读到记录时累加（`ReportBuilder.categorySummaries`），不再先铺一张“每条记录一个 Event”的表，也不再为每条记录造 `AppKey to 记录` 的中间列表。
 
-窗口也不再整个读进内存：报告先问窗口里有哪些 uid（`MingjiStore.uids`），一次只查一个 uid 的记录并逐片累加。跨行判定本来只在同一个 uid 内发生（`AccessIndex` 按 `AppKey` 分桶、`Overlap.absorb` 的候选键是调用方自己的 `AppKey`），所以逐片的结果与整窗相同；代价是同一窗口每个 uid 各读两次。当时的耗时与内存实测数字只作记录，不写在架构说明里，见 [PERF-NOTES](PERF-NOTES.md)。
+窗口也不再整个读进内存：报告先问窗口里有哪些 uid（`MingjiStore.uids`），一次只查一个 uid 的记录并逐片累加。跨行判定本来只在同一个 uid 内发生（`AccessIndex` 按 `AppKey` 分桶、`Overlap.absorb` 的候选键是调用方自己的 `AppKey`），所以逐片的结果与整窗相同；代价是同一窗口每个 uid 各读两次。域名查询（lookups）与连接表（connections）也按游标逐行流式读入（`forEachLookup` / `forEachConnection`），不再把整个窗口的行读进内存；监测覆盖一次查出全部会话所需的 `monitor_event` 再按会话切片；「更早趋势」的 `DailyAgg.earlier` 按本地日期缓存，`dailyRevision` 变化（写入早于今天的日合计或裁剪旧日合计）或清理缓存时失效。当时的耗时与内存实测数字只作记录，不写在架构说明里，见 [PERF-NOTES](PERF-NOTES.md)。
 
 另有两条“系统自己的记录”，由 `MingjiSync` 定期读取并写入同一数据库：
 
@@ -141,7 +141,7 @@ MingjiStore（mingji.db，含按天×应用×类别累加的 daily_agg 汇总表
 
 | 文件 / 模块 | 现状职责 | 已拆出的部分 | 后续方向 |
 |---|---|---|---|
-| `MonitorController` | 刷新、会话、配对与连接、应用管理编排入口、诊断；委托报告重建与通知展示 | `MonitorSyncState`（同步锁、清理/重建统计与滚动时间线）、`MonitorLifecycle`（忙/等待/问题状态、网络端点检查、通知运行时状态与后台更新任务）、`MonitorSessionFlow`（启动/恢复/停止/强制结束编排）、`MonitorReportFlow`（报告构建、范围重建、会话切换即时展示、位置提供方事实、导出/详情报告）、`MonitorNoticeFlow`（常驻通知、摘要与提醒开关、后台通知更新、中断通知与提醒去重）、`MonitorStartRules`、`MonitorNoticeRules`、`MonitorRefreshRules`、`MonitorWindows`、`ResumeRules`、`ShellCatalogCache`、`ManageAnswers`；应用管理编排（备份→执行→回读→审计与锁等待）在 `MonitorManageFlow`；会话开合与改动计数在 `SessionBook`；冻结回读看护在 `FreezeWatch` | Controller 作为组合根；新增功能按状态所有权放入对应对象；不按行数拆 |
+| `MonitorController` | 刷新、会话、配对与连接、应用管理编排入口、诊断；委托报告重建与通知展示 | `MonitorSyncState`（同步锁、清理/重建统计与滚动时间线）、`MonitorLifecycle`（忙/等待/问题状态、网络端点检查、通知运行时状态与后台更新任务）、`MonitorSessionFlow`（启动/恢复/停止/强制结束编排）、`MonitorReportFlow`（报告构建、范围重建、会话切换即时展示、位置提供方事实、导出/详情报告、开放会话卡片报告 60 秒缓存）、`MonitorNoticeFlow`（常驻通知、摘要与提醒开关、后台通知更新、中断通知与提醒去重）、`MonitorStartRules`、`MonitorNoticeRules`、`MonitorRefreshRules`、`MonitorWindows`、`ResumeRules`、`ShellCatalogCache`、`ManageAnswers`；应用管理编排（备份→执行→回读→审计与锁等待）在 `MonitorManageFlow`；会话开合与改动计数在 `SessionBook`；冻结回读看护在 `FreezeWatch` | Controller 作为组合根；新增功能按状态所有权放入对应对象；不按行数拆 |
 | `core:adb` / `AirModePairingManager` | 配对、发现与恢复的编排；职责偏多 | `PairingStateMachine`（判定）、`PairingSearch`（发现生命周期：实例、重扫节奏、代际守卫；规则在同文件 `PairingSearchRules`）、`PairingTrust`（是否信任 key 与随 key 记住的端口）、`EarlyConnectWatch`（配对期间旁听连接广播，只观察不开 TCP）、`LoopbackRecords`（本机端口记录，规则在 `LoopbackPortRules`）、`AdbConnectAttempt`（一次开 shell 的尝试：候选端点顺序、密钥、健康与身份校验、回环端口核对，各带代际） | 到 `AdbConnectAttempt` 为止：剩余配对执行与状态机耦合紧（排队码、超时任务、通知），再拆只会多一层回调动线 |
 
 界面层已按"一个文件只放一屏的一部分"拆开，交互不变：`AppDetailScreen` 与 `AppManagePanel`（动作按钮、确认框、状态说明、风险面板）；`HomeScreen` 与 `HomeMonitorStrip`（状态卡片与会话条）、`HomeCards`（中断卡、服务卡、关注卡）、`AppListRows`（分组行、排行行、应用行）；`SettingsScreen` 与 `SettingsSubScreens`（主题、语言、排序、缓冲大小、会话列表）。
