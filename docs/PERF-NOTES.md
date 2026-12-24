@@ -204,3 +204,13 @@
 - **提醒**：全程关注项只有 `[background]`（不提醒）；连续 12 次把微信切回前台也没有新增计入的访问记录（省电档下这类访问来自系统历史，不进后台汇总），`postAlert` 仍未在真机触发，只有单测覆盖。
 - **会话收尾**：监测页「本次 19 次」与通知「访问 19 次 · 后台 2 次」一致；手动停止，`monitor exit code=0 reason=shutdown requested`，运行 839 秒；开关恢复（常驻开、摘要关、提醒关），采集档位省电，设备回桌面，临时文件清理。日志副本在 `code/build/notice-trace-6b6b98b.log`。
 - **结论**：后台 `summaryOnly` 更新链路可用，解冻后约 0.1 秒完成；第五轮后台数字不变是因为本机（OnePlus PKG110 / ColorOS Android 17）在明迹离开屏幕约 10 秒后冻结其进程（即便持有常驻前台服务），冻结期间定时器不走。记录不丢：spool 持续累积，进程下次可运行时立即补上。**决定（按推荐）**：不引入 `AlarmManager`/JobScheduler 唤醒——1 分钟级闹钟在 Doze 下会被合并、需要精确闹钟权限，且与评审「不为省电之外的目的加耗电」的口径相悖；这条作为系统行为记录：设置页「通知」说明（中英文）补充「部分手机在明迹退到后台后会冻结它，这时摘要和提醒要等回到明迹或进程恢复运行时才补齐」，`ARCHITECTURE.md` 同步注明。
+
+### 第七轮：深度 Doze 无触达排期（01:47–02:28）
+
+同一台设备、HEAD `c8e0c95` 的干净 release 包（versionCode 47），详细档：01:47:11 开始监测，01:47:26 熄屏（`mWakefulness=Dozing`），随后 40 分钟不触达 adb（本地等待，不发任何命令）。
+
+- **确实进入深度 Doze**：02:27:49 读取时为 `mState=IDLE`、`mWakefulness=Dozing`；`dumpsys deviceidle` 的 idling history 显示约 39 分钟前 `light-idle`、37 分钟前 `deep-idle`，唤醒（02:28:10）后才记为 `normal (unlocked)`——熄屏后约 2 分钟进入 light-idle、约 4 分钟进入 deep-idle，之后约 37 分钟一直处于深度 Doze。
+- **排期无漂移、无漏段**：01:47:51–02:27:25 的 2374 秒里 49 段完整 trace 会话，`ran` 30037–30565 ms（均值 30168）、`exit` 37–565 ms（均值 168）、`parse` 40–804 ms（均值 222，最大为熄屏后首段 804 ms）、`overlap` 1773–2360 ms（均值 2110），无 `trace gap`；相邻会话日志间隔 36–58 秒（均值 49.5 秒），没有超过 60 秒的空档。唤醒后 02:28:14 还有一段 `ran=30090 exit=90 parse=470 overlap=2090`。
+- **会话收尾**：期间「本次」累计 158 次访问；02:28:41 手动停止，`monitor exit code=0 reason=shutdown requested`，`supervisor: monitor exited rc=0 after 2491s`。最后一段 `ran=29251 exit=-749 parse=328 overlap=1250`，随后补记 `ran=1581 exit=-28419 parse=67`。
+- **说明**：深度 Doze 下探针仍大约每 50 秒完成一轮（30 秒 trace + 退出与解析），tracing 期间 CPU 未长时间挂起；本轮验证的是深度 Doze 下按启动时刻的排期与 2 秒重叠保持正常、记录不断档，没有做电量或 CPU 功耗对照。期间未充电（`AC powered: false`，电量 93%→91%）。日志副本 `code/build/doze-deep-c8e0c95.log`。
+- 结束后采集档位恢复省电，设备回桌面，设备端临时文件已删。
