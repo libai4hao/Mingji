@@ -4,7 +4,7 @@ Notable changes to Mingji, newest first. The English in-app update notes come fr
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.17.5] - 2026-12-24
 
 - Search fields on the Apps tab, monitoring exclusions and network management now take focus and open the keyboard when any part of the field is tapped, including the search icon and the padding around the text.
 
