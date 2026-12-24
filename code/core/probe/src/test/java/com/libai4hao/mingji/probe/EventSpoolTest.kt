@@ -257,6 +257,32 @@ class EventSpoolTest {
         assertFalse("neither segment holds a plain event line", segments().any { it.readText().contains("\"kind\"") })
     }
 
+    @Test fun linesAreHandedOverAcrossReadBlocksWithTheirOffsets() {
+        val file = File(directory.root, "lines.txt")
+        file.writeText("alpha\n\nbeta gamma delta\nlast")
+        val expected = listOf("alpha" to 6L, "" to 7L, "beta gamma delta" to 24L, "last" to 28L)
+        // Any block size, including one that falls inside every line, gives the same lines and offsets.
+        for (block in listOf(1, 2, 3, 5, 8, 64)) {
+            val seen = ArrayList<Pair<String, Long>>()
+            spool().forEachLine(file, 0, block) { line, offset -> seen += line to offset; true }
+            assertEquals("block $block", expected, seen)
+        }
+        // Stopping on a line leaves it counted as visited and the rest unread.
+        val partial = ArrayList<String>()
+        spool().forEachLine(file, 0, 4) { line, _ -> partial += line; partial.size < 2 }
+        assertEquals(listOf("alpha", ""), partial)
+        // From the middle of a segment the rest reads from there.
+        val tail = ArrayList<Pair<String, Long>>()
+        spool().forEachLine(file, 7, 3) { line, offset -> tail += line to offset; true }
+        assertEquals(listOf("beta gamma delta" to 24L, "last" to 28L), tail)
+        // A multi-byte character cut by a block boundary is still read whole.
+        val utf = File(directory.root, "utf.txt")
+        utf.writeText("甲\n乙丙\n")
+        val decoded = ArrayList<Pair<String, Long>>()
+        spool().forEachLine(utf, 0, 1) { line, offset -> decoded += line to offset; true }
+        assertEquals(listOf("甲" to 4L, "乙丙" to 11L), decoded)
+    }
+
     // Free space is always given: a test that asked the host disk would change meaning on a full machine.
     private fun spool(segmentBytes: Long = 1024 * 1024, usable: Long = Long.MAX_VALUE) =
         EventSpool(directory.root, segmentBytes) { usable }

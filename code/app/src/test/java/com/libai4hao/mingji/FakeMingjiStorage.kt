@@ -55,10 +55,19 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
 
     val dailyRows = CopyOnWriteArrayList<DailyAgg.Row>()
 
-    override fun dailyCounts(fromDay: String, toDay: String, uid: Int?, pkg: String?): List<DailyAgg.Row> =
-        dailyRows.filter {
+    /** How many times [dailyCounts] was called; lets a test see that a cached read did not touch the store. */
+    @Volatile var dailyCountsReads = 0
+        private set
+
+    override fun dailyCounts(fromDay: String, toDay: String, uid: Int?, pkg: String?): List<DailyAgg.Row> {
+        dailyCountsReads++
+        return dailyRows.filter {
             it.day >= fromDay && it.day <= toDay && (uid == null || it.uid == uid) && (pkg == null || it.pkg == pkg)
         }
+    }
+
+    /** Derived from the rows themselves, so a test writing [dailyRows] directly moves it too. */
+    override fun dailyRevision(): Long = dailyRows.hashCode().toLong()
 
     override fun pruneDaily(beforeDay: String) {
         journal += "pruneDaily($beforeDay)"

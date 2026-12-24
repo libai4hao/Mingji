@@ -25,6 +25,38 @@ class BinderCallsTest {
         assertEquals(3L, result.ftraceLost)
     }
 
+    @Test fun readsCallsAndFindsThemThroughTheProcessTreeInOnePass() {
+        // One transaction from tid 100 to process 200, received on server thread 201, with the AIDL slice on that thread.
+        val transaction = event(1_000_000, 100, 50, vint(1, 77) + vint(3, 200) + vint(5, 0) + vint(6, 1))
+        val received = event(1_000_100, 201, 51, vint(1, 77))
+        val slice = event(1_000_200, 201, 3, message(2, "B|201|AIDL::java::IInterface::method::server".toByteArray()))
+        val process = message(1, vint(1, 100) + message(3, "com.client".toByteArray()) + vint(5, 10_001))
+        val thread = message(2, vint(1, 101) + message(2, "worker".toByteArray()) + vint(3, 100))
+        val packet = message(1, message(2, transaction) + message(2, received) + message(2, slice)) + message(2, process + thread)
+        val trace = message(1, packet)
+
+        val result = BinderCalls.parse(trace, 0L, selected = { _, _ -> true })
+        assertEquals(listOf(BinderCalls.Call(1_000_200, 100, "IInterface", "method")), result.calls)
+        assertEquals(ProcessTreeScan.Process(10_001, "com.client"), result.tree.processes[100])
+        assertEquals(ProcessTreeScan.Thread(100, "worker"), result.tree.threads[101])
+        assertEquals(ProcessTreeScan.parse(trace), result.tree)
+    }
+
+    @Test fun aPrintThatDoesNotBeginWithTheSliceMarkerIsNotACall() {
+        val transaction = event(1_000_000, 100, 50, vint(1, 77) + vint(3, 200) + vint(5, 0) + vint(6, 1))
+        val received = event(1_000_100, 201, 51, vint(1, 77))
+        // Same text, but not preceded by "B|tid|": the regex could not match it and the byte check lets it pass by cheaply.
+        val print = event(1_000_200, 201, 3, message(2, "X|201|AIDL::java::IInterface::method::server".toByteArray()))
+        val trace = message(1, message(1, message(2, transaction) + message(2, received) + message(2, print)))
+
+        val result = BinderCalls.parse(trace, 0L, selected = { _, _ -> true })
+        assertTrue(result.calls.isEmpty())
+    }
+
+    /** One FtraceEvent: timestamp, thread id, and the event's own message. */
+    private fun event(ts: Long, tid: Int, field: Int, body: ByteArray) =
+        vint(1, ts) + vint(2, tid.toLong()) + message(field, body)
+
     private fun vint(field: Int, value: Long) = varint(((field shl 3) or 0).toLong()) + varint(value)
 
     private fun message(field: Int, body: ByteArray) =

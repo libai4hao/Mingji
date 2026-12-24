@@ -283,8 +283,33 @@ class ReportBuilder(
 ) {
     private data class GroupedRecords(val inputs: List<TimelineItem>, val records: List<TimelineItem>)
     private val groupedByWindow = LinkedHashMap<Long, Map<AppKey, GroupedRecords>>()
+    private val earlierCache = HashMap<String, Earlier>()
 
-    internal fun clearGroupCache() = synchronized(groupedByWindow) { groupedByWindow.clear() }
+    /** The trend before a window, as of the store's daily revision it was read at. */
+    private class Earlier(val revision: Long, val totals: List<DailyAgg.Total>)
+
+    internal fun clearGroupCache() {
+        synchronized(groupedByWindow) { groupedByWindow.clear() }
+        synchronized(earlierCache) { earlierCache.clear() }
+    }
+
+    /**
+     * Whole local days before [from], summed per day. The daily totals only change when the store
+     * writes one (a late record counted into an old day, a prune, a backfill); every other rebuild
+     * of the same day reuses what was last read. Exclusions and a zone change clear or miss it.
+     */
+    private fun earlier(from: Long): List<DailyAgg.Total> {
+        val zone = java.time.ZoneId.systemDefault()
+        val key = DailyAgg.dayOf(from, zone) + "|" + zone.id
+        val revision = store.dailyRevision()
+        synchronized(earlierCache) { earlierCache[key]?.takeIf { it.revision == revision }?.let { return it.totals } }
+        val totals = DailyAgg.earlier(store, from, zone)
+        synchronized(earlierCache) {
+            if (earlierCache.size >= 8) earlierCache.clear()
+            earlierCache[key] = Earlier(revision, totals)
+        }
+        return totals
+    }
 
     /** What counts as the system's record of a kind of data: the same answer every time it is asked. */
     private val recordedAsCache = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
@@ -347,16 +372,32 @@ class ReportBuilder(
         val absorbed: Map<MingjiStore.Access, List<MingjiStore.Call>> = emptyMap()
     )
 
-    fun report(from: Long, to: Long, reuseGroups: Boolean = false): Report {
+    /**
+     * Builds a full report of the window [from, to]: every app, the category and kind totals, the
+     * timeline and the trend before it. With [summaryOnly] it builds only what the notice flow reads
+     * (see [NoticeSummary] and [Report.attention]): the same [Report.from], [Report.apps],
+     * [Report.attention], [Report.expected], [Report.systemSlots], [Report.routineKinds] and a
+     * [Report.timeline] of the unmerged records. Category totals, groups, user actions, collection
+     * gaps, the trend and the group cache are left out, and the timeline is not sorted: the notice
+     * figures and alerts are identical to a full report's, but the result is not for display as a
+     * report.
+     */
+    fun report(from: Long, to: Long, reuseGroups: Boolean = false, summaryOnly: Boolean = false): Report {
         // Interactive ranges may overlap. Two snapshots cover the selected range and the running session.
         // Exports and notification-only reports do not need to retain their raw grouping inputs.
-        val previous = if (reuseGroups) synchronized(groupedByWindow) { groupedByWindow[from] }.orEmpty() else emptyMap()
-        val next = if (reuseGroups) HashMap<AppKey, GroupedRecords>() else null
+        val previous = if (reuseGroups && !summaryOnly) synchronized(groupedByWindow) { groupedByWindow[from] }.orEmpty() else emptyMap()
+        val next = if (reuseGroups && !summaryOnly) HashMap<AppKey, GroupedRecords>() else null
         // One uid at a time: a long window then never holds every row at once. A refusal, a call and
         // the call it was paired with all belong to one uid, so nothing is decided across batches.
-        val names = DomainNames(store.lookups(from - DomainNames.LOOKBACK_MS, to))
-        val connections = store.connections(from, to).filter { it.uid != excludedUid && !isLookupTraffic(it) }.map(::persistent)
-            .groupBy { AppKey(it.uid, ownerOf(it.uid, null)) }
+        // Lookups and connections are read one row at a time and only what can be named or shown is
+        // kept: the positive answers per address, and the connections of each app. Lookup traffic is
+        // left out as it never names a destination conversation.
+        val names = DomainNames.Collector().also { names -> store.forEachLookup(from - DomainNames.LOOKBACK_MS, to) { names.add(it) } }.build()
+        val connections = HashMap<AppKey, MutableList<MingjiStore.Connection>>()
+        store.forEachConnection(from, to) { connection ->
+            if (connection.uid == excludedUid || isLookupTraffic(connection)) return@forEachConnection
+            connections.getOrPut(AppKey(connection.uid, ownerOf(connection.uid, null))) { ArrayList() } += persistent(connection)
+        }
         val trafficByKey = traffic(from, to).filterKeys { it >= 0 && it != excludedUid }.entries
             .groupBy({ AppKey(it.key, ownerOf(it.key, null)) }, { it.value })
             .mapValues { (_, list) -> list.reduce(NetworkUsage.Traffic::plus) }
@@ -372,9 +413,13 @@ class ReportBuilder(
             val contacts = connections[key].orEmpty()
             val nets = conversations(contacts, names)
             val inputs = records(accesses, calls, nets, emptyList(), data)
-            val group = previous[key]?.takeIf { it.inputs == inputs }
-                ?: GroupedRecords(inputs, Segments.merge(inputs))
-            next?.put(key, group)
+            // The notice flow unpacks segments again (Activity.of, SystemShare.extras), so merging
+            // them there was work thrown away: summaryOnly keeps the records as they are.
+            val group = when {
+                summaryOnly -> GroupedRecords(inputs, inputs)
+                else -> (previous[key]?.takeIf { it.inputs == inputs } ?: GroupedRecords(inputs, Segments.merge(inputs)))
+                    .also { next?.put(key, it) }
+            }
             group.records.mapTo(timeline) { LogEntry(key, it) }
             val categoryWeights = (accesses.map { it.second to it.first.count } + calls.map { it.second to it.first.count })
                 .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
@@ -408,7 +453,7 @@ class ReportBuilder(
         }
         for (uid in store.uids(from, to)) {
             val data = classify(store.accesses(from, to, uid), store.calls(from, to, uid))
-            categories.add(data.accesses, data.calls, ::callKey)
+            if (!summaryOnly) categories.add(data.accesses, data.calls, ::callKey)
             val accessesByKey = data.accesses.groupBy { AppKey(it.first.uid, it.first.pkg) }
             val callsByKey = data.calls.groupBy { callKey(it.first) }
             for (key in accessesByKey.keys + callsByKey.keys) {
@@ -425,13 +470,15 @@ class ReportBuilder(
             .thenByDescending { it.accesses + it.calls }.thenByDescending { it.traffic?.total ?: 0L }
             // Ties go by uid, so reading the window one uid at a time cannot reorder them.
             .thenBy { it.key.uid }.thenBy { it.key.pkg ?: "" })
-        val totals = categories.summaries()
-        val groups = rules.groups.mapNotNull { g ->
+        val totals = if (summaryOnly) emptyMap() else categories.summaries()
+        val groups = if (summaryOnly) emptyList() else rules.groups.mapNotNull { g ->
             g.categories.mapNotNull { totals[it] }.sortedByDescending { it.count }.takeIf { it.isNotEmpty() }
                 ?.let { GroupSummary(g.id, it, g.icon) }
         }
-        store.userActions(from, to).filter(::showAction).mapTo(timeline) { LogEntry(AppKey(it.uid, it.pkg), TimelineItem.ActionItem(it)) }
-        timeline.sortByDescending { it.item.t }
+        if (!summaryOnly) {
+            store.userActions(from, to).filter(::showAction).mapTo(timeline) { LogEntry(AppKey(it.uid, it.pkg), TimelineItem.ActionItem(it)) }
+            timeline.sortByDescending { it.item.t }
+        }
         if (next != null) synchronized(groupedByWindow) {
             groupedByWindow.remove(from)
             groupedByWindow[from] = next
@@ -445,15 +492,17 @@ class ReportBuilder(
             }
         }
         // Which data the collection profile in effect left out over this window, from the notes the
-        // app wrote when a profile took effect and when a session opened.
-        val collection = CollectionGaps.over(from, to,
+        // app wrote when a profile took effect and when a session opened. Only the overview and the
+        // call chart read this; a summary-only report skips both queries.
+        val collection = if (summaryOnly) CollectionGaps.NONE else CollectionGaps.over(from, to,
             store.lastMonitorEvent(com.libai4hao.mingji.probe.ProbeProtocol.COLLECTION_CHANGED, from),
             store.monitorEvents(from, to))
         // Marked items keep their records and their place in rankings; only the raised list leaves them out.
         val marked = expectedOf()
         val split = SplitAttention.of(attention(sorted), marked)
         return Report(from, groups, sorted, split.raised, timeline, categoryGroups(), rules.groups.associate { it.id to it.icon },
-            attentionRules?.routineKinds.orEmpty(), systemSlots, collection, split.expected, DailyAgg.earlier(store, from))
+            attentionRules?.routineKinds.orEmpty(), systemSlots, collection, split.expected,
+            if (summaryOnly) emptyList() else earlier(from))
     }
 
     fun detail(key: AppKey, from: Long, to: Long): AppDetail {

@@ -52,6 +52,17 @@ internal class ProtoCursor(private val data: ByteArray, from: Int, private val t
 
     fun text(limit: Int = Int.MAX_VALUE) = String(data, start, minOf(end - start, limit), Charsets.UTF_8)
 
+    /**
+     * Whether the current message begins with [prefix]. Compares the bytes directly, so a caller
+     * that only cares about messages carrying a known prefix (the tracer's AIDL slices begin "B|")
+     * does not allocate a String for every message that does not.
+     */
+    fun startsWith(prefix: String): Boolean {
+        if (end - start < prefix.length) return false
+        for (i in prefix.indices) if (data[start + i] != prefix[i].code.toByte()) return false
+        return true
+    }
+
     private fun varint(): Long {
         var result = 0L
         var shift = 0

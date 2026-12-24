@@ -47,6 +47,23 @@ class DomainNamesTest {
         assertEquals(DomainNames.canonical("2001:db8::1"), DomainNames.canonical("2001:db8:0:0:0:0:0:1"))
     }
 
+    @Test fun feedingLookupsOneAtATimeBuildsTheSameIndex() {
+        val lookups = listOf(
+            lookup(2_000, "late.example"),                 // out of answer-time order
+            lookup(1_000, DOMAIN, rcode = 2),              // failed: names nothing
+            lookup(1_500, "orphan.example").copy(uid = -1), // no app: names nothing
+            lookup(900, "early.example"),
+            lookup(900, "early.example")
+        )
+        val listed = DomainNames(lookups)
+        val streamed = DomainNames.Collector().also { collector -> lookups.forEach(collector::add) }.build()
+        for (connectedAt in listOf(800L, 1_200L, 1_800L, 2_100L, 3_000L)) {
+            assertEquals("at $connectedAt", listed.domainOf(UID, ADDRESS, connectedAt), streamed.domainOf(UID, ADDRESS, connectedAt))
+        }
+        assertEquals("early.example", streamed.domainOf(UID, ADDRESS, 1_200))
+        assertEquals("late.example", streamed.domainOf(UID, ADDRESS, 2_100))
+    }
+
     private companion object {
         const val UID = 10_123
         const val DOMAIN = "example.com"

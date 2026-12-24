@@ -12,6 +12,7 @@ import com.libai4hao.mingji.adb.NetworkAdb
 import com.libai4hao.mingji.adb.PairingLog
 import com.libai4hao.mingji.data.AccessRules
 import com.libai4hao.mingji.data.ManageAction
+import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.MonitoringPreferences
 import com.libai4hao.mingji.probe.IProbeService
 import com.libai4hao.mingji.probe.ProbeClient
@@ -239,6 +240,41 @@ class MonitorFlowTest {
             // The refresh is launched on the controller's scope; ask again while it starts under load.
             controller.refresh()
             controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 2
+        }
+    }
+
+    @Test fun theLiveCardKeepsItsFiguresWhileAnotherRangeStaysOnScreen() = runBlocking {
+        val now = System.currentTimeMillis()
+        storage.startSession(now - 120_000)
+        fun storedAccess(t: Long, who: Int = uid, name: String = pkg) =
+            MingjiStore.Access(t, t, "android:fine_location", who, name, null, 1, "top", true, 0, false, "live")
+        storage.accessRows += storedAccess(now - 90_000)
+
+        // No monitor connected: a refresh just rebuilds from the store.
+        controller.setRange(MonitorController.Range.WEEK)
+        await("week report and the open session's card built") {
+            val state = controller.state.value
+            state.shownRange == MonitorController.Range.WEEK && state.liveApps == 1 &&
+                state.ledger?.apps?.firstOrNull { it.key.pkg == pkg }?.accesses == 1
+        }
+
+        // Another app's record arrives while a range other than the session is on screen: the range's
+        // own report is rebuilt, while the card reuses the session report built under a minute ago.
+        val otherPkg = "com.example.other"
+        storage.accessRows += storedAccess(now - 30_000, uid + 1, otherPkg)
+        controller.refresh()
+        await("week report rebuilt") {
+            controller.state.value.ledger?.apps?.firstOrNull { it.key.pkg == otherPkg }?.accesses == 1
+        }
+        assertEquals(MonitorController.Range.WEEK, controller.state.value.shownRange)
+        assertEquals(1, controller.state.value.liveApps)
+
+        // Moving to the session range shows the fresh session report at once and refreshes the cache.
+        controller.setRange(MonitorController.Range.SESSION)
+        await("session range on show with fresh figures") {
+            val state = controller.state.value
+            state.shownRange == MonitorController.Range.SESSION && state.liveApps == 2 &&
+                state.ledger?.apps?.firstOrNull { it.key.pkg == otherPkg }?.accesses == 1
         }
     }
 

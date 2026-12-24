@@ -1083,7 +1083,9 @@ class MonitorController(
     /** Every session, newest first, for the monitoring record. */
     suspend fun sessions(): List<SessionView> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        store.sessions().mapIndexed { i, s -> SessionView(s, reportFlow.coverage(s, now), now, latest = i == 0) }
+        val all = store.sessions()
+        val covers = reportFlow.coverages(all, now)
+        all.mapIndexed { i, s -> SessionView(s, covers.getValue(s.id), now, latest = i == 0) }
     }
 
     fun selectSession(id: Long) {
@@ -1151,7 +1153,7 @@ class MonitorController(
             val now = System.currentTimeMillis()
             val notes = store.updateNotes(pkg).filter { it.updatedAt >= now - UPDATE_SHOW_MS && it.updatedAt <= now }
             if (notes.isEmpty()) return@runCatching emptyList()
-            val spans = store.sessions().flatMap { s -> reportFlow.coverage(s, now).spans }
+            val spans = reportFlow.coverages(store.sessions(), now).values.flatMap { it.spans }
             notes.take(3).map { AppUpdate(it, com.libai4hao.mingji.data.UpdateWatch.observe(store, rules, key.uid, it, spans, now)) }
         }.getOrElse {
             android.util.Log.w(TAG, "update changes failed", it)
@@ -1345,7 +1347,7 @@ class MonitorController(
             }.filter { only == null || (it.uid == only.uid && it.pkg == only.pkg) }
             if (active.isEmpty()) return@runCatching emptyList()
             val from = (active.minOf { it.t } - com.libai4hao.mingji.data.AfterAction.BEFORE_MS).coerceAtLeast(0L)
-            val spans = store.sessions().flatMap { s -> reportFlow.coverage(s, now).spans }
+            val spans = reportFlow.coverages(store.sessions(), now).values.flatMap { it.spans }
             val gaps = com.libai4hao.mingji.data.CollectionGaps.over(
                 from, now, store.lastMonitorEvent(ProbeProtocol.COLLECTION_CHANGED, from), store.monitorEvents(from - 1, now)
             )
@@ -1375,8 +1377,9 @@ class MonitorController(
             val now = System.currentTimeMillis()
             val share = mode == com.libai4hao.mingji.data.ExportMode.SHAREABLE
             val (from, to) = reportFlow.exportWindow(range, now)
-            val sessions = store.sessions().filter { s -> s.start <= to && (s.end ?: now) >= from }
-                .map { LogExport.SessionRow(it, reportFlow.coverage(it, now)) }
+            val overlapping = store.sessions().filter { s -> s.start <= to && (s.end ?: now) >= from }
+            val covers = reportFlow.coverages(overlapping, now)
+            val sessions = overlapping.map { LogExport.SessionRow(it, covers.getValue(it.id)) }
             // Raw logs may name ports, paths and the phone; the shareable copy carries a small state summary instead.
             val pairingLog = if (share) null else java.io.File(context.filesDir, "logs/adb.log").takeIf { it.isFile }?.readBytes()
             val diagnostics = if (share) mapOf(

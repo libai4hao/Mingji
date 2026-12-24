@@ -477,6 +477,26 @@ class MingjiStoreTest {
         }
     }
 
+    @Test fun theDailyRevisionMovesForEarlierDaysOnly() {
+        val rules = AccessRules(listOf(AccessRules.Category("contacts", listOf(OP), emptyList(), emptyList())))
+        val other = MingjiStore(RuntimeEnvironment.getApplication(), policy, rules)
+        try {
+            val db = other.writableDatabase
+            val today = System.currentTimeMillis()
+            val start = other.dailyRevision()
+            // A running window's own day is never in a trend of whole days before it.
+            assertTrue(other.insertAccess(db, access(t = today)))
+            assertEquals(start, other.dailyRevision())
+            // A late record counted into an earlier day, a prune: the cached trend must read again.
+            assertTrue(other.insertAccess(db, access(t = today - 2 * DailyAgg.DAY_MS)))
+            assertEquals(start + 1, other.dailyRevision())
+            other.pruneDaily(DailyAgg.dayOf(today))
+            assertEquals(start + 2, other.dailyRevision())
+        } finally {
+            other.close()
+        }
+    }
+
     private fun access(t: Long = NOW, source: String = "live", uid: Int = UID, pkg: String? = PKG) = MingjiStore.Access(
         t = t, end = t, op = OP, uid = uid, pkg = pkg, attr = null, count = 1,
         state = "top", screen = true, result = 0, proxied = false, source = source

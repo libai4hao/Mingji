@@ -77,6 +77,18 @@ class ProtoCursorTest {
         assertFalse(first.next())
     }
 
+    @Test fun comparesAPrefixOnTheBytes() {
+        val bytes = lengthField(1, "B|201|AIDL".toByteArray()) + lengthField(1, "b|201".toByteArray()) +
+            lengthField(1, "B".toByteArray()) + lengthField(1, ByteArray(0))
+        val cursor = ProtoCursor(bytes, 0, bytes.size)
+        assertTrue(cursor.next()); assertTrue(cursor.startsWith("B|"))
+        assertTrue(cursor.next()); assertFalse(cursor.startsWith("B|"))
+        assertTrue(cursor.next()); assertFalse(cursor.startsWith("B|"))
+        assertTrue(cursor.next()); assertFalse(cursor.startsWith("B|"))
+        assertTrue(cursor.startsWith(""))            // an empty prefix matches, even an empty message
+        assertFalse(cursor.next())
+    }
+
     private fun assertRejects(bytes: ByteArray) {
         val cursor = ProtoCursor(bytes, 0, bytes.size)
         try {

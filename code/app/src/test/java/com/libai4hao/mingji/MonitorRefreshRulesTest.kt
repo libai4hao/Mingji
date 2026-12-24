@@ -71,6 +71,20 @@ class MonitorRefreshRulesTest {
         assertFalse(MonitorRefreshRules.liveIsShown(hasOpenSession = false, Range.SESSION, null))
     }
 
+    // the running card's cached report is kept for the same session only, and only for a minute
+
+    @Test
+    fun theLiveCacheLastsItsMinute() {
+        assertTrue(MonitorRefreshRules.liveCacheReusable(sameSession = true, ageMs = 0L))
+        assertTrue(MonitorRefreshRules.liveCacheReusable(sameSession = true, ageMs = 59_999L))
+        assertFalse(MonitorRefreshRules.liveCacheReusable(sameSession = true, ageMs = 60_000L))
+    }
+
+    @Test
+    fun anotherSessionDoesNotReuseTheLiveCache() {
+        assertFalse(MonitorRefreshRules.liveCacheReusable(sameSession = false, ageMs = 0L))
+    }
+
     // a report built for a view that has since changed is dropped
 
     @Test

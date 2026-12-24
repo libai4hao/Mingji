@@ -73,6 +73,15 @@ internal class MonitorReportFlow(
 
     private class Built(val report: Report, val window: Pair<Long, Long>, val spans: List<LongRange>, val activity: Activity)
 
+    /**
+     * The open session's report as the running monitor's card last needed it: [openId] is the
+     * session it was built for and [builtAt] when. Reused while the card is not on its own range
+     * (see [MonitorRefreshRules.liveCacheReusable]); cleared when the report inputs change or a
+     * session opens or ends, so a cache hit always belongs to the same session.
+     */
+    private class Live(val openId: Long, val activity: Activity, val apps: Int, val builtAt: Long)
+    private var liveCache: Live? = null
+
     /** What the last run left of the location providers; does not replace a read the monitor already answered. */
     fun loadSavedProviders() {
         runCatching { File(filesDir, LOCATION_PROVIDERS_FILE).readText() }.getOrNull()
@@ -92,6 +101,7 @@ internal class MonitorReportFlow(
 
     fun invalidateCache() {
         builder.clearGroupCache()
+        liveCache = null
         local.update { it.copy(ledger = null) }
     }
 
@@ -103,6 +113,7 @@ internal class MonitorReportFlow(
     fun showSessionChange(opened: Boolean) {
         val now = System.currentTimeMillis()
         val latest = chosenSession(now, selected = null)
+        liveCache = null
         local.update {
             when {
                 // The opened session's range, empty until its first report: it is shown as running.
@@ -116,11 +127,13 @@ internal class MonitorReportFlow(
         }
     }
 
-    private fun build(range: Range, session: SessionView?, now: Long): Built {
+    private fun build(
+        range: Range, session: SessionView?, now: Long, sessions: List<MingjiStore.Session>, covers: Map<Long, Coverage.Result>
+    ): Built {
         val window = window(session, now, range)
         val report = builder.report(window.first, window.second, reuseGroups = true)
-        val spans = store.sessions().filter { it.start < window.second && (it.end ?: now) > window.first }
-            .flatMap { coverage(it, now).spans }.sortedBy { it.first }
+        val spans = sessions.filter { it.start < window.second && (it.end ?: now) > window.first }
+            .flatMap { covers.getValue(it.id).spans }.sortedBy { it.first }
         val activity = Activity.of(report.timeline, report.attention, report.apps, window.first, window.second, spans,
             report.systemSlots, routineKinds = report.routineKinds)
         return Built(report, window, spans, activity)
@@ -142,27 +155,41 @@ internal class MonitorReportFlow(
         val requested = local.value
         val range = requested.range
         val selected = requested.selected
-        val session = chosenSession(now, selected)
-        val current = build(range, session, now)
+        // The monitor's notes are read once for every session on record: this build needs the
+        // coverage of each overlapping session, of the chosen one and of the open one.
+        val sessions = store.sessions()
+        val covers = coverages(sessions, now)
+        val session = pickSession(sessions, now, selected, covers)
+        val current = build(range, session, now, sessions, covers)
         val window = current.window
-        // The open session, for the running monitor's card: the same curve as the session range shows.
-        val open = store.sessions().firstOrNull()?.takeIf { it.end == null }
-        val live = when {
-            // Nothing was built apart this time: the figure says so, instead of keeping the last one.
+        // The open session, for the running monitor's card: the same report as the session range shows.
+        val open = sessions.firstOrNull()?.takeIf { it.end == null }
+        val live: Live? = when {
+            // Nothing is open: so is no cache of an ended session, and the figure says so.
             open == null -> {
+                liveCache = null
                 syncState.liveCostMs = 0L
                 null
             }
+            // The session range is what this rebuild already built: its report is the card's, and
+            // serves as the cached report if the user moves to another range before it goes stale.
             MonitorRefreshRules.liveIsShown(true, range, selected) -> {
                 syncState.liveCostMs = 0L
-                current
+                Live(open.id, current.activity, appsWithRecords(current.report), now).also { liveCache = it }
             }
-            // A second, full report of the open session, kept only for the card's two figures and its
-            // curve: timed apart from the range's own report, since it is the one that can be dropped.
+            // Another range is on screen. The card needs two figures from a full report of the open
+            // session; rebuilding it on every rebuild of the range (twice in one refresh when the
+            // system's history changed too) doubled the work, so it is kept for LIVE_CACHE_TTL_MS.
             else -> {
-                val startedAt = System.currentTimeMillis()
-                build(Range.SESSION, SessionView(open, coverage(open, now), now, latest = true), now)
-                    .also { syncState.liveCostMs = System.currentTimeMillis() - startedAt }
+                val cached = liveCache
+                if (cached != null &&
+                    MonitorRefreshRules.liveCacheReusable(sameSession = cached.openId == open.id, ageMs = now - cached.builtAt)) cached
+                else {
+                    val startedAt = System.currentTimeMillis()
+                    val built = build(Range.SESSION, SessionView(open, covers.getValue(open.id), now, latest = true), now, sessions, covers)
+                    syncState.liveCostMs = System.currentTimeMillis() - startedAt
+                    Live(open.id, built.activity, appsWithRecords(built.report), now).also { liveCache = it }
+                }
             }
         }
         local.update {
@@ -173,7 +200,7 @@ internal class MonitorReportFlow(
                 it
             } else {
                 it.copy(ledger = current.report, session = session, window = window, spans = current.spans,
-                    live = live?.activity, liveApps = live?.report?.apps?.count { a -> a.accesses + a.calls > 0 || a.systemTotal > 0 } ?: 0,
+                    live = live?.activity, liveApps = live?.apps ?: 0,
                     activity = current.activity, shownRange = range)
             }
         }
@@ -181,14 +208,23 @@ internal class MonitorReportFlow(
         showIndicator()
     }
 
-    /** The report of the open session that began at [since]: the one on screen when it covers that session and is fresh, else built for the purpose. */
-    fun sessionReport(since: Long): Report {
+    /** The apps the running monitor's card counts: those with a record of their own or the system's counts. */
+    private fun appsWithRecords(report: Report): Int =
+        report.apps.count { a -> a.accesses + a.calls > 0 || a.systemTotal > 0 }
+
+    /**
+     * The report of the open session that began at [since]: the full one on screen when it covers
+     * that session and is fresh, else built for the purpose. With [summaryOnly] the built report
+     * carries only what the notice flow reads (see [ReportBuilder.report]); a fresh on-screen
+     * ledger is returned as it is, since a full report answers the same questions.
+     */
+    fun sessionReport(since: Long, summaryOnly: Boolean = false): Report {
         val l = local.value
         val now = System.currentTimeMillis()
         val ledger = l.ledger
         if (ledger != null && l.range == Range.SESSION && l.session?.session?.start == since && l.session.latest == true &&
             now - syncState.rebuiltAt < NOTICE_INTERVAL_MS) return ledger
-        return builder.report(since, now)
+        return builder.report(since, now, summaryOnly = summaryOnly)
     }
 
     /** The picked session, or else the latest; null before the first session. */
@@ -198,8 +234,27 @@ internal class MonitorReportFlow(
         return SessionView(picked, coverage(picked, now), now, latest = picked.id == all.first().id)
     }
 
+    private fun pickSession(
+        sessions: List<MingjiStore.Session>, now: Long, selected: Long?, covers: Map<Long, Coverage.Result>
+    ): SessionView? {
+        val picked = selected?.let { id -> sessions.firstOrNull { it.id == id } } ?: sessions.firstOrNull() ?: return null
+        return SessionView(picked, covers.getValue(picked.id), now, latest = picked.id == sessions.first().id)
+    }
+
     fun coverage(s: MingjiStore.Session, now: Long) =
         Coverage.compute(s.start, s.end, store.monitorEvents(s.start - Coverage.MAX_GAP_MS, s.end ?: now), now)
+
+    /**
+     * The coverage of each of [sessions], from one read of the monitor's notes: the notes are read
+     * once over the span they all need and each session takes its slice ([coverageFrom]). The build
+     * asks for many sessions at once, which used to be one query each. The store returns its notes
+     * in time order, which the slices rely on.
+     */
+    fun coverages(sessions: List<MingjiStore.Session>, now: Long): Map<Long, Coverage.Result> {
+        if (sessions.isEmpty()) return emptyMap()
+        val events = store.monitorEvents(sessions.minOf { it.start } - Coverage.MAX_GAP_MS, sessions.maxOf { it.end ?: now })
+        return sessions.associate { s -> s.id to coverageFrom(s, now, events) }
+    }
 
     /** The time the report covers: one session, or a span reaching back from now. */
     fun window(session: SessionView?, now: Long, range: Range = local.value.range): Pair<Long, Long> =
@@ -228,4 +283,38 @@ internal class MonitorReportFlow(
             (0 until a.length()).map { a.getJSONObject(it).getString("pkg") }.toSet()
         }.getOrDefault(emptySet())
     }
+}
+
+/**
+ * The coverage of session [s] from notes read for several sessions at once ([MonitorReportFlow.coverages]);
+ * [events] are in time order. Takes the same slice [MonitorReportFlow.coverage] reads for [s] alone:
+ * notes from [Coverage.MAX_GAP_MS] before its start (the monitor notes it started just before) up to
+ * its end, or now while it is open, both bounds included.
+ */
+internal fun coverageFrom(s: MingjiStore.Session, now: Long, events: List<MingjiStore.MonitorEvent>): Coverage.Result {
+    val from = s.start - Coverage.MAX_GAP_MS
+    val to = s.end ?: now
+    return Coverage.compute(s.start, s.end, events.subList(firstAtOrAfter(events, from), firstAfter(events, to)), now)
+}
+
+/** The first index whose note is at or after [t], by binary search on the note's time. */
+private fun firstAtOrAfter(events: List<MingjiStore.MonitorEvent>, t: Long): Int {
+    var low = 0
+    var high = events.size
+    while (low < high) {
+        val middle = (low + high) ushr 1
+        if (events[middle].t < t) low = middle + 1 else high = middle
+    }
+    return low
+}
+
+/** The first index whose note is after [t], by binary search on the note's time. */
+private fun firstAfter(events: List<MingjiStore.MonitorEvent>, t: Long): Int {
+    var low = 0
+    var high = events.size
+    while (low < high) {
+        val middle = (low + high) ushr 1
+        if (events[middle].t <= t) low = middle + 1 else high = middle
+    }
+    return low
 }

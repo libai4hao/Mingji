@@ -194,7 +194,15 @@ class MingjiStore(
                 arrayOf<Any>(day, uid, pkg, category, allowed, refused, background, last)
             )
         }
+        // Only an earlier day changes what a cached trend can show: a trend holds the days strictly
+        // before a window, and a running window's own day is never one of them.
+        if (day < DailyAgg.dayOf(System.currentTimeMillis())) dailyRevision++
     }
+
+    /** Bumped whenever a daily total is written or pruned; see [MingjiStorage.dailyRevision]. */
+    @Volatile private var dailyRevision = 0L
+
+    override fun dailyRevision(): Long = dailyRevision
 
     override fun dailyCounts(fromDay: String, toDay: String, uid: Int?, pkg: String?): List<DailyAgg.Row> {
         val where = "day >= ? AND day <= ?" + (if (uid != null) " AND uid = ?" else "") + (if (pkg != null) " AND pkg = ?" else "")
@@ -216,6 +224,7 @@ class MingjiStore(
     /** Drops daily totals of days before [beforeDay]; the 30-day detail prune leaves them alone. */
     override fun pruneDaily(beforeDay: String) {
         writableDatabase.delete("daily_agg", "day < ?", arrayOf(beforeDay))
+        dailyRevision++
     }
 
     /** Expectations and update baselines: small, kept outside the monitoring window, and no sensitive content. */

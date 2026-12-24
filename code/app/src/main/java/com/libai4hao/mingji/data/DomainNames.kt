@@ -6,15 +6,37 @@ package com.libai4hao.mingji.data
 import java.net.InetAddress
 
 /** Matches network destinations to prior DNS observations made by the same UID. */
-class DomainNames(lookups: List<MingjiStore.Lookup>) {
-    private data class Key(val uid: Int, val address: String)
+class DomainNames private constructor(
+    private val byAddress: Map<Key, List<MingjiStore.Lookup>>
+) {
+    internal data class Key(val uid: Int, val address: String)
 
-    private val byAddress = buildMap<Key, MutableList<MingjiStore.Lookup>> {
-        for (lookup in lookups.filter { it.uid >= 0 && it.rcode == 0 }.sortedBy { it.end }) {
+    constructor(lookups: List<MingjiStore.Lookup>) : this(Collector().also { c -> lookups.forEach(c::add) }.index())
+
+    /**
+     * Feeds lookups one at a time, in the order they were recorded (by query time), so a long
+     * window's lookups are never all held as rows: only the positive answers that can name an
+     * address are kept, per address. Each address's lookups are ordered by answer time, stably, by
+     * [index]: [domainOf] searches them by that time, and equal times keep the order they arrived
+     * in, just as sorting the list did.
+     */
+    internal class Collector {
+        private val buckets = HashMap<Key, MutableList<MingjiStore.Lookup>>()
+
+        fun add(lookup: MingjiStore.Lookup) {
+            if (lookup.uid < 0 || lookup.rcode != 0) return
             for (answer in lookup.answers) canonical(answer)?.let { address ->
-                getOrPut(Key(lookup.uid, address)) { ArrayList() } += lookup
+                buckets.getOrPut(Key(lookup.uid, address)) { ArrayList() } += lookup
             }
         }
+
+        /** The index built from what was added; call after the last [add]. */
+        fun index(): Map<Key, List<MingjiStore.Lookup>> {
+            for (list in buckets.values) list.sortBy { it.end }
+            return buckets
+        }
+
+        fun build(): DomainNames = DomainNames(index())
     }
 
     fun domainOf(uid: Int, addr: String, connectedAt: Long): String? {

@@ -278,27 +278,41 @@ internal class EventSpool(
     /**
      * Hands each line of [file] from byte [from] on to [each] with the byte offset just past it;
      * [each] returns false to stop before the line it was given counts as visited. A final line
-     * without a newline is still handed over.
+     * without a newline is still handed over. Bytes are read in blocks of [chunkBytes] and searched
+     * for newlines in place: a line is put together only when it crosses a block, and one that does
+     * not is decoded straight from the block.
      */
-    private fun forEachLine(file: File, from: Long, each: (String, Long) -> Boolean) {
+    internal fun forEachLine(file: File, from: Long, chunkBytes: Int = 64 * 1024, each: (String, Long) -> Boolean) {
         FileInputStream(file).use { input ->
             input.channel.position(from)
-            val stream = BufferedInputStream(input, 64 * 1024)
-            val line = ByteArrayOutputStream(256)
+            val stream = BufferedInputStream(input, chunkBytes)
+            val chunk = ByteArray(chunkBytes)
+            val pending = ByteArrayOutputStream(256)
             var offset = from
             while (true) {
-                val b = stream.read()
-                if (b < 0) {
-                    if (line.size() == 0 || each(line.toString("UTF-8"), offset)) return
+                val read = stream.read(chunk)
+                if (read < 0) {
+                    // A final line without a newline is still a line; an empty tail is not.
+                    if (pending.size() > 0) each(pending.toString("UTF-8"), offset)
                     return
                 }
-                offset++
-                if (b == '\n'.code) {
-                    val text = line.toString("UTF-8")
-                    line.reset()
+                var start = 0
+                while (start < read) {
+                    var end = start
+                    while (end < read && chunk[end] != NL) end++
+                    if (end == read) {
+                        // The block ends inside a line: keep its tail for the next block.
+                        pending.write(chunk, start, read - start)
+                        offset += read - start
+                        break
+                    }
+                    offset += end - start + 1
+                    val text = if (pending.size() == 0) String(chunk, start, end - start, Charsets.UTF_8) else {
+                        pending.write(chunk, start, end - start)
+                        pending.toString("UTF-8").also { pending.reset() }
+                    }
                     if (!each(text, offset)) return
-                } else {
-                    line.write(b)
+                    start = end + 1
                 }
             }
         }
@@ -356,6 +370,7 @@ internal class EventSpool(
     }
 
     companion object {
+        private const val NL = '\n'.code.toByte()
         private const val PREFIX = "events-"
         private const val SUFFIX = ".jsonl"
         const val SEGMENT_BYTES = 8L * 1024 * 1024

@@ -20,10 +20,18 @@ object BinderCalls {
     /** [timestampNs] is the trace clock (boot time). [clientTid] is a thread id, not a process id. */
     data class Call(val timestampNs: Long, val clientTid: Int, val iface: String, val method: String)
 
-    data class Result(val calls: List<Call>, val watermarkNs: Long, val ftraceLost: Long = 0L)
+    data class Result(
+        val calls: List<Call>,
+        val watermarkNs: Long,
+        val ftraceLost: Long = 0L,
+        /** Processes and threads Perfetto recorded while the trace ran, collected in the same pass. */
+        val tree: ProcessTreeScan.Tree = ProcessTreeScan.Tree(emptyMap(), emptyMap())
+    )
 
     // Android 11 leaves out the "AIDL::<lang>::" prefix: "<Interface>::<method>::cppServer".
     private val slice = Regex("^B\\|\\d+\\|(?:AIDL::\\w+::)?([A-Za-z0-9_.$]+)::(\\w+)::(server|cppServer)\\s*$")
+    /** Every slice the regex can match begins with these two bytes; checked before any String is built. */
+    private const val BEGIN_PREFIX = "B|"
 
     private class Transaction(val timestampNs: Long, val clientTid: Int, val toProc: Int, val code: Int)
     private class Received(val timestampNs: Long, val debugId: Long)
@@ -44,6 +52,7 @@ object BinderCalls {
         val allSlices = ArrayList<Slice>()
         var latest = watermarkNs
         val ftraceStats = FtraceStats.Collector()
+        val processTree = ProcessTreeScan.Collector()
         fun readEvent(event: ProtoCursor) {
             var ts = 0L
             var tid = 0
@@ -73,7 +82,10 @@ object BinderCalls {
                     }
                     3 -> if (event.isMessage) {
                         val fields = event.child()
-                        while (fields.next()) if (fields.field == 2 && fields.isMessage) {
+                        while (fields.next()) {
+                            // Print events are mostly not AIDL slices: check the prefix on the bytes, so
+                            // only a candidate pays for a String and the regex.
+                            if (fields.field != 2 || !fields.isMessage || !fields.startsWith(BEGIN_PREFIX)) continue
                             val m = slice.find(fields.text(256)) ?: continue
                             allSlices += Slice(ts, tid, m.groupValues[1].substringAfterLast('.'), m.groupValues[2])
                         }
@@ -82,8 +94,9 @@ object BinderCalls {
             }
             if (ts > latest) latest = ts
         }
-        // One pass over the trace: ftrace_stats sit beside the event bundles in each TracePacket, so
-        // the loss counters are read without scanning the whole trace a second time.
+        // One pass over the trace: ftrace_stats and process_tree sit beside the event bundles in each
+        // TracePacket, so neither the loss counters nor the processes and threads are read by scanning
+        // the whole trace a second time.
         val packets = ProtoCursor(trace, 0, trace.size)
         while (packets.next()) {
             if (packets.field != 1 || !packets.isMessage) continue
@@ -92,6 +105,8 @@ object BinderCalls {
                 when {
                     packet.field == FTRACE_STATS && packet.isMessage ->
                         ftraceStats.addStats(packet.child())
+                    packet.field == PROCESS_TREE && packet.isMessage ->
+                        processTree.addTree(packet.child())
                     packet.field == 1 && packet.isMessage -> {
                         val bundle = packet.child()
                         while (bundle.next()) if (bundle.field == 2 && bundle.isMessage) readEvent(bundle.child())
@@ -119,9 +134,10 @@ object BinderCalls {
             val (iface, method) = providerOperation(t.toProc, t.code) ?: continue
             if (selected(iface, method)) calls += Call(t.timestampNs, t.clientTid, iface, method)
         }
-        return Result(calls.sortedBy { it.timestampNs }, latest, ftraceStats.lost())
+        return Result(calls.sortedBy { it.timestampNs }, latest, ftraceStats.lost(), processTree.tree())
     }
 
     private const val FTRACE_STATS = 34
+    private const val PROCESS_TREE = 2
     private const val MAX_DISPATCH_NS = 100_000_000L
 }

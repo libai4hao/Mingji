@@ -4,6 +4,12 @@ Notable changes to Mingji, newest first. The English in-app update notes come fr
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Consecutive Perfetto trace sessions are now scheduled from each session's own start time, so the two-second overlap between them no longer erodes by the time spent draining and parsing the previous trace; a stretch left uncovered between two traces is now recorded as a calls gap instead of looking like no app made a call.
+- The persistent notification's summary and attention alerts are now built without the parts of a report they never show, and the running monitor's card keeps the open session's report for up to a minute while another range is on screen instead of rebuilding it on every refresh.
+- Trace parsing skips rows that cannot be a call before decoding them and reads process names in the same pass; report building streams lookups and connections, reads monitor coverage for all sessions in one query, and reuses the earlier-days trend between rebuilds unless the daily totals changed.
+
 ## [0.17.5] - 2026-12-24
 
 - Search fields on the Apps tab, monitoring exclusions and network management now take focus and open the keyboard when any part of the field is tapped, including the search icon and the padding around the text.

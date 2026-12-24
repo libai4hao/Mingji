@@ -23,6 +23,13 @@ internal object MonitorRefreshRules {
     /** A floor between rebuilds, so a report that costs almost nothing does not rebuild on every tick. */
     const val REBUILD_MIN_GAP_MS = 15_000L
 
+    /**
+     * How long the open session's own report may serve the running monitor's card while another
+     * range is on screen. The card shows two figures; building its report on every rebuild of the
+     * range (twice in one refresh when history changed too) cost as much as the range's own report.
+     */
+    const val LIVE_CACHE_TTL_MS = 60_000L
+
     fun pruningDue(now: Long, prunedAt: Long): Boolean = now - prunedAt >= PRUNE_EVERY_MS
 
     /**
@@ -35,6 +42,14 @@ internal object MonitorRefreshRules {
     /** The open session's own curve is already what the session range shows. */
     fun liveIsShown(hasOpenSession: Boolean, range: Range, selected: Any?): Boolean =
         hasOpenSession && range == Range.SESSION && selected == null
+
+    /**
+     * Whether the cached report of the open session can still serve the card: the same session is
+     * open and it was built less than [ttlMs] ago. A card figure up to a minute old is the price;
+     * switching to the session range shows the freshly built report at once.
+     */
+    fun liveCacheReusable(sameSession: Boolean, ageMs: Long, ttlMs: Long = LIVE_CACHE_TTL_MS): Boolean =
+        sameSession && ageMs < ttlMs
 
     /** A session opened or ended, or the range changed, while building: the report is not shown. */
     fun rebuildStillApplies(

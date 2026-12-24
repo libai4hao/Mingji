@@ -14,12 +14,14 @@ object ProcNet {
     fun parse(table: String, proto: String): List<Socket> {
         val tcp = proto == "tcp"
         return table.lineSequence().drop(1).mapNotNull { line ->
+            // The state column decides most rows: checked before the row is split, so a listener or a
+            // waiting socket never gets its columns cut out. TCP: 01 established, 02 syn-sent,
+            // 04..05/08/09/0B closing but still owned. 06 time-wait has no owner, 0A is listening.
+            // UDP: 01 means connected to one peer.
+            val state = stateOf(line) ?: return@mapNotNull null
+            if (tcp && state !in OWNED_TCP_STATES || !tcp && state != 1) return@mapNotNull null
             val f = line.trim().split(WHITESPACE)
             if (f.size < 10) return@mapNotNull null
-            val state = f[3].toIntOrNull(16) ?: return@mapNotNull null
-            // TCP: 01 established, 02 syn-sent, 04..05/08/09/0B closing but still owned. 06 time-wait has no owner,
-            // 0A is listening. UDP: 01 means connected to one peer.
-            if (tcp && state !in OWNED_TCP_STATES || !tcp && state != 1) return@mapNotNull null
             val localPort = f[1].substringAfterLast(':').toIntOrNull(16) ?: return@mapNotNull null
             val remote = f[2]
             val colon = remote.indexOf(':')
@@ -70,6 +72,20 @@ object ProcNet {
         }
         if (bestStart < 0) return full
         return groups.take(bestStart).joinToString(":") + "::" + groups.drop(bestStart + bestLen).joinToString(":")
+    }
+
+    /** The state column (the fourth whitespace-separated field) of a /proc/net row, in hex; null without one. */
+    private fun stateOf(line: String): Int? {
+        var at = 0
+        val n = line.length
+        for (field in 0..3) {
+            while (at < n && line[at].isWhitespace()) at++
+            if (at >= n) return null
+            val start = at
+            while (at < n && !line[at].isWhitespace()) at++
+            if (field == 3) return line.substring(start, at).toIntOrNull(16)
+        }
+        return null
     }
 
     private fun isLocal(addr: String): Boolean =

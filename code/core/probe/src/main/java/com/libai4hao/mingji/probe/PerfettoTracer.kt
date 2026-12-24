@@ -119,24 +119,32 @@ internal class PerfettoTracer(
                 continue
             }
             val current = running ?: startSession() ?: run { waitUntilFinishing(RETRY_MS); null } ?: continue
-            // Start the next session before this one ends so no call falls between them.
-            waitUntilFinishing(SESSION_MS - OVERLAP_MS)
+            // Start the next session before this one ends so no call falls between them. The due time
+            // is counted from this session's own start, not from when the last finish() returned:
+            // waiting 28 s after the previous trace was read made the boundaries drift and left blind
+            // stretches no report could see (a session started late is noted as a TRACE_GAP in finish()).
+            waitUntilFinishing(nextStartDelayMs(current.startedUptime, SystemClock.uptimeMillis()))
             val next = if (enabled && !finishing) startSession() else null
-            finish(current)
+            finish(current, next)
             running = next
         }
-        running?.let(::finish)
+        running?.let { finish(it) }
         buckets.values.forEach(::flush)
         buckets.clear()
     }
 
+    /**
+     * Waits on [SystemClock.uptimeMillis], the clock Perfetto's own `duration_ms` counts (it stops
+     * while the device is suspended) and the one Object.wait() times out on. [SystemClock.elapsedRealtime]
+     * would count time spent asleep, so a wake-up from configure() during Doze could end the wait early.
+     */
     private fun waitUntilFinishing(ms: Long) {
-        val end = SystemClock.elapsedRealtime() + ms
+        val end = SystemClock.uptimeMillis() + ms
         synchronized(lock) {
-            var remaining = end - SystemClock.elapsedRealtime()
+            var remaining = end - SystemClock.uptimeMillis()
             while (!finishing && remaining > 0) {
                 lock.wait(remaining)
-                remaining = end - SystemClock.elapsedRealtime()
+                remaining = end - SystemClock.uptimeMillis()
             }
         }
     }
@@ -199,7 +207,12 @@ internal class PerfettoTracer(
         }
     }
 
-    private class Session(val process: Process, val file: File, val startedAt: Long)
+    /**
+     * [startedUptime] is taken before the process is launched, on [SystemClock.uptimeMillis]: the
+     * schedule of every later session is counted from it, so it is the start Perfetto's own duration
+     * timer cannot precede.
+     */
+    private class Session(val process: Process, val file: File, val startedAt: Long, val startedUptime: Long)
 
     private fun startSession(): Session? = runCatching {
         val file = File(TRACE_DIRECTORY, "$packageName-calls-${sessionCounter++ % 4}.pftrace")
@@ -208,13 +221,14 @@ internal class PerfettoTracer(
         synchronized(lock) {
             // A stop may have begun while this session was being prepared; then it must not start.
             if (finishing) return@runCatching null
+            val startedUptime = SystemClock.uptimeMillis()
             val process = ProcessBuilder("perfetto", "--txt", "-c", "-", "-o", file.path)
                 .redirectErrorStream(true).start()
             register(process)
             active = process
             try {
                 process.outputStream.use { it.write(config().toByteArray()) }
-                Session(process, file, startedAt)
+                Session(process, file, startedAt, startedUptime)
             } catch (error: Exception) {
                 process.destroy()
                 unregister(process)
@@ -225,10 +239,21 @@ internal class PerfettoTracer(
         }
     }.onFailure { markIncomplete("trace start", it) }.getOrNull()
 
-    private fun finish(session: Session) {
+    /**
+     * Drains [session] and records its trace. [next] is the session started before this one was
+     * drained (null when no next session was started); its start against this trace's end says
+     * whether the two overlapped, and a real gap between them is written as a TRACE_GAP note.
+     */
+    private fun finish(session: Session, next: Session? = null) {
         synchronized(lock) { draining = session.process }
         try {
-            session.process.inputStream.use { it.readBytes().let { } }
+            // Perfetto's own messages are drained and dropped in a reused small buffer: one
+            // allocation the size of everything it printed served nothing.
+            session.process.inputStream.use { input ->
+                val sink = ByteArray(DRAIN_BUFFER_BYTES)
+                while (input.read(sink) >= 0) continue
+            }
+            val eofUptime = SystemClock.uptimeMillis()
             // Bounded: a process that will not be reaped must not hold the tracer thread forever.
             val ended = session.process.waitFor(REAP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             if (!ended) session.process.destroyForcibly()
@@ -236,7 +261,17 @@ internal class PerfettoTracer(
             // when the file has some bytes: only a session that finished on its own exit 0 counts.
             check(ended && session.process.exitValue() == 0) { "Perfetto did not finish successfully" }
             check(session.file.isFile && session.file.length() > 0L) { "Perfetto did not produce a trace" }
+            val parseStarted = SystemClock.uptimeMillis()
             record(session.file.readBytes(), session.startedAt)
+            val parseMs = SystemClock.uptimeMillis() - parseStarted
+            val overlapMs = next?.let { eofUptime - it.startedUptime }
+            ProbeMain.log("trace session ran=${eofUptime - session.startedUptime}ms exit=${eofUptime - session.startedUptime - SESSION_MS}ms " +
+                "parse=${parseMs}ms" + (overlapMs?.let { " overlap=${it}ms" } ?: ""))
+            // Nominal overlap is OVERLAP_MS; a boundary inside the tolerance is touching, anything
+            // more is a stretch whose calls (and packet bytes) are lost, which the record must say.
+            if (next != null && isTraceGap(eofUptime, next.startedUptime)) {
+                markIncomplete("trace gap", IllegalStateException("the next trace session started ${next.startedUptime - eofUptime} ms after the last one ended"))
+            }
         } catch (error: Exception) {
             markIncomplete("trace read", error)
         } finally {
@@ -276,7 +311,7 @@ internal class PerfettoTracer(
         val offsetMs = System.currentTimeMillis() - SystemClock.elapsedRealtimeNanos() / 1_000_000
         // Thread ids are reused, so they are resolved afresh for every trace.
         clients.clear()
-        val tree = ProcessTreeScan.parse(trace)
+        val tree = result.tree
         for (call in result.calls) {
             val client = clients.getOrPut(call.clientTid) { fromTree(tree, call.clientTid) ?: resolve(call.clientTid) }
             // The monitor's own lookups are not part of the record.
@@ -372,7 +407,7 @@ internal class PerfettoTracer(
         File(TRACE_DIRECTORY).listFiles { f -> f.name.startsWith("$packageName-calls-") }.orEmpty().forEach { it.delete() }
     }
 
-    private companion object {
+    companion object {
         const val PACKET_SOURCE = "android.network_packets"
         /** Prefix of provider operations in the rules: ContentProvider@<host process>.<operation>. */
         const val PROVIDER_PREFIX = "ContentProvider@"
@@ -385,6 +420,8 @@ internal class PerfettoTracer(
         /** How long the killed session gets to be reaped, so its file and registration go away. */
         const val REAP_TIMEOUT_MS = 5_000L
         const val OVERLAP_MS = 2_000L
+        /** A boundary closer than this counts as touching; a longer one is a blind stretch worth a TRACE_GAP note. */
+        const val GAP_TOLERANCE_MS = 100L
         const val RETRY_MS = 300_000L
         const val BUFFER_KB = 6_144
         /** Two failures of the same step within this are one break, not two. */
@@ -393,5 +430,21 @@ internal class PerfettoTracer(
         const val PACKET_POLL_MS = 2_000
         const val PACKET_BUFFER_KB = 1_024
         const val PACKET_AGGREGATION = 8
+        /** Size of the reused buffer that drains perfetto's own messages and drops them. */
+        const val DRAIN_BUFFER_BYTES = 8 * 1024
+
+        /**
+         * How long to wait, from [nowUptime], before starting the session that follows one started at
+         * [startedUptime]: [OVERLAP_MS] before that session's own `duration_ms` ends. Zero once the
+         * due time has passed, so a slow finish() never waits a negative time and the next session
+         * starts at once. Pure arithmetic on one monotonic clock, so the schedule can be checked in a
+         * plain unit test (see PerfettoScheduleTest).
+         */
+        internal fun nextStartDelayMs(startedUptime: Long, nowUptime: Long): Long =
+            (startedUptime + SESSION_MS - OVERLAP_MS - nowUptime).coerceAtLeast(0L)
+
+        /** Whether a trace that ended at [eofUptime] and a session that started at [nextStartedUptime] left a real gap. */
+        internal fun isTraceGap(eofUptime: Long, nextStartedUptime: Long): Boolean =
+            nextStartedUptime - eofUptime > GAP_TOLERANCE_MS
     }
 }

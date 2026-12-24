@@ -10,12 +10,12 @@ import android.os.SystemClock
 import com.libai4hao.mingji.MonitorController.Busy
 import com.libai4hao.mingji.MonitorController.Local
 import com.libai4hao.mingji.MonitorController.Notices
+import com.libai4hao.mingji.data.Attention
 import com.libai4hao.mingji.data.AttentionAlerts
 import com.libai4hao.mingji.data.AttentionRules
 import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.NoticeSummary
-import com.libai4hao.mingji.data.Report
 import com.libai4hao.mingji.data.SessionBook
 import com.libai4hao.mingji.probe.IProbeService
 import kotlinx.coroutines.CoroutineScope
@@ -74,7 +74,7 @@ internal class MonitorNoticeFlow(
         scope.launch(Dispatchers.IO) {
             // Alerts turned on are for what comes next: everything raised so far counts as seen.
             if (notices.alerts && !before.alerts) store.sessions().firstOrNull { it.end == null }?.let { open ->
-                markAlerted(open.start, AttentionAlerts.keys(reportFlow.sessionReport(open.start).attention))
+                markAlerted(open.start, AttentionAlerts.keys(reportFlow.sessionReport(open.start, summaryOnly = true).attention))
             }
             if (!notices.alerts) MonitorNotice.cancelAlerts(context)
             showIndicator()
@@ -159,7 +159,7 @@ internal class MonitorNoticeFlow(
 
     /** The summary for the notification of the session that began at [since], when the user wants one. */
     private fun noticeSummary(since: Long): NoticeSummary? =
-        if (local.value.notices.summary) NoticeSummary.of(reportFlow.sessionReport(since), System.currentTimeMillis()) else null
+        if (local.value.notices.summary) NoticeSummary.of(reportFlow.sessionReport(since, summaryOnly = true), System.currentTimeMillis()) else null
 
     /** The chronometer uses elapsed realtime, seeded with the same covered duration as the session UI. */
     private fun noticeChronometerBase(session: MingjiStore.Session): Long {
@@ -188,13 +188,15 @@ internal class MonitorNoticeFlow(
             if (MonitorNoticeRules.noticeReportDue(changed, builtSince, since, builtRebuildAt, syncState.rebuiltAt)) {
                 builtSince = since
                 builtRebuildAt = syncState.rebuiltAt
-                val report = reportFlow.sessionReport(since)
+                // Only the two summary figures and the raised items are read here: the report is built
+                // without the parts a notice never shows (segments, groups, trend, user actions).
+                val report = reportFlow.sessionReport(since, summaryOnly = true)
                 val notices = local.value.notices
                 if (notices.summary) {
                     val summary = NoticeSummary.of(report, System.currentTimeMillis())
                     MonitorNotificationService.update(context, since) { it.copy(summary = summary) }
                 }
-                if (notices.alerts) alert(since, report)
+                if (notices.alerts) alert(since, report.attention)
             }
         }
         // A long session costs more to summarize; give the phone a breather in proportion.
@@ -202,12 +204,12 @@ internal class MonitorNoticeFlow(
     }
 
     /** Alerts the apps newly raised in the session that began at [since], once each per item. */
-    private fun alert(since: Long, report: Report) {
+    private fun alert(since: Long, attention: List<Attention>) {
         val notify = attentionRules.items.filter { it.notify }.map { it.id }.toSet()
-        val fresh = AttentionAlerts.fresh(report.attention, notify, alerted(since))
+        val fresh = AttentionAlerts.fresh(attention, notify, alerted(since))
         if (fresh.isEmpty()) return
         fresh.forEach { item ->
-            report.attention.firstOrNull { it.id == item.id }?.let { MonitorNotice.postAlert(context, it, item.apps) }
+            attention.firstOrNull { it.id == item.id }?.let { MonitorNotice.postAlert(context, it, item.apps) }
         }
         markAlerted(since, alerted(since) + AttentionAlerts.keys(fresh))
     }
