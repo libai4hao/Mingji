@@ -85,6 +85,27 @@ class LogExportShareTest {
     }
 
     @Test
+    fun dailyTotalsCarryTheSystemColumnsAndDayCoverageIsExported() {
+        val day = DailyAgg.dayOf(t0)
+        val store = store().apply {
+            dailyRows += DailyAgg.Row(day, 10123, pkg, "contacts", 5, 0, 4, t0, systemCount = 4, systemBackground = 3)
+            coverageRows += DayCoverage.Row(day, 3_600_000, 1_800_000, 0, 1, 2, 3, t0)
+        }
+        for (mode in ExportMode.entries) {
+            val byName = zip(store, emptyMap(), mode).associate { it.name to it.text }
+            val counts = byName.getValue("raw/daily_counts.csv")
+            assertTrue(counts.lines().first().endsWith("last_time,system_count,system_background"))
+            val total = counts.lines().first { it.startsWith(day) }.split(",")
+            assertEquals(listOf("5", "0", "4"), total.subList(4, 7))
+            assertEquals(listOf("4", "3"), total.subList(8, 10))
+            val coverage = byName.getValue("raw/day_coverage.csv")
+            assertTrue(coverage.lines().first().endsWith("trace_gaps,proc_gaps,lost_events,computed_at"))
+            val covered = coverage.lines().first { it.startsWith(day) }.split(",")
+            assertEquals(listOf("3600000", "1800000", "0", "1", "2", "3"), covered.subList(1, 7))
+        }
+    }
+
+    @Test
     fun theUpdateSectionListsVersionsAndNewlyDeclaredPermissions() {
         val section = LogExport.updatesSection(listOf(MingjiStore.UpdateNote(pkg, 12, 13, t0, listOf("android.permission.RECORD_AUDIO"), t0))) { "微信" }
         assertTrue(section.contains("## App updates in this window"))

@@ -2,7 +2,7 @@
 
 本文是仓库的导航图：模块怎么分、一件事从系统到界面经过哪些文件、想改某个功能该从哪里入手。设计意图与不变量见 [ARCHITECTURE](ARCHITECTURE.md)，产品需求见 [PRD](PRD.md)，表与事件格式见 [DATA_MODEL](DATA_MODEL.md)，系统差异见 [COMPATIBILITY](COMPATIBILITY.md)，威胁模型见 [SECURITY](../SECURITY.md)，构建与提交约定见 [CONTRIBUTING](../CONTRIBUTING.md)。
 
-当前基线：版本 `0.17.5`（versionCode 47，协议版本 `ProbeProtocol.VERSION = 41`、数据库版本 `MingjiStore.VERSION = 16`）。
+当前基线：版本 `0.17.5`（versionCode 47，协议版本 `ProbeProtocol.VERSION = 41`、数据库版本 `MingjiStore.VERSION = 17`）。
 
 ## 1. 仓库总览
 
@@ -34,7 +34,7 @@ Mingji/
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，126 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：`ignoringFailure`（普通与接收者两种形式）、事件缓冲加密格式 `SpoolCrypto`（段密钥包装、AES-GCM 封解、格式常量） | `src/test`，6 例 |
 
-测试合计 1001 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 630 例、`:core:probe` 238 例、`:core:adb` 126 例、`:core:util` 7 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 1013 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 642 例、`:core:probe` 238 例、`:core:adb` 126 例、`:core:util` 7 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -56,9 +56,9 @@ EventSpool（/data/local/tmp/<包名>，按序号分段、JSON 行、epoch；段
 MingjiSync.pullEvents（游标、epoch、lost 缺口、失败重试、SpoolDecryptor 解密）
   + 系统历史（readDiscreteHistory / readHistoricalOps）→ MingjiStore
         ▼
-MingjiStore（mingji.db，版本 16，含 daily_agg 按天汇总）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
+MingjiStore（mingji.db，版本 17，含 daily_agg 按天汇总与 day_coverage 按天观测覆盖）→ ReportBuilder / Activity / TimelinePages / SystemShare / DomainNames
         ├── MonitorController.state（UiState.ledger / activity / live）→ Compose 界面（含 HomeCards.EarlierTrendCard）
-        └── LogExport（ZIP：timeline.csv、raw/*（含 daily_counts.csv）、sessions.csv、summary.md、app/profile.json…）
+        └── LogExport（ZIP：timeline.csv、raw/*（含 daily_counts.csv、day_coverage.csv）、sessions.csv、summary.md、app/profile.json…）
 ```
 
 ### 2.2 启动、连接与恢复
@@ -125,17 +125,18 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 分组 | 文件与职责 |
 |---|---|
-| 存储 | `MingjiStore.kt`（SQLite 表结构 v16、迁移、查询、写入、清理，实现 `MingjiStorage`；v16 建 `daily_agg` 并从现存 `access` 回填，`insertAccess` 插入后同步累加、`dailyCounts` 查询、`pruneDaily` 按本地日保留 180 天，`dailyRevision` 在写入早于今天的日合计（`recordDaily` 的日期小于今天）或 `pruneDaily` 删除旧行时递增、写今天的行不递增，供趋势缓存校验；打开前把更新版本的库文件连同 WAL 等以移动日志方式改名为 `mingji.db.kept-vN`，`onDowngrade` 不再清表，无法安全移开时抛 `DatabaseUnavailableException`，`MingjiApp` 停用控制器并在界面显示无法打开记录的说明页；成功移开后记住旧库文件名，记录打开后弹窗提示一次旧记录仍保留）；`DailyAgg.kt`（`daily_agg` 行/整日合计模型、本机日界 `dayOf`、`unattended` 口径、按天汇总 `summarize` 与取此前整日 `earlier`、`KEEP_DAYS = 180`）；`SpoolDecryptor.kt`（Android Keystore RSA-2048 `mingji-spool-key` 私钥解段密钥，16 段 LRU 缓存，提供 `publicKeyBase64` 给探针）；`MingjiStorage.kt`（控制器、同步、报告与导出使用的存储接口，含 `dailyCounts`/`pruneDaily`，测试用内存假实现驱动流程）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
+| 存储 | `MingjiStore.kt`（SQLite 表结构 v17、迁移、查询、写入、清理，实现 `MingjiStorage`；v16 建 `daily_agg` 并从现存 `access` 回填，v17 给 `daily_agg` 加 `system_count`/`system_background`（`oldVersion == 16` 时 `ALTER TABLE` 并从现存 `source='system'` 行回填；更早的库与新建库在 `createDailyAgg` 的建表语句里直接带上两列）并建 `day_coverage`，`insertAccess` 插入后同步累加（`recordDaily` 按 `source` 分出系统历史部分）、`dailyCounts` 查询、`dayCoverage`/`dayCoverageDays`/`saveDayCoverage`（`day > frozenThrough` 覆盖、否则只插缺行）、`pruneDaily` 同界删 `daily_agg` 与 `day_coverage` 保留 180 天，`dailyRevision` 在写入早于今天的日合计（`recordDaily` 的日期小于今天）或 `pruneDaily` 删除旧行时递增、写今天的行不递增，供趋势缓存校验；打开前把更新版本的库文件连同 WAL 等以移动日志方式改名为 `mingji.db.kept-vN`，`onDowngrade` 不再清表，无法安全移开时抛 `DatabaseUnavailableException`，`MingjiApp` 停用控制器并在界面显示无法打开记录的说明页；成功移开后记住旧库文件名，记录打开后弹窗提示一次旧记录仍保留）；`DailyAgg.kt`（`daily_agg` 行/整日合计模型（含 `systemCount` 与 `monitoredCount`、`Total.monitoredCount`）、本机日界 `dayOf`、`unattended` 口径、按天汇总 `summarize` 与取此前整日 `earlier`、`KEEP_DAYS = 180`）；`DayCoverage.kt`（`day_coverage` 行模型；纯函数 `compute`：按 `Coverage` 的 spans 切本地日累加 `covered_ms`，与 `profile` 分段求交得 `calls_ms`/`bytes_ms`，`trace`/`proc`/`lost` 通知按通知时刻本地日计数；`dueRows`：`cutoffDay` 之后逐日重写、遇到没监测的日子写 0，`cutoffDay` 及之前只补缺行、已冻结的行不重写，更早无数据的日期不写行）；`SpoolDecryptor.kt`（Android Keystore RSA-2048 `mingji-spool-key` 私钥解段密钥，16 段 LRU 缓存，提供 `publicKeyBase64` 给探针）；`MingjiStorage.kt`（控制器、同步、报告与导出使用的存储接口，含 `dailyCounts`/`pruneDaily`/`dayCoverage`/`dayCoverageDays`/`saveDayCoverage`，测试用内存假实现驱动流程）；`MonitoringPreferences.kt`（监测白名单持久化，与探针共享格式） |
 | 同步 | `MingjiSync.kt`（从探针拉事件、游标与 epoch、漏读 `lost`、失败重试；分页 `keys` 取段包装密钥，遇 `enc` 用 `decoder` 解密，无密钥/解不开按 lost 计 1 且每页只报一次失败、游标继续前进；损坏或乱序事件单条上报并回滚，同页其余事件继续同步，`more=true` 但游标未前进时上报并保留游标待下次重试；系统逐条历史分页区分成功／不支持／失败／不完整，失败保留读取时间重试并上报诊断，不支持则不再请求；分时段计数写入；`syncHistory` 可单独同步系统历史，供刷新先显示 spool 新事件） |
 | 报告与统计 | `Report.kt`（`ReportBuilder`、`categorySummaries`、排行与时间线数据，`earlier` 由此前整日 `daily_agg` 合计填充，按本地日期与 `dailyRevision` 缓存；lookups/connections 由 `forEachLookup`/`forEachConnection` 流式读入，只留可命名地址的正向应答与各应用连接；`report(..., summaryOnly = true)` 只建通知摘要与提醒读取的部分：不合并段、不算分组/类别合计/趋势/用户操作时间线/采集缺口）；`Activity.kt`（按时间槽的活动与关注命中）；`Behavior.kt`（分桶计数）；`TimelinePages.kt`（分页时间线索引）；`Segments.kt`（重复记录折叠成行为段）；`Overlap.kt`（同一动作的调用与 AppOps 记录合并）；`Coverage.kt`（会话覆盖时长、心跳中断、trace/proc 缺口判定；`profile` 与 `epoch` 通知不参与判定；缺口只单独计数，不扣时长；健康行优先显示真实中断）；`CollectionGaps.kt`（按窗口前的最近一条 `profile` 通知与窗口内的通知，判断该窗口是否缺调用跟踪、逐包字节）；`SystemRecord.kt` / `SystemShare.kt`（系统记录去重与合并口径）；`AppProfile.kt`（系统报告的应用档案） |
 | 规则 | `AccessRules.kt`（加载 `access_categories.json`、类别匹配，按采集档位生成探针配置）；`CollectionProfile.kt`（采集档位：详细/标准/省电，决定调用跟踪、逐包字节与连接表间隔）；`AttentionRules.kt`（加载 `attention.json`、关注项判定与阈值）；`AccessIndex.kt`（按应用与类别的时间索引，加速“系统记录是否伴随调用”判定） |
 | 证据 | `Evidence.kt`（四档 `reported`/`inferred`/`partial`/`unobserved` 与界面/导出口径） |
 | 应用管理 | `AppManagement.kt`（`ManageAction` 枚举、可执行性判断、保护名单与角色判断）；`Restrictions.kt`（联网、待机分组、省电豁免、后台 app-op 限制及回读状态）；`NetworkManagement.kt`（重启后重建用户选择的防火墙规则）；`SpecialAccess.kt` / `PermissionOverview.kt` / `PermissionGroups.kt`（特殊权限、权限概览与分组）；`OwnedChanges.kt`（“我改过的”只列已回读生效的项）；`ChangeAudit.kt`（把 appAccess/后台/联网的请求与回读答复变成 `user_action` 审计行，读请求不写）；`UpdateWatch.kt`（更新基线快照、版本/重装/降级判定、更新前后新类别/后台行为/域名的对比）；`SplitAttention`/`Report.expected`（把已标记为符合预期的关注项与提醒分开）；`AfterAction.kt` + `EffectsRules.kt`（“处理之后”：取仍生效的限制类改动，按前 7 天与改动之后两窗比较次数，覆盖不足不下结论，`op_history` 不参与）；`Freezes.kt` / `FreezeWatch.kt`（自动停用回读与重冻结看护；自动重冻尝试成败均写审计，应用存在晚于最近冻结的未确认解冻尝试时跳过自动重冻）；`SessionBook.kt`（会话开合与改动计数） |
 | 备份 | `AppBackups.kt`（应用外部目录 `backups/<包名>/` 的 APK 备份与身份清单）；`BackupApks.kt`（探针列出的单个安装信息模型） |
-| 导出 | `LogExport.kt`（ZIP 组装：timeline.csv、raw/*（含 expectations.csv、app_updates.csv、daily_counts.csv）、sessions.csv、summary.md、app/profile.json、README.txt、诊断文件；`ExportMode.ARCHIVE`/`SHAREABLE`：可分享版清空或脱敏域名、地址、user_action.detail，去 profile 同签名/同 UID 列表，诊断由控制器换成 `pairing-state.txt`/`monitor-summary.txt`）；`Csv.kt`（RFC 4180 与公式注入防护） |
+| 导出 | `LogExport.kt`（ZIP 组装：timeline.csv、raw/*（含 expectations.csv、app_updates.csv、daily_counts.csv（加 `system_count`/`system_background`）、day_coverage.csv）、sessions.csv、summary.md、app/profile.json、README.txt、诊断文件；`ExportMode.ARCHIVE`/`SHAREABLE`：可分享版清空或脱敏域名、地址、user_action.detail，去 profile 同签名/同 UID 列表，诊断由控制器换成 `pairing-state.txt`/`monitor-summary.txt`）；`Csv.kt`（RFC 4180 与公式注入防护） |
 | 网络与域名 | `NetworkUsage.kt`（系统按 uid 流量统计）；`NetCorrelation.kt`（连接与访问的时间关联）；`DomainNames.kt`（同一 uid 的连接匹配此前域名查询；`Collector` 逐条喂入查询、只留 `uid >= 0 && rcode == 0` 的应答，每个地址桶按应答时间稳定排序，与整表构造等价） |
 | 分类与排序 | `AppKinds.kt`（third_party/preinstalled/system_app/system）；`AppListOrder.kt`（应用列表筛选与排序规则）；`PackageOwners.kt`（仅在 UID 唯一归属时解析包名）；`Notice.kt`（通知摘要与关注提醒去重键） |
-| `daily_agg` 关联 | `DailyAgg.kt`（见上行存储组）；`HomeCards.EarlierTrendCard`（首页关注卡后的「更早趋势（按天汇总）」卡）；`LogExport` 写 `raw/daily_counts.csv`；`MonitorReportFlow.rebuild()` 每小时清理时调用 `store.pruneDaily(DailyAgg.dayOf(daysEndingToday(now, 180)))`；`ReportBuilder` 的趋势缓存按本地日期 + 时区 + `store.dailyRevision()` 校验，`clearGroupCache()`（排除规则变化）一并清空 |
+| `daily_agg` 关联 | `DailyAgg.kt`（见上行存储组）；`HomeCards.EarlierTrendCard`（首页关注卡后的「更早趋势（按天汇总）」卡，显示 `Total.monitoredCount` 即监测期间观测到的次数）；`LogExport` 写 `raw/daily_counts.csv`；`ReportBuilder` 的趋势缓存按本地日期 + 时区 + `store.dailyRevision()` 校验，`clearGroupCache()`（排除规则变化）一并清空 |
+| `day_coverage` 关联 | `DayCoverage.kt`（见上行存储组）；`MonitorReportFlow.rebuild()` 每小时清理时先调用 `summariseCoverage(now)`（读会话与一次 `monitorEvents`、`lastMonitorEvent(COLLECTION_CHANGED, from)`，写 `day_coverage`），成功后才 `store.prune` / `store.pruneDaily(DailyAgg.dayOf(daysEndingToday(now, 180)))`，失败经 `note` 记入诊断并照常推进 `prunedAt` 下小时重试；`LogExport` 写 `raw/day_coverage.csv` 并在 `summary.md` 说明 |
 
 ### 3.4 `dns/`（可选域名记录）
 

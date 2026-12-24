@@ -73,12 +73,16 @@ AppOps / 事件日志 / Perfetto / 连接表 / 进程扫描
 EventSpool（按序号分段的追加文件，位于 `/data/local/tmp/<包名>`，目录 0700、文件 0600，只对 shell 身份可读 —— 任何 shell 身份程序都能读、改、删，见 SECURITY 残余风险；App 经 Binder 分页读取，未读时保留。段事件与段密钥经 App 下发的公钥加密，见第 3 节）
         │  MingjiSync.pullEvents（分页、游标、epoch、解密）
         ▼
-MingjiStore（mingji.db，含按天×应用×类别累加的 daily_agg 汇总表）
+MingjiStore（mingji.db，含按天×应用×类别累加的 daily_agg 汇总表与按天的 day_coverage 观测覆盖表）
         ├── Report / Activity / Timeline（界面展示，含「更早趋势（按天汇总）」卡）
-        └── Export（CSV + daily_counts.csv + summary.md，zip）
+        └── Export（CSV + daily_counts.csv + day_coverage.csv + summary.md，zip）
 ```
 
-`MingjiStore` 在每次写入一条已归属应用的 `access` 行时同步累加 `daily_agg`（放行次数 `count`、拒绝 `denied`、后台/息屏时放行 `background`，按本机日界归日）；只增不重算，旧库升级到 v16 时从现存 `access` 回填。`daily_agg` 保留 180 天，随每小时的报告清理一起裁剪。读取方只有首页「更早趋势（按天汇总）」卡（`DailyAgg.earlier` 取选中窗口之前的整日汇总）与导出 `raw/daily_counts.csv`；处理之后、更新后变化等对比仍按各自时间窗读取明细记录。
+`MingjiStore` 在每次写入一条已归属应用的 `access` 行时同步累加 `daily_agg`（放行次数 `count`、拒绝 `denied`、后台/息屏时放行 `background`，按本机日界归日）；只增不重算，旧库升级到 v16 时从现存 `access` 回填。`daily_agg` 保留 180 天，随每小时的报告清理一起裁剪。读取方只有首页「更早趋势（按天汇总）」卡（`DailyAgg.earlier` 取选中窗口之前的整日汇总，显示 `count − system_count` 即监测期间观测到的次数）与导出 `raw/daily_counts.csv`（两列都给）；处理之后、更新后变化等对比仍按各自时间窗读取明细记录。
+
+`daily_agg` 的 `count`/`background` 同时计入系统逐条访问历史（`access.source='system'`）补入的访问：读路径会丢掉被探针记录覆盖的系统行，但写入汇总时不去重，所以监测运行期间同一次访问在 `count` 里占两次；v17 起用 `system_count`/`system_background` 单记系统历史那部分（v16 库升级时从现存系统行回填，新建或更早的库在 `createDailyAgg` 一步建表即带这两列）。
+
+`day_coverage`（v17）按本地日期保存观测覆盖与缺口次数，与 `daily_agg` 一样保留 180 天：`MonitorReportFlow.summariseCoverage` 在每小时清理里先由现存明细汇总（`DayCoverage.compute` 纯函数：`Coverage` 的 spans 切本地日、与 `profile` 分段求交、`trace`/`proc`/`lost` 通知按通知时刻归日），再 `prune` / `pruneDaily`；汇总失败本轮不清理、记诊断下小时重试。晚于 30 天清理边界 `cutoffDay` 的日期每次重算并覆盖（没监测的日子写 0），不晚于它的日期已冻结（已有行不重算，缺行仅在现存记录仍能说明活动时补插）；缺口只有次数，时长要等探针协议补上缺口起止才有。
 
 `EventSpool` 在每个监测进程内按段缓存上次消费的序号与字节偏移，App 分页读取大分段时从上次停止处继续解析，不再每页从段首重新解析；游标回退或文件变短时重扫该段，已删除分段的缓存随下一次读取清理。
 

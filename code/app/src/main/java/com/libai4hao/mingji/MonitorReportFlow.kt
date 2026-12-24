@@ -16,6 +16,7 @@ import com.libai4hao.mingji.data.AppKey
 import com.libai4hao.mingji.data.AttentionRules
 import com.libai4hao.mingji.data.Coverage
 import com.libai4hao.mingji.data.DailyAgg
+import com.libai4hao.mingji.data.DayCoverage
 import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.NetworkUsage
@@ -25,8 +26,10 @@ import com.libai4hao.mingji.data.ReportBuilder
 import com.libai4hao.mingji.data.SessionBook
 import com.libai4hao.mingji.probe.IProbeService
 import com.libai4hao.mingji.probe.MonitoringExclusions
+import com.libai4hao.mingji.probe.ProbeProtocol
 import com.libai4hao.mingji.util.ignoringFailure
 import java.io.File
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -51,7 +54,9 @@ internal class MonitorReportFlow(
     private val local: MutableStateFlow<Local>,
     private val showIndicator: () -> Unit,
     /** The (package, attention item) pairs marked as matching expectations; read on every report build. */
-    private val expectations: () -> Set<Pair<String, String>> = { emptySet() }
+    private val expectations: () -> Set<Pair<String, String>> = { emptySet() },
+    /** Notes a failure for the problem report (the diagnostics export reads its log). */
+    private val note: (String, Throwable?) -> Unit = { _, _ -> }
 ) {
     /** The apps the system has bound as its location providers, as the monitor last read them; kept across restarts. */
     @Volatile private var locationProviders: Set<String> = emptySet()
@@ -145,11 +150,20 @@ internal class MonitorReportFlow(
         val changes = sessionBook.changesSoFar
         // Records are kept for the longest range shown, rolling; older ones go once an hour.
         if (MonitorRefreshRules.pruningDue(now, syncState.prunedAt)) {
-            runCatching { store.prune(daysEndingToday(now, KEPT_DAYS)) }
-                .onFailure { Log.w("MingjiSync", "old records not removed", it) }
-            // Daily totals outlive the detail window by months: a trend, not evidence.
-            runCatching { store.pruneDaily(DailyAgg.dayOf(daysEndingToday(now, DailyAgg.KEEP_DAYS))) }
-                .onFailure { Log.w("MingjiSync", "old daily totals not removed", it) }
+            // Daily coverage is worked out before anything is pruned: a day's notes can only be read
+            // while they are still held. A failed pass prunes nothing and is tried again next hour.
+            val summarised = runCatching { summariseCoverage(now) }
+            if (summarised.isSuccess) {
+                runCatching { store.prune(daysEndingToday(now, KEPT_DAYS)) }
+                    .onFailure { Log.w("MingjiSync", "old records not removed", it) }
+                // Daily totals and observation coverage outlive the detail window by months: a trend, not evidence.
+                runCatching { store.pruneDaily(DailyAgg.dayOf(daysEndingToday(now, DailyAgg.KEEP_DAYS))) }
+                    .onFailure { Log.w("MingjiSync", "old daily totals not removed", it) }
+            } else {
+                note("daily coverage not summarised", summarised.exceptionOrNull())
+            }
+            // Next try is next hour either way: a failure retried on every rebuild would repeat the
+            // same work every few seconds and bury the one diagnostic line.
             syncState.prunedAt = now
         }
         val requested = local.value
@@ -211,6 +225,27 @@ internal class MonitorReportFlow(
     /** The apps the running monitor's card counts: those with a record of their own or the system's counts. */
     private fun appsWithRecords(report: Report): Int =
         report.apps.count { a -> a.accesses + a.calls > 0 || a.systemTotal > 0 }
+
+    /**
+     * Writes the per-day observation coverage for the days the notes on record say something about.
+     * Days still inside the detail window are rewritten from the notes every pass, so a late note can
+     * widen a covered stretch; days whose notes have reached the prune boundary keep the row they have.
+     */
+    private fun summariseCoverage(now: Long) {
+        val zone = ZoneId.systemDefault()
+        val sessions = store.sessions()
+        if (sessions.isEmpty()) return
+        val from = sessions.minOf { it.start } - Coverage.MAX_GAP_MS
+        val to = sessions.maxOf { it.end ?: now }
+        val events = store.monitorEvents(from, to)
+        val profileBefore = store.lastMonitorEvent(ProbeProtocol.COLLECTION_CHANGED, from)
+        val computed = DayCoverage.compute(sessions, events, profileBefore, now, zone)
+        // Prune drops records dated before the local midnight of this day: its own notes are whole
+        // and only hand-off notes just before it may be gone, so it is frozen rather than recomputed.
+        val cutoffDay = DailyAgg.dayOf(daysEndingToday(now, KEPT_DAYS), zone)
+        val rows = DayCoverage.dueRows(computed, store.dayCoverageDays(cutoffDay), cutoffDay, DailyAgg.dayOf(now, zone), now)
+        store.saveDayCoverage(rows, cutoffDay)
+    }
 
     /**
      * The report of the open session that began at [since]: the full one on screen when it covers

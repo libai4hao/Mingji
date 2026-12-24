@@ -10,6 +10,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.content.edit
+import androidx.core.database.sqlite.transaction
 import com.libai4hao.mingji.probe.MonitoringExclusions
 import com.libai4hao.mingji.probe.PackageChangeFailure
 import kotlinx.coroutines.flow.StateFlow
@@ -134,6 +135,11 @@ class MingjiStore(
         if (oldVersion < 14) addUserActionAuto(db)
         if (oldVersion < 15) createExpectationAndUpdateTables(db)
         if (oldVersion < 16) createDailyAgg(db)
+        // A v16 record has daily_agg without the source split: add the two columns and count what the
+        // system's own history rows already added. Older records (and a fresh one, built as v1) get the
+        // columns with the table itself in createDailyAgg, so only exactly v16 takes this step.
+        if (oldVersion == 16) addDailySystemColumns(db)
+        if (oldVersion < 17) createDayCoverage(db)
     }
 
     /** Months-long per-day totals, and a backfill of whatever access rows the 30-day detail still holds. */
@@ -142,61 +148,132 @@ class MingjiStore(
             """CREATE TABLE IF NOT EXISTS daily_agg (
                 day TEXT NOT NULL, uid INTEGER NOT NULL, pkg TEXT NOT NULL, category TEXT NOT NULL,
                 count INTEGER NOT NULL, denied INTEGER NOT NULL, background INTEGER NOT NULL, last_t INTEGER NOT NULL,
+                system_count INTEGER NOT NULL DEFAULT 0, system_background INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (day, uid, pkg, category))"""
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS daily_agg_uid ON daily_agg (uid, day)")
         if (rules == null) return
-        db.rawQuery("SELECT t, end_t, op, uid, pkg, count, state, screen, result FROM access WHERE pkg IS NOT NULL", null)
-            .use { c ->
-                while (c.moveToNext()) {
-                    val t = c.getLong(0)
-                    recordDaily(
-                        db, t, c.getLong(1), c.getString(2), c.getInt(3), c.getString(4), c.getInt(5), c.getString(6),
-                        if (c.isNull(7)) null else c.getInt(7) == 1, c.getInt(8) == 1 || c.getInt(8) == 2
-                    )
+        db.rawQuery(
+            "SELECT t, end_t, op, uid, pkg, count, state, screen, result, source FROM access WHERE pkg IS NOT NULL", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val t = c.getLong(0)
+                recordDaily(
+                    db, t, c.getLong(1), c.getString(2), c.getInt(3), c.getString(4), c.getInt(5), c.getString(6),
+                    if (c.isNull(7)) null else c.getInt(7) == 1, c.getInt(8) == 1 || c.getInt(8) == 2, c.getString(9)
+                )
+            }
+        }
+    }
+
+    /**
+     * The v16 record of daily totals kept every access row together; the system's own history rows
+     * repeat what the monitor saw while it ran. Add the columns that hold that part apart and fill
+     * them from the access rows the detail window still holds.
+     */
+    private fun addDailySystemColumns(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE daily_agg ADD COLUMN system_count INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE daily_agg ADD COLUMN system_background INTEGER NOT NULL DEFAULT 0")
+        if (rules == null) return
+        db.rawQuery(
+            "SELECT t, end_t, op, uid, pkg, count, state, screen FROM access WHERE pkg IS NOT NULL AND source = 'system'", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val t = c.getLong(0)
+                val op = c.getString(2)
+                val pkg = c.getString(4)
+                val count = c.getInt(5)
+                val state = c.getString(6)
+                val screen = if (c.isNull(7)) null else c.getInt(7) == 1
+                if (!systemPart(db, t, c.getLong(1), op, c.getInt(3), pkg, count, state, screen)) {
+                    recordDaily(db, t, c.getLong(1), op, c.getInt(3), pkg, count, state, screen, denied = false, source = "system")
                 }
             }
+        }
+    }
+
+    /** Per-day observation coverage, kept for months beyond the 30-day detail window; see [DayCoverage]. */
+    private fun createDayCoverage(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS day_coverage (
+                day TEXT NOT NULL PRIMARY KEY, covered_ms INTEGER NOT NULL, calls_ms INTEGER NOT NULL,
+                bytes_ms INTEGER NOT NULL, trace_gaps INTEGER NOT NULL, proc_gaps INTEGER NOT NULL,
+                lost_events INTEGER NOT NULL, computed_at INTEGER NOT NULL)"""
+        )
     }
 
     /**
      * Adds one access to its day, app and category. The access row is inserted only once (its unique
      * index ignores a repeat), so this is called only for a row that was really stored.
+     *
+     * [source] is the access row's: a row from the system's own history (`system`) also goes into
+     * `system_count`/`system_background`, so what monitoring itself saw is `count - system_count`.
      */
     private fun recordDaily(
         db: SQLiteDatabase, t: Long, end: Long, op: String, uid: Int, pkg: String?, count: Int,
-        state: String?, screen: Boolean?, denied: Boolean
+        state: String?, screen: Boolean?, denied: Boolean, source: String
     ) {
         val category = rules?.categoryOf(op) ?: return
         if (pkg == null) return
         val day = DailyAgg.dayOf(t)
+        val fromSystem = source == "system"
         val allowed = if (denied) 0L else count.toLong()
         val refused = if (denied) count.toLong() else 0L
         val background = if (!denied && DailyAgg.unattended(state, screen)) count.toLong() else 0L
+        val systemCount = if (fromSystem) allowed else 0L
+        val systemBackground = if (fromSystem) background else 0L
         val last = maxOf(t, end)
         val updated = db.compileStatement(
-            "UPDATE daily_agg SET count = count + ?, denied = denied + ?, background = background + ?, last_t = MAX(last_t, ?) " +
+            "UPDATE daily_agg SET count = count + ?, denied = denied + ?, background = background + ?, last_t = MAX(last_t, ?), " +
+                "system_count = system_count + ?, system_background = system_background + ? " +
                 "WHERE day = ? AND uid = ? AND pkg = ? AND category = ?"
         ).use { st ->
             st.bindLong(1, allowed)
             st.bindLong(2, refused)
             st.bindLong(3, background)
             st.bindLong(4, last)
-            st.bindString(5, day)
-            st.bindLong(6, uid.toLong())
-            st.bindString(7, pkg)
-            st.bindString(8, category)
+            st.bindLong(5, systemCount)
+            st.bindLong(6, systemBackground)
+            st.bindString(7, day)
+            st.bindLong(8, uid.toLong())
+            st.bindString(9, pkg)
+            st.bindString(10, category)
             st.executeUpdateDelete()
         }
         if (updated == 0) {
             db.execSQL(
-                "INSERT OR IGNORE INTO daily_agg (day, uid, pkg, category, count, denied, background, last_t) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                arrayOf<Any>(day, uid, pkg, category, allowed, refused, background, last)
+                "INSERT OR IGNORE INTO daily_agg (day, uid, pkg, category, count, denied, background, last_t, " +
+                    "system_count, system_background) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any>(day, uid, pkg, category, allowed, refused, background, last, systemCount, systemBackground)
             )
         }
         // Only an earlier day changes what a cached trend can show: a trend holds the days strictly
         // before a window, and a running window's own day is never one of them.
         if (day < DailyAgg.dayOf(System.currentTimeMillis())) dailyRevision++
+    }
+
+    /**
+     * Adds a system-history row's part to the daily row it already belongs to; false when that row is
+     * not on record (the caller then records the access instead).
+     */
+    private fun systemPart(
+        db: SQLiteDatabase, t: Long, end: Long, op: String, uid: Int, pkg: String, count: Int, state: String?, screen: Boolean?
+    ): Boolean {
+        val category = rules?.categoryOf(op) ?: return true
+        val day = DailyAgg.dayOf(t)
+        val background = if (DailyAgg.unattended(state, screen)) count.toLong() else 0L
+        return db.compileStatement(
+            "UPDATE daily_agg SET system_count = system_count + ?, system_background = system_background + ? " +
+                "WHERE day = ? AND uid = ? AND pkg = ? AND category = ?"
+        ).use { st ->
+            st.bindLong(1, count.toLong())
+            st.bindLong(2, background)
+            st.bindString(3, day)
+            st.bindLong(4, uid.toLong())
+            st.bindString(5, pkg)
+            st.bindString(6, category)
+            st.executeUpdateDelete() > 0
+        }
     }
 
     /** Bumped whenever a daily total is written or pruned; see [MingjiStorage.dailyRevision]. */
@@ -208,23 +285,65 @@ class MingjiStore(
         val where = "day >= ? AND day <= ?" + (if (uid != null) " AND uid = ?" else "") + (if (pkg != null) " AND pkg = ?" else "")
         val args = listOfNotNull(fromDay, toDay, uid?.toString(), pkg).toTypedArray()
         return readableDatabase.rawQuery(
-            "SELECT day, uid, pkg, category, count, denied, background, last_t FROM daily_agg WHERE $where " +
-                "ORDER BY day, count DESC, pkg, category", args
+            "SELECT day, uid, pkg, category, count, denied, background, last_t, system_count, system_background " +
+                "FROM daily_agg WHERE $where ORDER BY day, count DESC, pkg, category", args
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
                     val row = DailyAgg.Row(c.getString(0), c.getInt(1), c.getString(2), c.getString(3),
-                        c.getLong(4), c.getLong(5), c.getLong(6), c.getLong(7))
+                        c.getLong(4), c.getLong(5), c.getLong(6), c.getLong(7), c.getLong(8), c.getLong(9))
                     if (!exclusions.hides(row.uid, row.pkg)) add(row)
                 }
             }
         }
     }
 
-    /** Drops daily totals of days before [beforeDay]; the 30-day detail prune leaves them alone. */
+    /** Drops daily totals (and observation coverage) of days before [beforeDay]; the 30-day detail prune leaves them alone. */
     override fun pruneDaily(beforeDay: String) {
-        writableDatabase.delete("daily_agg", "day < ?", arrayOf(beforeDay))
+        val db = writableDatabase
+        db.transaction {
+            delete("daily_agg", "day < ?", arrayOf(beforeDay))
+            delete("day_coverage", "day < ?", arrayOf(beforeDay))
+        }
         dailyRevision++
+    }
+
+    override fun dayCoverage(fromDay: String, toDay: String): List<DayCoverage.Row> =
+        readableDatabase.rawQuery(
+            "SELECT day, covered_ms, calls_ms, bytes_ms, trace_gaps, proc_gaps, lost_events, computed_at " +
+                "FROM day_coverage WHERE day >= ? AND day <= ? ORDER BY day", arrayOf(fromDay, toDay)
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(DayCoverage.Row(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getInt(4),
+                        c.getInt(5), c.getLong(6), c.getLong(7)))
+                }
+            }
+        }
+
+    override fun dayCoverageDays(through: String): Set<String> =
+        readableDatabase.rawQuery("SELECT day FROM day_coverage WHERE day <= ?", arrayOf(through)).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(0)) }
+        }
+
+    /**
+     * Writes [rows]: a day after [frozenThrough] replaces what is on record, an earlier day is only
+     * added when absent (a row of an earlier pass is never recomputed from notes an earlier prune
+     * may have shortened).
+     */
+    override fun saveDayCoverage(rows: List<DayCoverage.Row>, frozenThrough: String) {
+        if (rows.isEmpty()) return
+        val db = writableDatabase
+        db.transaction {
+            for (r in rows) {
+                val verb = if (r.day > frozenThrough) "INSERT OR REPLACE" else "INSERT OR IGNORE"
+                execSQL(
+                    "$verb INTO day_coverage (day, covered_ms, calls_ms, bytes_ms, trace_gaps, proc_gaps, lost_events, computed_at) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any>(r.day, r.coveredMs, r.callsMs, r.bytesMs, r.traceGaps, r.procGaps, r.lostEvents, r.computedAt)
+                )
+            }
+        }
     }
 
     /** Expectations and update baselines: small, kept outside the monitoring window, and no sensitive content. */
@@ -991,7 +1110,7 @@ class MingjiStore(
             put("count", a.count); put("state", a.state); put("screen", a.screen?.let { if (it) 1 else 0 })
             put("result", a.result); put("proxied", if (a.proxied) 1 else 0); put("source", a.source)
         }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
-        if (inserted) recordDaily(db, a.t, a.end, a.op, a.uid, a.pkg, a.count, a.state, a.screen, a.denied)
+        if (inserted) recordDaily(db, a.t, a.end, a.op, a.uid, a.pkg, a.count, a.state, a.screen, a.denied, a.source)
         return inserted
     }
 
@@ -1142,7 +1261,7 @@ class MingjiStore(
     private companion object {
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
-        const val VERSION = 16
+        const val VERSION = 17
         const val KEY_KEPT_DATABASE = "kept_database_notice"
         /** Held while checking for, setting aside and opening the database: two helpers must not race. */
         private val databaseOpenLock = Any()

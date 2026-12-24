@@ -12,7 +12,9 @@ import java.time.ZoneId
  *
  * They are a trend only: no times, no individual records, no evidence levels. A day is the local
  * date of the access's start, never a UTC date. [Row.count] is what went through, [Row.denied] what
- * was refused, and [Row.background] what went through while the app was not in use.
+ * was refused, and [Row.background] what went through while the app was not in use. Those totals
+ * include rows read from the system's own access history ([Row.systemCount], [Row.systemBackground]),
+ * which repeat what monitoring saw while it ran: [Row.monitoredCount] is what monitoring itself saw.
  */
 object DailyAgg {
     const val KEEP_DAYS = 180
@@ -22,11 +24,22 @@ object DailyAgg {
 
     data class Row(
         val day: String, val uid: Int, val pkg: String, val category: String,
-        val count: Long, val denied: Long, val background: Long, val lastT: Long
-    )
+        val count: Long, val denied: Long, val background: Long, val lastT: Long,
+        /** The part of [count] and [background] that came from the system's own access history. */
+        val systemCount: Long = 0, val systemBackground: Long = 0
+    ) {
+        /** Accesses the monitor itself saw. */
+        val monitoredCount: Long get() = count - systemCount
+        /** Accesses while the app was not in use that the monitor itself saw. */
+        val monitoredBackground: Long get() = background - systemBackground
+    }
 
-    /** All apps of one local day added up. */
-    data class Total(val day: String, val count: Long, val denied: Long, val background: Long)
+    /** All apps of one local day added up; [monitoredCount] is the part monitoring itself saw. */
+    data class Total(
+        val day: String, val count: Long, val denied: Long, val background: Long, val systemCount: Long = 0
+    ) {
+        val monitoredCount: Long get() = count - systemCount
+    }
 
     /** The local calendar date of [t] as `YYYY-MM-DD`, the day boundary the record uses. */
     fun dayOf(t: Long, zone: ZoneId = ZoneId.systemDefault()): String =
@@ -38,7 +51,8 @@ object DailyAgg {
 
     /** Rows summed per day, oldest first. */
     fun summarize(rows: List<Row>): List<Total> = rows.groupBy { it.day }.map { (day, list) ->
-        Total(day, list.sumOf { it.count }, list.sumOf { it.denied }, list.sumOf { it.background })
+        Total(day, list.sumOf { it.count }, list.sumOf { it.denied }, list.sumOf { it.background },
+            list.sumOf { it.systemCount })
     }.sortedBy { it.day }
 
     /** Whole days strictly before [before] within the kept window, summed per day. */

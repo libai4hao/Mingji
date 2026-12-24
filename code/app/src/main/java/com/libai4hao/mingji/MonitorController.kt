@@ -232,7 +232,8 @@ class MonitorController(
             appKinds = appKinds, attentionRules = attentionRules, monitoringExclusions = monitoringExclusions,
             syncState = syncState, sessionBook = sessionBook, local = local,
             showIndicator = { noticeFlow.showIndicator() },
-            expectations = { store.expectations().map { it.pkg to it.item }.toSet() }
+            expectations = { store.expectations().map { it.pkg to it.item }.toSet() },
+            note = ::note
         )
     }
     private val noticeFlow: MonitorNoticeFlow by lazy {

@@ -249,7 +249,7 @@ internal fun EarlierTrendCard(totals: List<DailyAgg.Total>) {
             Text(stringResource(R.string.earlier_trend_note), style = MaterialTheme.typography.bodySmall,
                 color = Ink.secondary, modifier = Modifier.padding(top = 4.dp))
             recent.forEach { day ->
-                Text(stringResource(R.string.earlier_trend_day, day.day, formatCount(day.count)),
+                Text(stringResource(R.string.earlier_trend_day, day.day, formatCount(day.monitoredCount)),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             }
             if (totals.size > recent.size) {

@@ -27,12 +27,17 @@ class DailyAggTest {
     @Test fun rowsAreSummedPerDayOldestFirst() {
         val rows = listOf(
             DailyAgg.Row("2026-12-01", 1, "a", "camera", 2, 1, 0, 10),
-            DailyAgg.Row("2026-12-01", 2, "b", "camera", 3, 0, 2, 11),
+            // The second row's counts include three system-history accesses, two of them in the background.
+            DailyAgg.Row("2026-12-01", 2, "b", "camera", 6, 0, 4, 11, systemCount = 3, systemBackground = 2),
             DailyAgg.Row("2026-11-30", 1, "a", "camera", 1, 0, 1, 9)
         )
+        val totals = DailyAgg.summarize(rows)
         assertEquals(
-            listOf(DailyAgg.Total("2026-11-30", 1, 0, 1), DailyAgg.Total("2026-12-01", 5, 1, 2)),
-            DailyAgg.summarize(rows)
+            listOf(DailyAgg.Total("2026-11-30", 1, 0, 1), DailyAgg.Total("2026-12-01", 8, 1, 4, systemCount = 3)),
+            totals
         )
+        // What monitoring itself saw leaves the system-history part out.
+        assertEquals(5L, totals.last().monitoredCount)
+        assertEquals(1L, totals.last().denied)
     }
 }

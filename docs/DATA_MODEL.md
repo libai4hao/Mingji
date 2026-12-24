@@ -4,7 +4,7 @@
 
 ## 1. 存储位置与版本
 
-- 数据库：应用私有目录 `mingji.db`，当前版本 **16**（`MingjiStore.VERSION`）；v16 新增 `daily_agg` 长期汇总表。
+- 数据库：应用私有目录 `mingji.db`，当前版本 **17**（`MingjiStore.VERSION`）；v16 新增 `daily_agg` 长期汇总表，v17 新增 `day_coverage` 按天观测覆盖表，并给 `daily_agg` 加上系统历史部分的列（`system_count`、`system_background`）。
 - 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件（另有 `probe.log`、`probe.lock`、`reoffer` 与探针持久化的 `config.json`），目录 0700、文件 0600、属主 shell；App 读过即删，未读时保留（默认上限 256 MB）。任何以 shell 身份运行的程序都能读、改、删该目录（见 [SECURITY](../SECURITY.md) 残余风险）。App 在 Android Keystore 生成不可导出的 RSA-2048 密钥（`mingji-spool-key`，仅解密），经 `configure` 的 `spoolKey` 把公钥下发给探针；启用了加密的缓冲段里事件是 AES-256-GCM 密文，段密钥用该公钥 RSA-OAEP（SHA-256）包装后写在段头，见第 3 节。
 - 临时缓冲的密钥：私钥不出 Android Keystore；App 重装或清除数据后新密钥解不开旧密文，这些事件按丢失计。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件；私钥文件 `adb_key` 存的是由 Android Keystore 内 AES-256-GCM 密钥封装的密文（`MINGJI-ADB-KEY-V1` 头加 Base64），公钥在 `adb_key.pub`，旧版明文 PEM 首次加载时原地迁移。
@@ -30,7 +30,8 @@
 | `app_expectation` | 按应用按关注项“标记为符合预期”（只降提醒，照常记录；键为包名，不用 uid） | 主键 `(pkg, item)` |
 | `app_update_baseline` | 每个第三方应用上次采集的版本号、首次安装时间、更新时间与声明权限，用于判断更新与差异 | 主键 `pkg` |
 | `app_update_note` | 每次更新的版本变化与新声明权限（页面上的新行为对比由记录实时计算） | 主键 `(pkg, updated_at)` |
-| `daily_agg` | 某本地日期、应用与类别的访问汇总（长期趋势，保留 180 天） | 主键 `(day, uid, pkg, category)` |
+| `daily_agg` | 某本地日期、应用与类别的访问汇总（长期趋势，保留 180 天；`count`/`background` 含系统历史补入的部分，另两列单记） | 主键 `(day, uid, pkg, category)` |
+| `day_coverage` | 某本地日期的观测覆盖：监测覆盖时长、开启调用追踪与逐包字节的时长、当天记下的缺口次数（保留 180 天） | 主键 `day` |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
 
 ### access
@@ -107,21 +108,45 @@
 
 ### daily_agg
 
-v16 新增，按天汇总访问记录，用途是保留超出 30 天明细窗口的长期趋势（首页「更早趋势（按天汇总）」卡与导出 `raw/daily_counts.csv`），不存时间点、不存单条记录、不存证据档位。只聚合 `access` 且 `pkg` 非空的记录（`call` 与系统历史记录不聚合）。
+v16 新增，v17 加上系统历史的两列。按天汇总访问记录，用途是保留超出 30 天明细窗口的长期趋势（首页「更早趋势（按天汇总）」卡与导出 `raw/daily_counts.csv`），不存时间点、不存单条记录、不存证据档位。聚合 `access` 中 `pkg` 非空且规则认得类别的全部记录（`call` 不聚合）：通知识别到的、会话开始/停止识别到的，以及**系统逐条访问历史（`source='system'`）补入的**。读路径（`forEachAccess`）会丢掉被探针记录覆盖的系统行（`SystemRecord.Repeats`），写入 `daily_agg` 时不去重，所以监测运行期间同一次访问会在 `count` 里占两次（探针一行 + 系统历史一行）；`system_count`、`system_background` 单记系统历史那部分，`count − system_count` 才是监测自己看到的次数。
 
 | 字段 | 含义 |
 |---|---|
 | `day` | 访问开始时间 `t` 按本机时区的本地日历日，`YYYY-MM-DD`（不是 UTC 日界） |
 | `uid`、`pkg`、`category` | 应用与规则类别 |
-| `count` | 放行（未拒绝）的访问次数 |
+| `count` | 放行（未拒绝）的访问次数，含系统历史补入的部分 |
 | `denied` | 被拒绝的次数（`result` 为 1 或 2） |
-| `background` | 放行且不在使用中（`DailyAgg.unattended`：非常驻状态为 `fgsvc/bg/cch/gone` 或息屏）的次数 |
+| `background` | 放行且不在使用中（`DailyAgg.unattended`：非常驻状态为 `fgsvc/bg/cch/gone` 或息屏）的次数，含系统历史补入的部分 |
 | `last_t` | 该组最近一次访问的开始时间 |
+| `system_count` | v17 新增；`count` 中来自 `access.source='system'` 行的次数（系统历史行总是放行） |
+| `system_background` | v17 新增；`system_count` 中按同一 `unattended` 口径算作后台/息屏的次数 |
 
-- 写入：`MingjiStore.insertAccess` 仅在真正插入一行 `access` 后同事务累加，先 UPDATE 命中行、没有再 INSERT OR IGNORE；重复同步同一事件不重复计数。
-- 回填：`onUpgrade` 升到 16 时建表与索引 `daily_agg_uid(uid, day)`，并从现存 `access`（`pkg IS NOT NULL`）按同一口径回填。
+- 写入：`MingjiStore.insertAccess` 仅在真正插入一行 `access` 后同事务累加，先 UPDATE 命中行、没有再 INSERT OR IGNORE；重复同步同一事件不重复计数。`recordDaily` 接收 `source`，`source='system'` 的行同时累加 `system_count`/`system_background`。
+- 回填：`onUpgrade` 升到 16 时建表与索引 `daily_agg_uid(uid, day)`，并从现存 `access`（`pkg IS NOT NULL`）按同一口径回填（新库从 v1 逐级升上来走同一步，建表语句已含 v17 的两列）。已有 v16 库升到 17 时，`addDailySystemColumns` 用 `ALTER TABLE` 加两列，只从现存 `source='system'` 的 `access` 行累加这两列（v16 上线仅数日，现存行都在 30 天明细内，回填是精确值）；`count` 等旧列不改。
 - 保留：**180 天**（`DailyAgg.KEEP_DAYS`），随每小时清理按本地日 `day < 今天−179 天` 删除；不随 30 天明细窗口删除。
-- 导出：完整归档与可分享版都含 `raw/daily_counts.csv`（`day,uid,package,category,count,denied,background,last_time`，按导出用户/应用范围过滤）；`summary.md` 给出按天合计说明。
+- 读取口径：首页「更早趋势（按天汇总）」卡显示 `DailyAgg.Total.monitoredCount`（`count − systemCount`，监测期间观测到的次数），文案已注明不含系统历史补入的记录。`raw/daily_counts.csv` 同时给全部列，保留 `count` 含系统历史部分的原义。
+- 导出：完整归档与可分享版都含 `raw/daily_counts.csv`（`day,uid,package,category,count,denied,background,last_time,system_count,system_background`，按导出用户/应用范围过滤）；`summary.md` 给出按天合计说明，写明 `count − system_count` 为监测自己看到的次数。
+
+### day_coverage
+
+v17 新增，按本地日期记录观测覆盖，和 `daily_agg` 一样保留 180 天，用来在 30 天明细窗口之后仍能区分“那天应用变安静了”与“那天没监测/没采到”。不存具体缺口时刻与时长（`trace`、`proc` 通知目前只有一个时间点，见第 2 节 `monitor_event` 说明；时长要等探针协议补上缺口起止才有）。
+
+| 字段 | 含义 |
+|---|---|
+| `day` | 本机时区本地日历日，`YYYY-MM-DD` |
+| `covered_ms` | 当天监测实际覆盖的时长（各会话 `Coverage.compute` 的 `spans` 按日界切分累加，含休眠但探针存活的时间，不含中断） |
+| `calls_ms` | `covered_ms` 中采集档位开启调用追踪（`CollectionProfile.callTracing`）的时长：覆盖区间与 `profile` 通知分段的交集，档位规则同 `CollectionGaps.over`（没有更早 `profile` 通知时按 `full`） |
+| `bytes_ms` | `covered_ms` 中开启逐包字节（`CollectionProfile.packets`）的时长，口径同上 |
+| `trace_gaps` | 当天（按通知时间 `t` 的本地日）记下的 `trace` 通知条数：调用追踪断过几次；只有次数，没有时长 |
+| `proc_gaps` | 当天记下的 `proc` 通知条数：进程启动监听断过几次；只有次数 |
+| `lost_events` | 当天记下的 `lost` 通知里丢失的条数之和；通知时间在中间缺口时是缺口后首条事件的时间，尾部丢失/解密失败时是发现时刻，所以按“发现日”归日 |
+| `computed_at` | 这一行最近一次由汇总写入的时间 |
+
+- 计算：`DayCoverage.compute` 是纯函数，输入为保留的 `session`、一次读出的 `monitor_event`（自最早会话开始前 7.5 分钟至 `now` 或最晚结束）与该窗口前最近一条 `profile` 通知，输出各天一行；`MonitorReportFlow.summariseCoverage` 在每小时清理里调用。
+- 写入规则（`DayCoverage.dueRows` + `MingjiStore.saveDayCoverage`）：`cutoffDay = dayOf(daysEndingToday(now, 30))`，即 30 天清理保留的最早一天（本地零点）。**晚于 `cutoffDay` 的日期**（明细仍在）每次都重算并覆盖（`INSERT OR REPLACE`），从第一个算出活动的日子到今天逐日写，没监测的日子写 0 行（表示“监测了 0 时长”，不是未知）；**不晚于 `cutoffDay` 的日期**已冻结：已有行不重算、不覆盖，没有行但现存记录还能算出活动的补插一次（`INSERT OR IGNORE`，长期没开 App、事件滞留探针缓冲而偏少），两者都没有的日期不写行（表示未知，不是 0）。`prune` 删的是 `t < cutoffDay 零点`，所以 `cutoffDay` 当天的通知其实完整，只有跨零点会话开始前最多 7.5 分钟的衔接通知可能已删，冻结它是保守做法。
+- 时机：在 `MonitorReportFlow.rebuild` 的每小时清理块里**先汇总、再 `prune` / `pruneDaily`**；汇总抛异常时本轮不删任何明细，只经 `note` 写进诊断日志（`diagnostics/monitor.txt`），`prunedAt` 照常推进，下小时重试（避免每几秒一次的重建都重复失败）。
+- 保留：与 `daily_agg` 同界（180 天），由 `pruneDaily` 一起按 `day < beforeDay` 删除。
+- 导出：完整归档与可分享版都含 `raw/day_coverage.csv`（`day,covered_ms,calls_ms,bytes_ms,trace_gaps,proc_gaps,lost_events,computed_at`，整机级，不按用户/应用过滤，按导出窗口对应的 180 天范围取行）；`summary.md` 说明各列含义与“缺口只有次数”。
 
 ## 3. 事件缓冲格式
 
@@ -150,10 +175,10 @@ v16 新增，按天汇总访问记录，用途是保留超出 30 天明细窗口
 
 ## 5. 保留与清理
 
-- 监测记录保留 **30 天**（`MonitorReportFlow.KEPT_DAYS`），每小时清理一次：`access`、`call`、`connection`、`dns`、`process_start`、`monitor_event` 删除早于窗口的行；`op_history` 删除整段早于窗口的槽位（`span_to` 不晚于截止时间）；`session` 删除已结束且早于窗口的。
+- 监测记录保留 **30 天**（`MonitorReportFlow.KEPT_DAYS`），每小时清理一次，顺序是先由现存明细汇总 `day_coverage`（失败则本轮不清理，下小时重试），再：`access`、`call`、`connection`、`dns`、`process_start`、`monitor_event` 删除早于窗口的行；`op_history` 删除整段早于窗口的槽位（`span_to` 不晚于截止时间）；`session` 删除已结束且早于窗口的。
 - `user_action` 与 `package_event` 不随窗口删除：它们体积小，且构成应用的管理历史。
-- `daily_agg` 保留 **180 天**（`DailyAgg.KEEP_DAYS`），由同一每小时清理按本地日删除更早的汇总行；`app_expectation`、`app_update_baseline` 与 `app_update_note` 同样不随 30 天窗口删除。
-- 导出、概览、排行都只覆盖保留窗口内的数据；一次监测超过 30 天时，“本次”概览和通知摘要只统计仍在保留期内的最近 30 天。首页「更早趋势（按天汇总）」卡只读选中窗口之前的整日 `daily_agg` 合计，不读已过期的明细；处理之后、更新后变化等对比仍按各自时间窗读取明细。`raw/daily_counts.csv` 同样来自 `daily_agg`，按导出用户与应用范围过滤。
+- `daily_agg` 与 `day_coverage` 保留 **180 天**（`DailyAgg.KEEP_DAYS` / `DayCoverage.KEEP_DAYS`），由同一每小时清理经 `pruneDaily` 按本地日删除更早的行；`app_expectation`、`app_update_baseline` 与 `app_update_note` 同样不随 30 天窗口删除。
+- 导出、概览、排行都只覆盖保留窗口内的数据；一次监测超过 30 天时，“本次”概览和通知摘要只统计仍在保留期内的最近 30 天。首页「更早趋势（按天汇总）」卡只读选中窗口之前的整日 `daily_agg` 监测口径合计（`count − system_count`），不读已过期的明细；处理之后、更新后变化等对比仍按各自时间窗读取明细。`raw/daily_counts.csv` 同样来自 `daily_agg`（两列都给），按导出用户与应用范围过滤；`raw/day_coverage.csv` 来自 `day_coverage`，整机级、按导出窗口的 180 天范围取行。
 
 ## 6. 证据分级
 

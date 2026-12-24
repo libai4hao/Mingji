@@ -6,6 +6,7 @@ package com.libai4hao.mingji
 import android.database.sqlite.SQLiteDatabase
 import com.libai4hao.mingji.data.AppKey
 import com.libai4hao.mingji.data.DailyAgg
+import com.libai4hao.mingji.data.DayCoverage
 import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.probe.MonitoringExclusions
@@ -54,6 +55,7 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
     }
 
     val dailyRows = CopyOnWriteArrayList<DailyAgg.Row>()
+    val coverageRows = CopyOnWriteArrayList<DayCoverage.Row>()
 
     /** How many times [dailyCounts] was called; lets a test see that a cached read did not touch the store. */
     @Volatile var dailyCountsReads = 0
@@ -72,6 +74,21 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
     override fun pruneDaily(beforeDay: String) {
         journal += "pruneDaily($beforeDay)"
         dailyRows.removeAll { it.day < beforeDay }
+        coverageRows.removeAll { it.day < beforeDay }
+    }
+
+    override fun dayCoverage(fromDay: String, toDay: String): List<DayCoverage.Row> =
+        coverageRows.filter { it.day in fromDay..toDay }.sortedBy { it.day }
+
+    override fun dayCoverageDays(through: String): Set<String> =
+        coverageRows.filter { it.day <= through }.mapTo(sortedSetOf()) { it.day }
+
+    override fun saveDayCoverage(rows: List<DayCoverage.Row>, frozenThrough: String) {
+        for (r in rows) {
+            if (r.day > frozenThrough) coverageRows.removeAll { it.day == r.day }
+            if (r.day > frozenThrough || coverageRows.none { it.day == r.day }) coverageRows += r
+        }
+        journal += "saveDayCoverage(${rows.size})"
     }
 
     override fun replaceOpCounts(counts: List<MingjiStore.OpCount>, since: Long, slots: List<LongRange>): Boolean {

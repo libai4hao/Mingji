@@ -151,10 +151,24 @@ class LogExport(
                 }
             }
             // Per-day totals kept by local date for up to 180 days, beyond the detail window: trend only.
-            csv("raw/daily_counts.csv", listOf("day", "uid", "package", "category", "count", "denied", "background", "last_time")) { emit ->
+            // count and background include rows the system's own history reported; system_count and
+            // system_background are that part, so count - system_count is what monitoring itself saw.
+            csv("raw/daily_counts.csv", listOf("day", "uid", "package", "category", "count", "denied", "background", "last_time",
+                "system_count", "system_background")) { emit ->
                 val fromDay = DailyAgg.dayOf(from - DailyAgg.KEEP_DAYS * DailyAgg.DAY_MS)
                 store.dailyCounts(fromDay, DailyAgg.dayOf(to), uid, only?.pkg).forEach { r ->
-                    emit(listOf(r.day, r.uid, r.pkg, r.category, r.count, r.denied, r.background, Csv.time(r.lastT)))
+                    emit(listOf(r.day, r.uid, r.pkg, r.category, r.count, r.denied, r.background, Csv.time(r.lastT),
+                        r.systemCount, r.systemBackground))
+                }
+            }
+            // Per-day observation coverage kept by local date for the same 180 days: device-wide, like
+            // the monitor notes it is worked out from.
+            csv("raw/day_coverage.csv", listOf("day", "covered_ms", "calls_ms", "bytes_ms", "trace_gaps", "proc_gaps",
+                "lost_events", "computed_at")) { emit ->
+                val fromDay = DailyAgg.dayOf(from - DayCoverage.KEEP_DAYS * DailyAgg.DAY_MS)
+                store.dayCoverage(fromDay, DailyAgg.dayOf(to)).forEach { r ->
+                    emit(listOf(r.day, r.coveredMs, r.callsMs, r.bytesMs, r.traceGaps, r.procGaps, r.lostEvents,
+                        Csv.time(r.computedAt)))
                 }
             }
             csv("raw/accesses.csv", listOf("time", "time_ms", "end_time", "op", "uid", "package", "attribution", "count", "state",
@@ -291,8 +305,15 @@ class LogExport(
             appendLine("started one of its processes (reasons below and in raw/process_starts.csv); bytes are as the system")
             appendLine("counted them. Every row behind these numbers is in timeline.csv and raw/.")
             appendLine("raw/daily_counts.csv holds per-day, per-app, per-category totals kept for up to 180 days by local")
-            appendLine("date, beyond the 30-day detail window. They are trend totals from Mingji's own records, not system")
-            appendLine("counts, and carry no times or evidence levels.")
+            appendLine("date, beyond the 30-day detail window. They are trend totals from Mingji's own records, with no")
+            appendLine("times or evidence levels; count and background also include accesses the system's own history")
+            appendLine("reported (the system_count and system_background columns), which repeat what monitoring saw while")
+            appendLine("it ran. count minus system_count is what monitoring itself saw.")
+            appendLine("raw/day_coverage.csv holds per-day observation coverage for the same 180 days: covered_ms is how")
+            appendLine("long the monitor covered that day, calls_ms and bytes_ms how much of it call tracing and")
+            appendLine("per-connection byte counting were on, and trace_gaps, proc_gaps and lost_events the gaps noted")
+            appendLine("that day (counts only: gap durations are not recorded). computed_at is when the row was last")
+            appendLine("worked out.")
             appendLine()
             appendLine("## How these numbers were seen")
             appendLine()

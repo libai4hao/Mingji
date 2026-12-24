@@ -28,6 +28,13 @@ interface MingjiStorage {
      * a prune, a backfill). A reader caching what [dailyCounts] answered compares it before reusing.
      */
     fun dailyRevision(): Long
+
+    /** Per-day observation coverage, kept for months beyond the detail window; see [DayCoverage]. */
+    fun dayCoverage(fromDay: String, toDay: String): List<DayCoverage.Row>
+    /** The days at or before [through] that already have a coverage row; an earlier pass froze them. */
+    fun dayCoverageDays(through: String): Set<String>
+    /** Writes [rows]; days after [frozenThrough] replace what is on record, earlier days are only added. */
+    fun saveDayCoverage(rows: List<DayCoverage.Row>, frozenThrough: String)
     fun replaceOpCounts(counts: List<MingjiStore.OpCount>, since: Long, slots: List<LongRange>): Boolean
     fun opCounts(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.OpCount>
 

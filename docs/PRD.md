@@ -152,10 +152,11 @@
 | VIEW-06（P1） | 应用详情 | 展示单应用的趋势曲线、类别统计、时间线、系统计数（含开始监测前的系统记录）、网络活动与域名关联（附连接表采样与流量口径说明）；支持单独导出该应用 |
 | VIEW-07（P1） | 应用档案 | 展示系统报告的版本与 SDK、安装包大小与拆分、明文 HTTP/可调试、共享 UID、签名证书指纹（可复制）、同 UID/同签名应用、按架构的原生库、声明的四类组件；长列表先显示前 20 条（可展开） |
 | VIEW-08（P0） | 证据分级 | 界面与导出统一使用四档：`reported`（系统直接报告）、`inferred`（多信号推断，如连接归属）、`partial`（已知一部分，如仅观察到调用/系统时段计数/本地转发 DNS）、`unobserved`（无信号，如直接读文件、加密 DNS） |
-| VIEW-09（P0） | 日志导出 | 「设置 › 日志 › 导出日志」选择时段与导出方式（完整归档 / 可分享）导出 ZIP：`timeline.csv`、`raw/*` 原始表（含 `expectations.csv`、`app_updates.csv`、`daily_counts.csv`）、`sessions.csv`、`summary.md`（含按数据种类与进程启动原因的合计表、能力快照表、处理之后对比、窗口内应用更新）、`README.txt`、诊断文件；导出范围仅保留窗口内（`raw/expectations.csv` 例外：导出当前全部「符合预期」标记，不按时间窗口过滤；单应用导出时各原始表与 `summary.md` 仅含该应用）；CSV 含公式注入防护；诊断只含设备型号、启动方式、构建耗时与日志，不含记录内容。可分享版：`timeline.csv` 的 destination/address、`raw/connections.csv` 的 address、`raw/user_actions.csv` 的 detail 清空，`raw/dns.csv` 的 domain 写 `(redacted)` 且 answers 清空，其余计数、端口、协议与字节保留；诊断改为 `pairing-state.txt` 与 `monitor-summary.txt`（仅版本、API 与状态枚举/计数，不含型号、路径、端口与原始日志）；`app/profile.json` 去掉 `same_signer_packages` 与 `shared_uid_packages`；README 顶部声明是可分享版本；文件名带 `-share`；默认仍为完整归档 |
+| VIEW-09（P0） | 日志导出 | 「设置 › 日志 › 导出日志」选择时段与导出方式（完整归档 / 可分享）导出 ZIP：`timeline.csv`、`raw/*` 原始表（含 `expectations.csv`、`app_updates.csv`、`daily_counts.csv`（含 `system_count`、`system_background` 两列）、`day_coverage.csv`）、`sessions.csv`、`summary.md`（含按数据种类与进程启动原因的合计表、能力快照表、处理之后对比、窗口内应用更新）、`README.txt`、诊断文件；导出范围仅保留窗口内（`raw/expectations.csv` 例外：导出当前全部「符合预期」标记，不按时间窗口过滤；单应用导出时各原始表与 `summary.md` 仅含该应用）；CSV 含公式注入防护；诊断只含设备型号、启动方式、构建耗时与日志，不含记录内容。可分享版：`timeline.csv` 的 destination/address、`raw/connections.csv` 的 address、`raw/user_actions.csv` 的 detail 清空，`raw/dns.csv` 的 domain 写 `(redacted)` 且 answers 清空，其余计数、端口、协议与字节保留；诊断改为 `pairing-state.txt` 与 `monitor-summary.txt`（仅版本、API 与状态枚举/计数，不含型号、路径、端口与原始日志）；`app/profile.json` 去掉 `same_signer_packages` 与 `shared_uid_packages`；README 顶部声明是可分享版本；文件名带 `-share`；默认仍为完整归档 |
 | VIEW-10（P1） | 标记为符合预期 | 在关注项明细的应用行与应用详情的关注区，可按应用按项「标记为符合预期（继续记录）」或取消，确认文案写明清继续记录、与「不再监测此应用（停止记录并隐藏历史）」的区别；标记后该项不入首屏关注卡、关注排序、热力图与提醒，首屏显示「另有 M 项已标记为符合预期」，时间线、排行、应用详情与导出照常保留；关注项明细单独列出已标记项可取消 |
 | VIEW-11（P2） | 更新后变化 | 应用详情在更新后 7 天内显示「更新后变化」：版本变化（降级标明）、新声明权限（系统声明）；更新后新观察到的数据类别、后台行为与域名（开启域名记录时），仅列出更新后出现而此前 30 天未出现的项；更新前监测覆盖或该应用记录不足时显示「基线不足，无法对比」；域名记录未开启或期间无记录时说明无法对比域名；文案写明只说明新观察到、不代表因果 |
-| VIEW-12（P2） | 长期趋势 | 按本机日界、应用与类别按天累加访问汇总（放行次数 `count`、拒绝 `denied`、后台/息屏时放行 `background`），保留 180 天，超出 30 天明细窗口仍保留按天趋势；首页在关注卡后显示「更早趋势（按天汇总）」卡（显示选中窗口之前最近的 5 天，按日期倒序，并说明更早的天数）；只作趋势、不含单条记录与证据档位；升级到 v16 时从现存 `access` 回填；随每小时清理按本地日裁剪；导出 `raw/daily_counts.csv` 给出同一口径 |
+| VIEW-12（P2） | 长期趋势 | 按本机日界、应用与类别按天累加访问汇总（放行次数 `count`、拒绝 `denied`、后台/息屏时放行 `background`，其中含系统逐条访问历史补入的部分，`system_count`/`system_background` 单记该部分），保留 180 天，超出 30 天明细窗口仍保留按天趋势；首页在关注卡后显示「更早趋势（按天汇总）」卡（显示选中窗口之前最近的 5 天，按日期倒序，并说明更早的天数），显示监测期间观测到的次数（`count − system_count`，不含系统历史补入的记录）；只作趋势、不含单条记录与证据档位；升级到 v16 时从现存 `access` 回填，v17 补齐 v16 行的系统历史两列；随每小时清理按本地日裁剪；导出 `raw/daily_counts.csv` 给出全部列（保留 `count` 含系统历史部分的原义，并说明 `count − system_count` 为监测口径） |
+| VIEW-13（P2） | 观测覆盖（按天） | 按本机日界记录每天的观测覆盖（`covered_ms` 监测覆盖时长、`calls_ms`/`bytes_ms` 覆盖中开启调用追踪/逐包字节的时长、`trace_gaps`/`proc_gaps` 当天记下的调用追踪与进程启动监听缺口次数、`lost_events` 当天丢失条数），保留 180 天，与 `daily_agg` 一起超出 30 天明细窗口仍可区分“没监测/没采到”与“应用安静”；缺口只有次数、不记时长（`trace`/`proc` 通知目前只有一个时间点）；每小时清理时先由现存明细汇总再清理，失败则本轮不清理并写入诊断、下小时重试；30 天清理边界之前的日期已冻结不重算、缺行只在现存记录仍能说明活动时补插，边界之后每次重算、没监测的日子写 0（未知日期不写行）；只作覆盖说明、不进入提醒与关注判定；导出 `raw/day_coverage.csv`（整机级）并在 `summary.md` 说明 |
 
 ### 5.4 应用管理（MGT）
 
@@ -228,7 +229,7 @@
 | 可靠性 | 探针崩溃由 supervisor 拉起；spool 裁剪/丢失可追踪；同步失败保留未写入批次并按退避重试；管理动作超时与结果不明如实上报 |
 | 兼容性 | 覆盖 Android 11–16 的已知差异（AppOps 历史、通知权限、前台服务类型、mDNS 解析 API、连接流量、API 33 安装器 flags 等）；Android 17 以 API 36 行为实测（主验证环境，未加入 17 行为变更）；未真机验证项列在 COMPATIBILITY 并不得在发布说明中当作已验收 |
 | 本地化 | 所有用户可见文字进字符串资源，英文（`values`）与中文（`values-zh`）成对完整；规则类别名称与说明同步维护 |
-| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 1001 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
+| 质量门 | CI 跑 `check_repository.py`、`test_repository.py`、detekt 吞异常规则、四模块单测、`lintRelease`、`assembleDebug` 与 `assembleRelease`（R8）；当前 1013 例单测 0 失败、`lintRelease` 0 error（59 warning / 3 hint，基线明细与增量规则见 [LINT_BASELINE](LINT_BASELINE.md)），detekt 基线 26 条 |
 | 可维护性 | 纯判定与状态机尽量独立成可单测文件（见 ARCHITECTURE 第 8 节与 CODE_MAP）；规则与数据版本受契约脚本约束 |
 
 ## 8. 范围外与已知限制
@@ -254,7 +255,7 @@
 2. 真机回归（R12）：2026-12-16 已在 OnePlus PKG110（Android 17 / ColorOS）完成 `a5e2e52` 构建的首页健康行/关注折叠、图表范围、双开关整机卸载入口与确认影响卡片、未监测管理文案（`NO_MONITOR`）回归；真实整机卸载与 HyperOS/三星机型、Android 11 配对、清空历史/分时段计数、工作日/休息日连续监测仍待验证（清单见 COMPATIBILITY §5/§8）。2026-12-24 在 OnePlus PKG110（Android 17 / ColorOS，无线调试）上完成本批评审改动的真机走查：DB v15→v16 迁移与回填、`daily_agg`「更早趋势」卡、能力自检面板与监测卡摘要、协议 41 加密 spool 端到端解密入库、协议 39→41 监测中覆盖安装（探针自动重启、会话不中断）、可分享导出与完整归档均实际导出并核对内容；带签名清单的 GitHub 更新检查在发布官方 0.17.3 后真机确认（关于页显示「已是最新版本」）；处理之后、符合预期、更新后变化与镜像清单路径尚未在真机走查，见 COMPATIBILITY §11。
 3. 持续重构：同步状态、生命周期与通知运行时状态已分别由 `MonitorSyncState`、`MonitorLifecycle` 持有，启动/恢复/停止编排在 `MonitorSessionFlow`，报告重建与通知展示分别在 `MonitorReportFlow`、`MonitorNoticeFlow`，Controller 已退化为组合根；后续新增纯判定继续配单测；`AirModePairingManager` 按 ARCHITECTURE 第 8 节已停在 `AdbConnectAttempt` 边界（配对执行与状态机耦合过紧），不再强拆。
 4. 长期归档：按第 11 节评估结论，暂不开发；若推进，先做导出 ZIP 的只读查看器。
-5. 报告增量汇总（4-D）：已完成 `daily_agg` 按天×应用×类别汇总表（v16，入库累加、180 天保留、旧库回填、导出 `raw/daily_counts.csv`、首页「更早趋势（按天汇总）」卡，见 VIEW-12）；时间线分页与界面只重算当天仍在后续性能批次。
+5. 报告增量汇总（4-D）：已完成 `daily_agg` 按天×应用×类别汇总表（v16，入库累加、180 天保留、旧库回填、导出 `raw/daily_counts.csv`、首页「更早趋势（按天汇总）」卡，见 VIEW-12）；2026-12-25 完成数据层评审阶段 A（v17）：`daily_agg` 拆出系统历史部分（`system_count`/`system_background`，v16 行回填，趋势卡改显示监测口径）、新增 `day_coverage` 按天观测覆盖（`DayCoverage.compute`/`dueRows`，每小时清理先汇总后裁剪，失败写诊断下小时重试；导出 `raw/day_coverage.csv`），见 VIEW-13，真机走查待补；时间线分页、统一观测质量模型（阶段 B）与缺口时长（阶段 C，需探针协议补缺口起止）仍在后续批次。
 
 已决议：旧蓝奏云包（0.15.7/0.15.8 与 `mingji-0.15.7-release.txt`）**保留**，遵循 CONTRIBUTING「旧包不必删，历史版本还能下」；README 手动下载链接与 `docs/download-pages.json` 的同步已由 `check_repository.py` 自动校验，不再依赖发版前人工确认。
 
