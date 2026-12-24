@@ -110,3 +110,36 @@
 - 详细档下按电源键息屏约 12 秒再亮屏：落在息屏窗口内的连接与访问事件写成 `screen:false`（如 `1798041680675`、`1798041691634`），亮屏后恢复 `screen:true`；期间探针保持运行、无崩溃。
 - 停止监测后 `mingji_probe` 与 `perfetto` 均退出，探针日志记录 `monitor exit code=0 reason=shutdown requested`；随后将采集档位恢复为省电，设备保持未监测。
 - 本次未推进的项：监听被系统接受但漏报时的 30 秒兜底补记与每秒回落、亮屏 5 秒 / 息屏 30 秒兜底复查间隔，均无法在不修改发布包、不注入测试钩子的情况下直接触发或读出；`android.network_packets` 仍不被本机 `perfetto --query` 列出（探针如实记录 `packet trace off`），逐包字节只能换支持机型再验；四态交替长采样仍需拔线后约 3–4 小时。
+
+## 0.17.5 性能与资源占用评审改动真机补测（2026-12-24 晚）
+
+设备与包：OnePlus PKG110（Android 17 / ColorOS，无线 adb，未充电，电量约 62%，电池温度约 39.5°C），Mingji 0.17.5（versionCode 47），用提交 `2672852` 本地 `assembleRelease` + `apksigner`（发布证书 SHA-256 `45e78766a5c9364392e4d67396fe50e850b2cf25f9d99b545f2b1cb7e02d25a8`）签名的包覆盖安装（`adb install -r`，数据保留）。采样时屏幕保持亮起、游戏在前台、明迹在后台，与 2026-12-23 详细档息屏采样的条件不同，数字只作同一台机器的走势对照。
+
+排期与 `trace gap`（详细档，探针本次运行 964 秒；22:34:06 切到详细档，22:49:11 停止）：
+
+- 22:34:37–22:46:17 的 700 秒里共 26 段完整 trace 会话，每段日志形如 `trace session ran=30094ms exit=94ms parse=589ms overlap=2093ms`：
+  - `ran`（启动到进程 EOF）30048–30110 ms，均值 30076 ms；
+  - `exit`（`duration_ms` 到期到 EOF）48–110 ms，均值 76 ms；
+  - `parse`（EOF 到读入、解析、入库完成）305–589 ms，均值 412 ms；
+  - `overlap`（下一段启动早于本段 EOF 的时间）2048–2110 ms，均值 2076 ms，26 段全部不短于 2 秒、没有空档，探针日志无 `trace gap failed` 行。
+- 旧逻辑以 `finish()` 返回时刻为等待起点，`exit + parse` 约 0.5 秒的延迟会让重叠逐次减少约 0.5 秒；按启动时刻排期后重叠稳定在 2 秒附近，与 `parse` 0.3–0.6 秒的抖动无关。
+- 停止监测时最后一段提前落盘：`trace session ran=28135ms exit=-1865ms parse=227ms`，随后 `monitor exit code=0 reason=shutdown requested`。
+
+探针与 App 内存、CPU（详细档 22:35:11–22:46:00，23 点，约 30 秒间隔；PSS 取 `dumpsys meminfo` 的 `TOTAL PSS`；探针 CPU 取 `/proc/<pid>/stat` 的 utime+stime 增量）：
+
+| 项 | 均值 | 范围 |
+| --- | --- | --- |
+| 探针 PSS | 116.7 MB | 90.3–132.7 MB |
+| App PSS | 45.0 MB | 44.4–45.8 MB |
+| 探针 CPU（单核） | 1.99% | 1.47%–2.77% |
+
+- 探针 PSS 仍波动约 42 MB，`readTraceInto` 复用缓冲区没有消除波动；本轮条件（亮屏、游戏在前台）与 0.17.1 详细档息屏的 73.7–189.7 MB 不同，不能当作 A/B 结论，主要来源仍需堆分析（候选是解析阶段的 `BinderCalls` transactions / allSlices 与逐条切片对象）。
+- 探针 CPU 1.99% 单核（约 1193 ms/分）高于 0.17.1 详细档息屏的 532 ms/分；本轮游戏在前台产生大量 Binder 调用，条件不同，不作归因。
+
+功能面（同一轮）：
+
+- 监测运行中从省电档切到详细档，探针不重启即生效：日志 `connection watch on, every 5000 ms`、`call tracing on, 84 methods, packet trace off`，`perfetto` 子进程启动。
+- 监测页「本次」显示「应用 11 个 · 访问 209 次 · 内存 75 MB」「本次会话无中断，监测运行中」，能力卡「7 项正常 · 1 项未启用 · 1 项不可用」。
+- 常驻通知为 `正在监测` / `22:33 开始`，flags `ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE|SILENT`，通道 `monitoring`；`logcat -b crash` 无明迹记录。
+- 停止监测后 `mingji_probe` 与 `perfetto` 均退出，探针日志 `monitor exit code=0 reason=shutdown requested`；随后把采集档位恢复为省电、设备保持未监测。
+- 未读到或未验证：切到非「本次」范围时运行中卡片复用开放会话报告 60 秒（点击时设备被游戏切回前台，未取到该画面）；后台通知摘要与提醒 `summaryOnly` 路径的实际更新次数；`EventSpool.forEachLine` 分块与 `ProcNet.parse` 先取状态在真实负载下的收益（单测覆盖）；息屏 Doze 下按启动时刻排期的长时间稳定性（本轮屏幕常亮）。
