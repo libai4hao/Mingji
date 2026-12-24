@@ -173,3 +173,14 @@
 - **缓存命中**：c5 的点击（约 23:52:10）距会话开始约 77 秒，已超过 `LIVE_CACHE_TTL_MS = 60_000`，这次重建刷新了缓存（卡片仍为 5 次是因为这 70 多秒里除明迹自身外没有新的访问记录）。23:52:46 用 `am start -a android.settings.SETTINGS` 打开系统设置约 4 秒后回到明迹，23:52:53 采样（距上次会话报告构建约 43 秒）卡片仍是「应用 5 个 · 访问 5 次」而「7天」总计已从 41,723 变成 41,724：新记录已入库、当前范围报告已重建，会话报告复用了缓存。
 - **过期后重建**：23:53:10 再次打开系统设置约 4 秒后回到明迹并点「7天」，23:53:22 采样（距上次会话报告构建约 72 秒）卡片更新为「应用 5 个 · 访问 6 次」。
 - 本轮未切详细档，未采 trace 会话日志与内存；结束时停止监测，探针日志 `monitor exit code=0 reason=shutdown requested`（本次运行 157 秒），设备回到桌面，临时 UI dump 已删除。
+
+### 第四轮：息屏 Doze 排期稳定性与探针堆转储尝试（23:57–00:12）
+
+同一台设备、同一 `2672852` release 包，详细档：23:57:44 开始监测，23:58:51 熄屏（`mWakefulness=Dozing`），之后每 30 秒采样一次（24 点全部为 `Dozing`），00:12:29 停止监测（探针本次运行 888 秒）。
+
+- 息屏期间（23:58:51–00:11:22）共 17 段完整 trace 会话：`ran` 30036–30457 ms（均值 30169）、`exit` 36–457 ms（均值 169）、`parse` 38–1353 ms（均值 227，熄屏后首段 1353 ms）、`overlap` 1927–2319 ms（均值 2119），无 `trace gap` 与 `markIncomplete` 记录。最小 `overlap` 1927 ms 比 2000 ms 短 73 ms，仍在 `GAP_TOLERANCE_MS = 100` 容差内，余量比亮屏时小。
+- 相邻会话日志的墙上时间平均间隔约 46 秒（对应 28 秒的 uptime 调度间隔），说明 `uptimeMillis` 排期不随休眠时钟漂移：会话时长和下一段排期用同一个时钟，段内与段间比例保持一致。采样本身每 30 秒经 adb 唤醒一次设备，且只覆盖 12.5 分钟，不代表长时间无触达的深度 Doze。
+- 停止时最后一段 `ran=10334ms exit=-19666ms parse=331ms`，随后 `monitor exit code=0 reason=shutdown requested`。
+- 探针内存与 CPU（24 点，`dumpsys meminfo` 与 `/proc/<pid>/stat`）：PSS 83,390–136,439 KB（81.4–133.2 MB，均值 103.9 MB），CPU 增量 429 ticks / 714 秒 ≈ 0.60% 单核。
+- **堆转储尝试失败**：`am dumpheap <probe pid>` 与 `am dumpheap -n` 均返回 `java.lang.IllegalArgumentException: Unknown process`（探测进程运行在 shell 上下文，不在 ActivityManager 的应用进程表中），无法对 `mingji_probe` 做 Java/Native hprof；`dumpsys meminfo <pid> -d` 只给分类汇总，没有分配热点。完整 hprof 堆分析在本机不可行，探针内存归因仍停在第二轮的内存分解结论（Java/Native 堆随分配波动）。
+- 结束时已停止监测，采集档位恢复省电，设备回桌面，设备端临时文件清理完毕。
