@@ -34,7 +34,7 @@ Mingji/
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，126 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：`ignoringFailure`（普通与接收者两种形式）、事件缓冲加密格式 `SpoolCrypto`（段密钥包装、AES-GCM 封解、格式常量） | `src/test`，6 例 |
 
-测试合计 975 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 619 例、`:core:probe` 224 例、`:core:adb` 126 例、`:core:util` 6 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 976 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 619 例、`:core:probe` 224 例、`:core:adb` 126 例、`:core:util` 7 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -224,7 +224,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 - `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`、`ManageFlowTest`（经控制器驱动 `MonitorManageFlow`：调用、备份失败不触达监控、丢答复回读、审计、无监控不启动、未提供的动作不触达监控）、`ManageHardListTest`（探针硬名单与 `manage.json` 一致）、`MonitorControllerConstructionTest`、`MonitorFlowTest`（假探针 + 内存假存储驱动刷新/会话/实时重建/一次管理动作）、`MonitorStateOwnershipTest`（拆出的同步状态、生命周期状态与通知运行时状态的不变量）；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录、恢复、通知状态与设置页说明选择；`update/` 覆盖版本比较、镜像/下载页解析与发布清单，以及注入假网络后的检查→下载→`Range` 续传→校验整条流程（`UpdateFlowTest`）；`ui/OpenedLogsTest`。
 - `code/core/probe/src/test/.../probe/`：探针启动命令、spool、AppOps 解析（discrete/history/table）、事件日志、连接与包元数据、备份完整性、包 dump/权限/保护、SystemRemoval、包管理命令判定与假 shell 驱动下的回读分支（`PackageCommandChecksTest`）、ProtoCursor 等。
 - `code/core/adb/src/test/.../adb/`：配对状态机、配对决策/报文、信任、搜索规则、mDNS 解析、回环端口、密钥（含 Keystore 封装文件的读写、旧 PEM 迁移与拒绝路径）、连接失败策略、ADB shell 回复等。
-- `code/core/util/src/test/.../util/`：`IgnoringFailureTest`（共享 helper 的普通与接收者形式）、`SpoolCryptoTest`（段密钥 RSA-OAEP 包装与解包、AES-GCM 封解、换序号或改动密文字节无法解开的格式约束）。
+- `code/core/util/src/test/.../util/`：`IgnoringFailureTest`（共享 helper 的普通与接收者形式）、`SpoolCryptoTest`（段密钥 RSA-OAEP 包装与解包、包装结果按 Keystore 默认的 MGF1-SHA-1 可解开、AES-GCM 封解、换序号或改动密文字节无法解开的格式约束）。
 
 常用校验命令见 [CONTRIBUTING](../CONTRIBUTING.md)「构建与测试」；Windows 下需显式指定 JDK 17（如 `JAVA_HOME`）并运行 `.\gradlew.bat`。
 

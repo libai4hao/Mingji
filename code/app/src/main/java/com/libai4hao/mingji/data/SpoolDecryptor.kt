@@ -67,13 +67,14 @@ class SpoolDecryptor(private val unwrap: (ByteArray) -> ByteArray) {
 
         private fun createKey(): KeyPair {
             val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, PROVIDER)
-            generator.initialize(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_DECRYPT)
-                    .setKeySize(2048)
-                    .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA1)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
-                    .build()
-            )
+            val builder = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(2048)
+                .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA1)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
+            // Android Keystore defaults MGF1 to SHA-1, and Android 15+ rejects an OAEP init whose MGF1
+            // digest differs from the key's authorization unless setMgf1Digests says otherwise.
+            // SpoolCrypto therefore wraps and unwraps with SHA-256 OAEP and MGF1-SHA-1 on every release.
+            generator.initialize(builder.build())
             return generator.generateKeyPair()
         }
     }

@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+- The monitor's encrypted event segments now wrap their segment key with RSA-OAEP using MGF1-SHA-1, which is the MGF1 digest Android Keystore authorizes by default on Android 11–17. The earlier MGF1-SHA-256 request made the app fail to open every sealed event on Android 17 (`INCOMPATIBLE_MGF_DIGEST`), so new live records stopped appearing and monitoring coverage read as zero after upgrading.
 - Exporting a single app's record now limits `raw/app_updates.csv` and `raw/expectations.csv` to that app, as the other raw tables and `summary.md` already are.
 - The update baseline is no longer rewritten on every ten-minute package check when a package's version, update time, install time and declared permissions did not change.
 - A truncated event page now carries only the wrapped keys of the encrypted segments whose events are on that page.

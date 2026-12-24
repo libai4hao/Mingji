@@ -20,7 +20,9 @@ import javax.crypto.spec.SecretKeySpec
  * The format the monitor seals its event spool with and the app opens it with.
  *
  * An encrypted segment starts with a header line `{"spool":1,"key":"<base64>"}`: the segment's
- * random AES-256 key wrapped with the app's RSA public key (OAEP, SHA-256 and MGF1-SHA-256).
+ * random AES-256 key wrapped with the app's RSA public key (OAEP with SHA-256 and MGF1-SHA-1,
+ * matching Android Keystore's default MGF1 digest so the app can unwrap with its private key on
+ * Android 11 through 17).
  * Every event line is `{"seq":N,"seg":"<segment>","enc":"<base64>"}`, where `enc` is a random
  * 12-byte IV followed by the AES-256-GCM ciphertext and tag of the event's JSON line, with
  * `mingji-spool-v1:N` as additional authenticated data. The sequence number stays readable so
@@ -72,5 +74,5 @@ object SpoolCrypto {
         return cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES)
     }
 
-    private fun oaep() = OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, PSource.PSpecified.DEFAULT)
+    private fun oaep() = OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT)
 }
