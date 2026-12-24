@@ -4,6 +4,10 @@ Notable changes to Mingji, newest first. The English in-app update notes come fr
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Search fields on the Apps tab, monitoring exclusions and network management now take focus and open the keyboard when any part of the field is tapped, including the search icon and the padding around the text.
+
 ## [0.17.4] - 2026-12-24
 
 - The monitor's encrypted event segments now wrap their segment key with RSA-OAEP using MGF1-SHA-1, which is the MGF1 digest Android Keystore authorizes by default on Android 11–17. The earlier MGF1-SHA-256 request made the app fail to open every sealed event on Android 17 (`INCOMPATIBLE_MGF_DIGEST`), so new live records stopped appearing and monitoring coverage read as zero after upgrading.

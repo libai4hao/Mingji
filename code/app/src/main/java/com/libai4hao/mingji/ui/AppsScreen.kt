@@ -5,6 +5,7 @@ package com.libai4hao.mingji.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,6 +56,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -373,6 +377,9 @@ private fun stateText(app: ListedApp): String? = when (app.state) {
 @Composable
 internal fun SearchField(state: TextFieldState) {
     val dark = com.libai4hao.mingji.ui.theme.LocalAppIsDark.current
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val surfaceInteraction = remember { MutableInteractionSource() }
     Surface(
         shape = AppShapes.Control,
         color = MaterialTheme.colorScheme.surface,
@@ -380,7 +387,10 @@ internal fun SearchField(state: TextFieldState) {
             if (dark) 0.75.dp else 0.5.dp,
             MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.22f else 0.12f)
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().clickable(surfaceInteraction, indication = null) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(MingjiIcons.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
@@ -396,7 +406,7 @@ internal fun SearchField(state: TextFieldState) {
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
                 )
             }
             if (state.text.isNotEmpty()) {
