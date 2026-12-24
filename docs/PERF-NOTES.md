@@ -143,3 +143,24 @@
 - 常驻通知为 `正在监测` / `22:33 开始`，flags `ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE|SILENT`，通道 `monitoring`；`logcat -b crash` 无明迹记录。
 - 停止监测后 `mingji_probe` 与 `perfetto` 均退出，探针日志 `monitor exit code=0 reason=shutdown requested`；随后把采集档位恢复为省电、设备保持未监测。
 - 未读到或未验证：切到非「本次」范围时运行中卡片复用开放会话报告 60 秒（点击时设备被游戏切回前台，未取到该画面）；后台通知摘要与提醒 `summaryOnly` 路径的实际更新次数；`EventSpool.forEachLine` 分块与 `ProcNet.parse` 先取状态在真实负载下的收益（单测覆盖）；息屏 Doze 下按启动时刻排期的长时间稳定性（本轮屏幕常亮）。
+
+### 第二轮：运行中卡片缓存与探针内存分解（23:12–23:23）
+
+同一台设备、同一 `2672852` release 包，当晚第二轮补测：
+
+- **运行中卡片 60 秒缓存（范围「今天」）**：省电档开始监测（23:12:34）后切到「今天」，以 6–9 秒间隔采样 71 秒：运行中卡片在 9–62 秒一直显示「应用 4 个 · 访问 4 次 · 内存 67 MB」（来自会话开始时的缓存），页面「总计」为 6,800 次；71 秒时卡片与总计一起更新为「访问 16 次」「总计 6,812 次」。本轮两次重建间隔约 60 秒（今日报告构建约 3 秒，前台重建门限为上次耗时的 19 倍），未能单独制造 60 秒内的二次重建来区分缓存命中与重建节流，缓存复用判定仍以 `MonitorFlowTest` / `MonitorRefreshRulesTest` 单测为准。
+- **切换详细档**（23:14:10）：探针不重启即切换（`connection watch on, every 5000 ms`、`call tracing on, 84 methods, packet trace off`）。详细档持续到 23:23:18 停止，探针本次运行 645 秒；其中 17 段完整 trace 会话（448 秒）：`ran` 30050–30093 ms、`exit` 50–93 ms、`parse` 75–462 ms（均值 127 ms）、`overlap` 2048–2092 ms（均值 2075 ms），无 `trace gap`；停止时最后一段 `ran=16201ms exit=-13799ms parse=347ms`，随后 `monitor exit code=0 reason=shutdown requested`。
+- **探针内存分解**（详细档 23:14:25–23:21:57，34 点，约 13–15 秒间隔，`dumpsys meminfo <probe pid>`；明迹在后台，亮屏）：
+
+| 项 | 最小 | 最大 | 跨度 | 均值 | 与 TOTAL PSS 相关系数 |
+| --- | --- | --- | --- | --- | --- |
+| TOTAL PSS | 92.3 MB | 140.1 MB | 47.8 MB | 112.2 MB | — |
+| Java Heap（App Summary） | 37.1 MB | 63.3 MB | 26.2 MB | 50.0 MB | 0.97 |
+| Native Heap | 6.5 MB | 31.2 MB | 24.8 MB | 13.6 MB | 0.97 |
+| Dalvik Heap | 8.2 MB | 34.4 MB | 26.2 MB | 21.1 MB | 0.97 |
+| Code | 22.7 MB | 29.0 MB | 6.2 MB | 28.4 MB | 0.28 |
+| Private Other | 5.75 MB | 5.92 MB | 0.18 MB | 5.9 MB | 0.32 |
+| `art mmap` / `other mmap` / `Unknown` | — | — | ≤ 0.05 MB | — | ≤ 0.04 |
+
+- 结论：探针 PSS 波动与 Java Heap、Native Heap 同步（r = 0.97），属分配驱动的堆增长与回收，而不是 trace 读入缓冲常驻（缓冲已跨段复用）；继续压探针内存应针对解析阶段的临时对象（`BinderCalls` 的 transactions map、allSlices 列表与逐条切片 String 等），完整 hprof 堆分析仍未做。本轮详细档 PSS 跨度 47.8 MB，与第一轮的 42 MB 接近。
+- 测试结束后恢复省电档与未监测状态，设备回到桌面。
