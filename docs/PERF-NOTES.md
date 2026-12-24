@@ -193,3 +193,14 @@
 - **后台对照**：明迹退到桌面（亮屏）的几次窗口里，通知数字保持不变——详细档约 3 分钟停在 78 次（回到前台后监测页为 105 次）；省电档两次后台打开应用各 2–3 分钟停在 112、121 次（回到前台后为 113、132 次）。期间探针 spool 持续增长（每 30 秒 10–20 行），但没有观察到后台期间通知数字变化。仅凭这些窗口还不能区分是后台更新路径未生效，还是后台只读探针 spool（按设计不读系统访问历史）而新增的「访问」记录来自系统历史；要定论需要在 `updateNotices` 里加临时调试日志。
 - **提醒**：窗口内没有出现 `notify` 类关注项，未观察到提醒通知；只验证到开关可正常打开/关闭、关闭后没有残留通知。
 - 结束后关闭「显示监测摘要」与「需要关注提醒」恢复原设置，停止监测（`monitor exit code=0 reason=shutdown requested`，本次运行 2048 秒），设备回桌面并清理临时文件。
+
+### 第六轮：后台通知更新追踪（01:02–01:12）
+
+为定位第五轮「后台通知数字不变」，临时在 `updateNotices`、`followNotices` 循环、`setAppVisible`、`MonitorNotificationService.update`、`sessionReport`、`rebuild` 加了 `MingjiNotice` 日志（`Log.w`），用同版本 `2672852` 代码重新签名安装临时包，`adb logcat -v time -s MingjiNotice:W` 持续落盘（设备主日志缓冲只有 256 KiB，微信一开就会冲掉，不能事后 `logcat -d`）。省电档、摘要与提醒开启，会话开始于 00:57:53（`since=1798131473532`）。临时代码已撤销、未提交，设备已装回干净 release 包。
+
+- **前台**：循环 tick 准点每 60 秒一次（01:02:05.105、01:03:05.246……）。00:58:53.870 的 tick：`visible=true changed=false due=true`（`builtSince=null`），`sessionReport` 命中刚重建的 ledger（age 29 秒），`summary accesses=6 background=1`，`notice update applied ... posted=true foreground=true`，通知文本随之为「访问 6 次 · 后台 1 次」。
+- **后台冻结（根因）**：01:03:27 回到桌面后 `appVisible=false`，此后 3 分钟期望的 tick（01:04:05、01:05:05、01:06:05）一条都没有，而探针 spool 从 196 行涨到 272 行；期间 `mWakefulness=Awake`、`curProcState=4`、`mHasForegroundServices=true`，但 `/sys/fs/cgroup/apps/uid_10465/pid_32681/cgroup.freeze=1`、`cgroup.events` 为 `frozen 1`。回到桌面 +4 秒仍为 0、+12 秒变为 1（与系统 dumpsys 的 `freeze_debounce_timeout=10000` 一致）；系统日志有 `NativeFreezeManager: freezeForAppSwitchScene ... mFgAppPkgname com.libai4hao.mingji`，系统服务含厂商的 `oplus_freeze`（`IOplusHansFreezeManager`）。`cmd deviceidle whitelist +com.libai4hao.mingji` 后回桌面 15 秒仍被冻结（已撤销白名单）。
+- **解冻后补跑（链路本身正常）**：把明迹切回前台即解冻，超时的 tick 立刻执行且当时 `visible=false`：01:07:59.790 与 01:09:28.065 都是 `visible=false changed=true due=true` → `pullLiveChanges(false)` 读到 spool 新事件 → `sessionReport(summaryOnly=true)` 新建耗时 106–137 ms → `notice update applied ... posted=true`（01:02:05 那次把通知从 6/1 更新为 19/2，01:09:28 汇总不变则 `notice update unchanged` 不重复发）。
+- **提醒**：全程关注项只有 `[background]`（不提醒）；连续 12 次把微信切回前台也没有新增计入的访问记录（省电档下这类访问来自系统历史，不进后台汇总），`postAlert` 仍未在真机触发，只有单测覆盖。
+- **会话收尾**：监测页「本次 19 次」与通知「访问 19 次 · 后台 2 次」一致；手动停止，`monitor exit code=0 reason=shutdown requested`，运行 839 秒；开关恢复（常驻开、摘要关、提醒关），采集档位省电，设备回桌面，临时文件清理。日志副本在 `code/build/notice-trace-6b6b98b.log`。
+- **结论**：后台 `summaryOnly` 更新链路可用，解冻后约 0.1 秒完成；第五轮后台数字不变是因为本机（OnePlus PKG110 / ColorOS Android 17）在明迹离开屏幕约 10 秒后冻结其进程（即便持有常驻前台服务），冻结期间定时器不走。记录不丢：spool 持续累积，进程下次可运行时立即补上。是否要为后台持续更新加闹钟等唤醒手段，或作为系统行为说明，待定。
