@@ -271,6 +271,11 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
         accesses(from, to, uid).forEach(each)
     }
 
+    override fun forEachAccessSpanningBefore(before: Long, reach: Long, uid: Int?, each: (MingjiStore.Access) -> Unit) {
+        accessRows.filter { it.t < before && it.end >= reach && it.end > it.t && (uid == null || it.uid == uid) }
+            .sortedBy { it.t }.forEach(each)
+    }
+
     override fun processStarts(from: Long, to: Long, uid: Int?): List<MingjiStore.ProcessStart> =
         processRows.filter { it.t in from..to && (uid == null || it.uid == uid) }
 

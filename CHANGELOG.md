@@ -4,6 +4,11 @@ Notable changes to Mingji, newest first. The English in-app update notes come fr
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- The hourly summary no longer re-reads 24 hours of history for every small stretch of a report or for every hour rebuilt: the list of callers only comes from rows inside the window, and a session that began before an hour's context but still runs into it is found through a new partial index on long rows (`access_span`, database v21) and takes part in matching without being counted. A full report now gives such sessions the same context at its own window start. Rows arriving just after an hour boundary, sessions spanning two hours that end later, and a write landing while an hour is being rebuilt now mark and rebuild the right hours (writes during a rebuild keep the hour dirty; duplicate ignored calls no longer mark one), so the cached summary stays equal to a full report; the summary rule version moves to v20 and old cached hours are rebuilt once.
+- Reports that need the detailed timeline are now built once instead of building a summary report and then the full report for the same window; the cards, overview curve and notification figures are worked out from that one report's records.
+
 ## [0.17.6] - 2026-12-25
 
 - The earlier-days trend now marks days with no monitoring as "not monitored" and shows how long monitoring covered each earlier day, using the daily coverage table, instead of showing 0 accesses for a day without monitoring. The exported `raw/day_coverage.csv` gains `rule_version` so frozen rows worked out under different coverage formulas can be told apart (1 for existing rows, 2 for the current one), and the export's README and `summary.md` now note that this table stays device-wide when one app's records are exported.

@@ -4,7 +4,7 @@
 
 ## 1. 存储位置与版本
 
-- 数据库：应用私有目录 `mingji.db`，当前版本 **20**（`MingjiStore.VERSION`）；v16 新增 `daily_agg` 长期汇总表，v17 新增 `day_coverage` 按天观测覆盖表，并给 `daily_agg` 加上系统历史部分的列（`system_count`、`system_background`），v18 给 `monitor_event` 加可空的 `until_t`（带起止的缺口）、给 `day_coverage` 加 `calls_gap_ms`（调用追踪中断时长，旧行默认 0），v19 新增 `hour_summary` 小时级分类汇总缓存、`hour_summary_built`、`hour_dirty` 与 `meta_text`（缓存所用规则/白名单/定位提供方版本），v20 给 `day_coverage` 加 `rule_version`（计算口径版本，已有行默认 1，新写行记当前 `DayCoverage.RULE_VERSION = 2`）。
+- 数据库：应用私有目录 `mingji.db`，当前版本 **21**（`MingjiStore.VERSION`）；v16 新增 `daily_agg` 长期汇总表，v17 新增 `day_coverage` 按天观测覆盖表，并给 `daily_agg` 加上系统历史部分的列（`system_count`、`system_background`），v18 给 `monitor_event` 加可空的 `until_t`（带起止的缺口）、给 `day_coverage` 加 `calls_gap_ms`（调用追踪中断时长，旧行默认 0），v19 新增 `hour_summary` 小时级分类汇总缓存、`hour_summary_built`、`hour_dirty` 与 `meta_text`（缓存所用规则/白名单/定位提供方版本），v20 给 `day_coverage` 加 `rule_version`（计算口径版本，已有行默认 1，新写行记当前 `DayCoverage.RULE_VERSION = 2`），v21 给 `access` 加部分索引 `access_span (uid, end_t) WHERE end_t > t`（只覆盖跨出起点的长记录，供回看窗口前仍跨入窗口的会话）。
 - 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件（另有 `probe.log`、`probe.lock`、`reoffer` 与探针持久化的 `config.json`），目录 0700、文件 0600、属主 shell；App 读过即删，未读时保留（默认上限 256 MB）。任何以 shell 身份运行的程序都能读、改、删该目录（见 [SECURITY](../SECURITY.md) 残余风险）。App 在 Android Keystore 生成不可导出的 RSA-2048 密钥（`mingji-spool-key`，仅解密），经 `configure` 的 `spoolKey` 把公钥下发给探针；启用了加密的缓冲段里事件是 AES-256-GCM 密文，段密钥用该公钥 RSA-OAEP（SHA-256）包装后写在段头，见第 3 节。
 - 临时缓冲的密钥：私钥不出 Android Keystore；App 重装或清除数据后新密钥解不开旧密文，这些事件按丢失计。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件；私钥文件 `adb_key` 存的是由 Android Keystore 内 AES-256-GCM 密钥封装的密文（`MINGJI-ADB-KEY-V1` 头加 Base64），公钥在 `adb_key.pub`，旧版明文 PEM 首次加载时原地迁移。
@@ -34,7 +34,7 @@
 | `day_coverage` | 某本地日期的观测覆盖：监测覆盖时长、开启调用追踪与逐包字节的时长、调用追踪中断时长、当天记下的缺口次数（保留 180 天） | 主键 `day` |
 | `hour_summary` | 某自然小时、应用与类别的分类汇总（摘要读取路径用：放行/拒绝/后台次数、调用次数、最近结束时刻、精确事件时间与计数/后台/调用标记，规则或白名单变化即整批重建） | 主键 `(hour, uid, pkg, category)` |
 | `hour_summary_built` | 已构建（含显式空）的小时，避免空小时反复重算 | 主键 `hour` |
-| `hour_dirty` | 写入或关闭会话后待重建的小时 | 主键 `hour` |
+| `hour_dirty` | 写入或关闭会话后待重建的小时（写入按记录起点与终点两侧各 65 秒覆盖的小时标脏，关闭会话覆盖整段会话跨度；重复写入被忽略的调用不标） | 主键 `hour` |
 | `meta_text` | 文本型内部状态；当前只存 `hour_summary_version`（规则、白名单与定位提供方派生的缓存版本） | 主键 `key` |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
 
@@ -51,6 +51,8 @@
 | `result` | 系统给出的结果：0 允许、1 忽略、2 出错、3 由权限决定、4 仅前台 |
 | `proxied` | 是否由代理组件代为访问 |
 | `source` | `live` 探针实时读到；`active` 周期扫描补正；`system` 系统自带的逐条历史 |
+
+索引：`access_identity`（唯一键）、`access_time(t)` 与 `access_uid(uid, t)` 供明细读取、窗口计数与按 uid 读取；v21 的 `access_span(uid, end_t) WHERE end_t > t` 只索引 `end_t > t` 的长记录（关闭的 `active` 会话等），回看上下文时用 `INDEXED BY access_span` 命中它，只取起点早于窗口但仍跨入窗口的长记录，不再从窗口前 24 小时起读整段历史。
 
 ### user_action
 
@@ -172,8 +174,8 @@ v19 新增，供 `ReportBuilder.report(..., summaryOnly = true)` 的摘要读取
 | `events` | 非拒绝记录的事件串 `t:count:flags;...`：`flags` 位 1 表示后台/息屏，位 2 表示调用；用于重算峰值 60 分钟与 `SystemShare` 槽位规则 |
 | `denied_events` | 被拒绝访问的事件串 `t:count;...`，用于重算拒绝频次 |
 
-- 计算：`ReportBuilder` 对某个小时读两侧各 65 秒的上下文（`PAD_MS`）一起分类后只保留起点落在该小时的记录，保证跨小时的调用配对、吸收与 `recordedAs` 判定和全量报告一致。写入 `insertAccess`、`insertCall` 或 `closeSession` 改动某小时时往 `hour_dirty` 记一行，下次摘要只重建脏小时与缺失小时。
-- 失效与重建：`HourSummaryRow.version` 对规则类别/操作/调用/`recordedAs`、`checkedOps`、`activeOnlyOps`、`callConfirmedOps`、白名单 JSON 与定位提供方清单做 SHA-256；版本与 `meta_text` 不一致时清空全部小时并整体重建。白名单本身也在读取明细时过滤，因此缓存只保存过滤后的结果；"符合预期"标记仍在读取时由 `SplitAttention` 过滤，不需要重建。
+- 计算：`ReportBuilder` 对某个小时读两侧各 65 秒的上下文（`PAD_MS`）一起分类后只保留起点落在该小时的记录，保证跨小时的调用配对、吸收与 `recordedAs` 判定和全量报告一致；起点早于上下文、但仍跨入上下文的长会话经 `forEachAccessSpanningBefore`（走 `access_span`）作为只参与匹配、不参与计数的上下文加入（全量报告对起点早于窗口 `from`、仍跨入 `from - PAD_MS` 之后的会话按同一口径补上下文）。写入 `insertAccess`、`insertCall` 或 `closeSession` 改动某小时时往 `hour_dirty` 记范围：`insertAccess` 标 `t - PAD_MS` 到 `max(t, end_t) + PAD_MS` 覆盖的小时，`insertCall` 只在真正插入一行（未被 `INSERT OR IGNORE` 忽略）后标同样范围，`closeSession` 从会话起点标到新结束时刻（含两侧余量）；下次摘要只重建脏小时与缺失小时。每个小时的“读明细、算摘要、写缓存并清脏标记”在 `MingjiStore.rebuildHourSummary` 的同一数据库事务内完成，计算期间新写入的记录不会在提交后被清掉脏标记。`uids()` 只问窗口内的调用方（`forEachAccess` 只输出起点落在窗口内的行，窗口前的行仅作系统记录去重上下文），摘要按 uid 读取时只在窗口开始处回看一次仍跨入窗口的长记录。
+- 失效与重建：`HourSummaryRow.version` 对规则类别/操作/调用/`recordedAs`、`checkedOps`、`activeOnlyOps`、`callConfirmedOps`、白名单 JSON 与定位提供方清单做 SHA-256（v21 起摘要计算口径版本升为 `v20`，旧缓存版本不一致时整批清空重建）；版本与 `meta_text` 不一致时清空全部小时并整体重建。白名单本身也在读取明细时过滤，因此缓存只保存过滤后的结果；"符合预期"标记仍在读取时由 `SplitAttention` 过滤，不需要重建。
 - 清理：`prune(before)` 删除起点早于 `before` 的小时及其 built/dirty 标记（包含含被裁记录的整点）。首页卡片与总览曲线、关注项、应用页摘要、`By app` / `By type` 与关注详情读小时摘要；时间线、分组页、记录详情、应用页明细列表与导出仍读明细记录，详见 [PRD](PRD.md) 4-D。
 
 ## 3. 事件缓冲格式

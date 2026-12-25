@@ -139,6 +139,12 @@ class Report(
     internal val latestNetwork = networkLatest ?: timeline.firstOrNull { it.item is TimelineItem.NetItem ||
         (it.item as? TimelineItem.Segment)?.head is TimelineItem.NetItem }?.item?.t
 
+    /** The same report with the notification figures attached, once they have been worked out from its timeline. */
+    fun withNotice(notice: NoticeSummary): Report = Report(
+        from, groups, apps, attention, timeline, groupOf, groupIcons, routineKinds, systemSlots, collection,
+        expected, earlier, notice, summaryEntries, networkLatest, earlierCoverage
+    )
+
     val networkApps: List<AppSummary> get() = apps.filter { it.traffic != null || it.destinations > 0 }
         .sortedWith(compareByDescending<AppSummary> { it.sentInBackground }.thenByDescending { it.uploaded }
             .thenByDescending { it.traffic?.total ?: 0L })
@@ -469,12 +475,21 @@ class ReportBuilder(
             )
         }
         for (uid in store.uids(from, to)) {
-            val data = classify(store.accesses(from, to, uid), store.calls(from, to, uid))
-            if (!summaryOnly) categories.add(data.accesses, data.calls, ::callKey)
-            val accessesByKey = data.accesses.groupBy { AppKey(it.first.uid, it.first.pkg) }
-            val callsByKey = data.calls.groupBy { callKey(it.first) }
+            val rows = ArrayList<MingjiStore.Access>()
+            // A session that began before the window and still runs into it takes part in matching
+            // as context, as it does for an hourly summary, but is never counted in this window.
+            store.forEachAccessSpanningBefore(from, from - HourSummaryRow.PAD_MS, uid) { rows += it }
+            val contextRows = rows.size
+            rows += store.accesses(from, to, uid)
+            val data = classify(rows, store.calls(from, to, uid))
+            val counted = if (contextRows == 0) data else Classified(
+                data.calls, data.accesses.filter { it.first.t >= from }, data.absorbed
+            )
+            if (!summaryOnly) categories.add(counted.accesses, counted.calls, ::callKey)
+            val accessesByKey = counted.accesses.groupBy { AppKey(it.first.uid, it.first.pkg) }
+            val callsByKey = counted.calls.groupBy { callKey(it.first) }
             for (key in accessesByKey.keys + callsByKey.keys) {
-                addApp(data, key, accessesByKey[key].orEmpty(), callsByKey[key].orEmpty())
+                addApp(counted, key, accessesByKey[key].orEmpty(), callsByKey[key].orEmpty())
             }
         }
         // Apps known from their traffic or from the system's counts alone hold no record of their own.
@@ -782,7 +797,13 @@ class ReportBuilder(
         if (segmentFrom > segmentTo) return emptyMap()
         val buckets = HashMap<AppKey, SummaryBucket>()
         for (uid in store.uids(contextFrom, contextTo)) {
-            val data = classify(store.accesses(contextFrom, contextTo, uid), store.calls(contextFrom, contextTo, uid))
+            val rows = ArrayList<MingjiStore.Access>()
+            // Sessions that began before the context and still run into it match calls and absorb
+            // them as they do in a full report; keep() below sees their start is outside the kept
+            // range, so they are never counted as records of this segment or hour.
+            store.forEachAccessSpanningBefore(contextFrom, contextFrom - HourSummaryRow.PAD_MS, uid) { rows += it }
+            rows += store.accesses(contextFrom, contextTo, uid)
+            val data = classify(rows, store.calls(contextFrom, contextTo, uid))
             for ((access, category) in data.accesses) {
                 if (!keep(access.t)) continue
                 buckets.getOrPut(AppKey(access.uid, access.pkg)) { SummaryBucket() }.addAccess(access, category)
@@ -804,7 +825,7 @@ class ReportBuilder(
             val dirty = store.hourSummaryDirtyHours(fromHour, toHour)
             var hour = fromHour
             while (hour < toHour) {
-                if (hour !in built || hour in dirty) store.replaceHourSummary(hour, computeHourRows(hour))
+                if (hour !in built || hour in dirty) store.rebuildHourSummary(hour) { computeHourRows(hour) }
                 hour += HourSummaryRow.HOUR_MS
             }
         }

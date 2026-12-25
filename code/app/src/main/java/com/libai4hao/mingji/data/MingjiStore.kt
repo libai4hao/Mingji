@@ -143,6 +143,16 @@ class MingjiStore(
         if (oldVersion < 18) addGapStretches(db)
         if (oldVersion < 19) createHourSummaryTables(db)
         if (oldVersion < 20) addCoverageRuleVersion(db)
+        if (oldVersion < 21) createAccessSpanIndex(db)
+    }
+
+    /**
+     * v21: the rows that run past their start (closed active sessions and long records), indexed by
+     * caller and end so an hour's context finds the ones still crossing it without walking the
+     * hours of history before it.
+     */
+    private fun createAccessSpanIndex(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS access_span ON access (uid, end_t) WHERE end_t > t")
     }
 
     /** v20: which calculation version worked out a `day_coverage` row (earlier rows read as 1). */
@@ -1160,17 +1170,27 @@ class MingjiStore(
         }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
         if (inserted) {
             recordDaily(db, a.t, a.end, a.op, a.uid, a.pkg, a.count, a.state, a.screen, a.denied, a.source)
-            markHourDirty(db, a.t)
+            markHoursDirty(db, a.t, a.end)
         }
         return inserted
     }
 
-    private fun markHourDirty(db: SQLiteDatabase, t: Long) {
-        db.insertWithOnConflict("hour_dirty", null, ContentValues().apply { put("hour", HourSummaryRow.hourOf(t)) },
-            SQLiteDatabase.CONFLICT_IGNORE)
+    /**
+     * Marks every hour whose cached summary can read a row from [t] to [end]: the hour it starts
+     * in, the hour its end reaches, and one hour on either side for the 65-second context.
+     */
+    private fun markHoursDirty(db: SQLiteDatabase, t: Long, end: Long) {
+        val pad = HourSummaryRow.PAD_MS
+        var hour = HourSummaryRow.hourOf(t - pad)
+        val last = HourSummaryRow.hourOf(maxOf(t, end) + pad)
+        while (hour <= last) {
+            db.insertWithOnConflict("hour_dirty", null, ContentValues().apply { put("hour", hour) },
+                SQLiteDatabase.CONFLICT_IGNORE)
+            hour += HourSummaryRow.HOUR_MS
+        }
     }
 
-    /** Marks the hour of the open session row that [closeSession] ends, so a summary rebuild sees its new end. */
+    /** Marks the hours of the open session row that [closeSession] ends, from its start through its new end. */
     private fun markOpenSessionHourDirty(
         db: SQLiteDatabase, op: String, uid: Int, pkg: String?, attr: String?, end: Long
     ) {
@@ -1179,7 +1199,7 @@ class MingjiStore(
         db.rawQuery(
             """SELECT t FROM access WHERE source = 'active' AND op = ? AND uid = ? AND IFNULL(pkg, '') = ?
                 AND IFNULL(attr, '') = ? AND end_t = t AND t BETWEEN ? AND ? ORDER BY t DESC LIMIT 1""", args
-        ).use { c -> if (c.moveToFirst()) markHourDirty(db, c.getLong(0)) }
+        ).use { c -> if (c.moveToFirst()) markHoursDirty(db, c.getLong(0), end) }
     }
 
     /** Closes the newest open session of the same operation and caller. */
@@ -1194,12 +1214,13 @@ class MingjiStore(
     }
 
     override fun insertCall(db: SQLiteDatabase, c: Call) {
-        db.insertWithOnConflict("call", null, ContentValues().apply {
+        val inserted = db.insertWithOnConflict("call", null, ContentValues().apply {
             put("t", c.t); put("end_t", c.end); put("uid", c.uid); put("pid", c.pid); put("process", c.process)
             put("iface", c.iface); put("method", c.method); put("count", c.count); put("state", c.state); put("thread", c.thread)
             put("screen", c.screen?.let { if (it) 1 else 0 })
-        }, SQLiteDatabase.CONFLICT_IGNORE)
-        markHourDirty(db, c.t)
+        }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+        // A call already on record changed nothing, so its hours stay as they were.
+        if (inserted) markHoursDirty(db, c.t, c.end)
     }
 
     override fun calls(from: Long, to: Long, uid: Int?): List<Call> =
@@ -1240,8 +1261,9 @@ class MingjiStore(
 
     /**
      * The uids with an access or a call in [from, to], so a report can be built one uid at a time: a
-     * long window then never holds every row at once. The window is the one [forEachAccess] and
-     * [forEachCall] read, so no uid whose rows would be counted is left out.
+     * long window then never holds every row at once. [forEachAccess] emits only rows starting in the
+     * window (the rows before it only stand for a record near its start), so no uid whose rows would
+     * be counted is left out by reading from the monitor window's own start.
      */
     override fun uids(from: Long, to: Long): List<Int> {
         val (lo, hi) = SystemRecord.monitorWindow(from, to)
@@ -1249,7 +1271,7 @@ class MingjiStore(
         readableDatabase.rawQuery(
             "SELECT uid FROM access WHERE t >= ? AND t <= ? AND source != 'history' UNION " +
                 "SELECT uid FROM call WHERE t >= ? AND t <= ?",
-            arrayOf((lo - LONGEST_MONITOR_ROW_MS).toString(), hi.toString(), from.toString(), to.toString())
+            arrayOf(lo.toString(), hi.toString(), from.toString(), to.toString())
         ).use { c -> while (c.moveToNext()) uids += c.getInt(0) }
         return uids.toList()
     }
@@ -1257,28 +1279,35 @@ class MingjiStore(
     /**
      * The accesses [accesses] returns, one row at a time, so a writer never holds the whole window.
      * Rows are read by time, and a row of the system's record is held back until no monitor row that
-     * could stand for it can still follow.
+     * could stand for it can still follow. Before the window only the monitor rows that began
+     * earlier and still reach into it are read: they are the only earlier ones that can stand for a
+     * record near the window's start, and the partial index access_span finds them without walking
+     * the hours that cannot.
      */
     override fun forEachAccess(from: Long, to: Long, uid: Int?, each: (Access) -> Unit) {
         val (lo, hi) = SystemRecord.monitorWindow(from, to)
-        val where = "t >= ? AND t <= ?" + if (uid == null) "" else " AND uid = ?"
-        val args = listOfNotNull((lo - LONGEST_MONITOR_ROW_MS).toString(), hi.toString(), uid?.toString()).toTypedArray()
         val repeats = SystemRecord.Repeats()
         val held = ArrayDeque<Access>()
         fun release(row: Access) {
             if (!repeats.covers(row)) each(row)
         }
+        readableDatabase.rawQuery(spanningQuery("INDEXED BY access_span", uid), spanningArgs(lo, lo, uid)).use { c ->
+            while (c.moveToNext()) {
+                val row = readAccess(c)
+                if (hidesRow(row.uid, row.pkg)) continue
+                if (row.source != "system" && maxOf(row.t, row.end) >= lo) repeats.add(row)
+            }
+        }
+        val where = "t >= ? AND t <= ?" + if (uid == null) "" else " AND uid = ?"
+        val args = listOfNotNull(lo.toString(), hi.toString(), uid?.toString()).toTypedArray()
         readableDatabase.rawQuery(
-            "SELECT t, end_t, op, uid, pkg, attr, count, state, screen, result, proxied, source FROM access WHERE $where" +
+            "SELECT $ACCESS_COLUMNS FROM access WHERE $where" +
                 // Rows of an earlier import are left out.
                 " AND source != 'history' ORDER BY t",
             args
         ).use { c ->
             while (c.moveToNext()) {
-                val row = Access(
-                    c.getLong(0), c.getLong(1), c.getString(2), c.getInt(3), c.getString(4), c.getString(5), c.getInt(6),
-                    c.getString(7), if (c.isNull(8)) null else c.getInt(8) == 1, c.getInt(9), c.getInt(10) == 1, c.getString(11)
-                )
+                val row = readAccess(c)
                 if (hidesRow(row.uid, row.pkg)) continue
                 // The monitor's rows near either end of the window are read to stand for a record row.
                 if (row.source != "system" && maxOf(row.t, row.end) >= lo) repeats.add(row)
@@ -1289,6 +1318,25 @@ class MingjiStore(
         }
         while (held.isNotEmpty()) release(held.removeFirst())
     }
+
+    /**
+     * Long rows that began before [before] and still ran at or after [reach], in time order, through
+     * the partial index access_span. A summary context reads them beside the rows starting inside
+     * it so calls near the start still see the session they belong to.
+     */
+    override fun forEachAccessSpanningBefore(before: Long, reach: Long, uid: Int?, each: (Access) -> Unit) {
+        readableDatabase.rawQuery(spanningQuery("INDEXED BY access_span", uid), spanningArgs(before, reach, uid)).use { c ->
+            while (c.moveToNext()) {
+                val row = readAccess(c)
+                if (!hidesRow(row.uid, row.pkg)) each(row)
+            }
+        }
+    }
+
+    private fun readAccess(c: Cursor): Access = Access(
+        c.getLong(0), c.getLong(1), c.getString(2), c.getInt(3), c.getString(4), c.getString(5), c.getInt(6),
+        c.getString(7), if (c.isNull(8)) null else c.getInt(8) == 1, c.getInt(9), c.getInt(10) == 1, c.getString(11)
+    )
 
     /** Process starts in [from, to], of [uid] or of every uid. */
     override fun processStarts(from: Long, to: Long, uid: Int?): List<ProcessStart> =
@@ -1361,22 +1409,40 @@ class MingjiStore(
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.delete("hour_summary", "hour = ?", arrayOf(hour.toString()))
-            for (r in rows) {
-                db.insertWithOnConflict("hour_summary", null, ContentValues().apply {
-                    put("hour", r.hour); put("uid", r.uid); put("pkg", r.pkg); put("category", r.category)
-                    put("accesses", r.accesses); put("denied", r.denied); put("background", r.background)
-                    put("calls", r.calls); put("last_t", r.lastT)
-                    put("events", HourSummaryRow.encodeEvents(r.events)); put("denied_events", HourSummaryRow.encode(r.deniedEvents))
-                }, SQLiteDatabase.CONFLICT_REPLACE)
-            }
-            db.insertWithOnConflict("hour_summary_built", null, ContentValues().apply { put("hour", hour) },
-                SQLiteDatabase.CONFLICT_REPLACE)
-            db.delete("hour_dirty", "hour = ?", arrayOf(hour.toString()))
+            replaceHourSummary(db, hour, rows)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>) {
+        val db = writableDatabase
+        // The reads inside [compute] run on this same connection inside the transaction: a writer's
+        // commit either lands before them (and is summarised) or blocks until the hour is written
+        // and then leaves its own dirty mark, which this transaction can no longer delete.
+        db.beginTransaction()
+        try {
+            replaceHourSummary(db, hour, compute())
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun replaceHourSummary(db: SQLiteDatabase, hour: Long, rows: List<HourSummaryRow>) {
+        db.delete("hour_summary", "hour = ?", arrayOf(hour.toString()))
+        for (r in rows) {
+            db.insertWithOnConflict("hour_summary", null, ContentValues().apply {
+                put("hour", r.hour); put("uid", r.uid); put("pkg", r.pkg); put("category", r.category)
+                put("accesses", r.accesses); put("denied", r.denied); put("background", r.background)
+                put("calls", r.calls); put("last_t", r.lastT)
+                put("events", HourSummaryRow.encodeEvents(r.events)); put("denied_events", HourSummaryRow.encode(r.deniedEvents))
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+        db.insertWithOnConflict("hour_summary_built", null, ContentValues().apply { put("hour", hour) },
+            SQLiteDatabase.CONFLICT_REPLACE)
+        db.delete("hour_dirty", "hour = ?", arrayOf(hour.toString()))
     }
 
     /**
@@ -1399,20 +1465,33 @@ class MingjiStore(
     private val databaseFile: File = context.getDatabasePath(DATABASE_NAME)
     @Volatile private var checkedForNewerDatabase = false
 
-    private companion object {
+    internal companion object {
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
-        const val VERSION = 20
+        const val VERSION = 21
         const val KEY_KEPT_DATABASE = "kept_database_notice"
         const val KEY_HOUR_SUMMARY_VERSION = "hour_summary_version"
+        const val ACCESS_COLUMNS = "t, end_t, op, uid, pkg, attr, count, state, screen, result, proxied, source"
+
+        /**
+         * Rows that started before a window's slack and still ran into it, found through the partial
+         * index access_span. Arguments: reach, before, then uid when [uid] is not null.
+         */
+        internal fun spanningQuery(index: String, uid: Int?): String =
+            "SELECT $ACCESS_COLUMNS FROM access $index WHERE end_t >= ? AND end_t > t AND t < ?" +
+                (if (uid == null) "" else " AND uid = ?") +
+                // Rows of an earlier import are left out.
+                " AND source != 'history' ORDER BY t"
+
+        internal fun spanningArgs(before: Long, reach: Long, uid: Int?): Array<String> =
+            listOfNotNull(reach.toString(), before.toString(), uid?.toString()).toTypedArray()
+
         /** Held while checking for, setting aside and opening the database: two helpers must not race. */
         private val databaseOpenLock = Any()
         /** Companions moved with the main file; the main file itself goes last. */
         private val COMPANION_SUFFIXES = listOf("-wal", "-shm", "-journal", "")
         /** How much of a phone's output or refusal a management log row keeps. */
         const val MAX_ACTION_DETAIL = 4_000
-        /** How far before a range the monitor's rows are read for one that still covers its start. */
-        const val LONGEST_MONITOR_ROW_MS = 24 * 60 * 60_000L
     }
 }
 

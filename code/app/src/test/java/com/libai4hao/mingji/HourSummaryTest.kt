@@ -22,6 +22,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The summary read path keeps classified totals per hour and rebuilds them when raw rows or the
@@ -201,5 +204,187 @@ class HourSummaryTest {
         store.prune(firstFull + hour)
         assertFalse(store.hourSummaryBuiltHours(firstFull, lastFullEnd).contains(firstFull))
         assertTrue(store.hourSummaryBuiltHours(firstFull, lastFullEnd).contains(firstFull + hour))
+    }
+
+    @Test
+    fun `a row just after the hour boundary rebuilds the hour before it`() {
+        seed()
+        val builder = builder()
+        val boundary = firstFull + hour
+        // Two location calls in the last seconds of the first full hour have no record to stand on
+        // while the hour is built, so the cached first hour drops them.
+        val calls = listOf(
+            MingjiStore.Call(boundary - 10_000L, boundary - 9_800L, appUid, 100, appPkg,
+                "ILocationManager", "getCurrentLocation", 1, "fg", true),
+            // This one is still running as the hour ends, so a read just after absorbs it.
+            MingjiStore.Call(boundary - 2_000L, boundary + 1_000L, appUid, 100, appPkg,
+                "ILocationManager", "getCurrentLocation", 1, "fg", true)
+        )
+        for (call in calls) store.insertCall(store.writableDatabase, call)
+        val before = builder.report(from, to, summaryOnly = true)
+        val callsBefore = before.apps.first { it.key.uid == appUid }.calls
+        assertTrue(store.hourSummaryDirtyHours(firstFull, lastFullEnd).isEmpty())
+
+        // A location read 5 s into the next hour supports one of them: the hour before must rebuild.
+        store.insertAccess(store.writableDatabase, access(boundary + 5_000L, "android:fine_location"))
+        val dirty = store.hourSummaryDirtyHours(firstFull, lastFullEnd)
+        assertTrue("the hour before the boundary is dirty", firstFull in dirty)
+        assertTrue(HourSummaryRow.hourOf(boundary + 5_000L) in dirty)
+
+        val summary = builder.report(from, to, summaryOnly = true)
+        val full = builder.report(from, to)
+        assertEquals(full.apps, summary.apps)
+        assertEquals(NoticeSummary.of(full, to), NoticeSummary.of(summary, to))
+        assertEquals(callsBefore + 1, summary.apps.first { it.key.uid == appUid }.calls)
+        assertTrue(store.hourSummaryDirtyHours(firstFull, lastFullEnd).isEmpty())
+    }
+
+    @Test
+    fun `a session spanning two hours supports calls in the later hour after it closes`() {
+        seed()
+        val builder = builder()
+        val secondHour = firstFull + hour
+        val start = firstFull + 30 * 60_000L
+        store.insertAccess(store.writableDatabase,
+            access(start, "android:fine_location").copy(source = "active"))
+        for (i in 0 until 2) {
+            val t = secondHour + 10 * 60_000L + i * 2 * 60_000L
+            store.insertCall(store.writableDatabase, MingjiStore.Call(t, t + 200L, appUid, 100, appPkg,
+                "ILocationManager", "getCurrentLocation", 1, "fg", true))
+        }
+
+        // Cached while the session is open: its end is still its start, so the second hour drops the calls.
+        val before = builder.report(from, to, summaryOnly = true)
+        val callsBefore = before.apps.first { it.key.uid == appUid }.calls
+        store.closeSession(store.writableDatabase, "android:fine_location", appUid, appPkg, null, secondHour + 30 * 60_000L)
+
+        val dirty = store.hourSummaryDirtyHours(firstFull, lastFullEnd)
+        assertTrue("the session's first hour is dirty", firstFull in dirty)
+        assertTrue("the session's second hour is dirty", secondHour in dirty)
+        val summary = builder.report(from, to, summaryOnly = true)
+        val full = builder.report(from, to)
+        assertEquals(full.apps, summary.apps)
+        assertEquals(NoticeSummary.of(full, to), NoticeSummary.of(summary, to))
+        assertEquals(callsBefore + 1, summary.apps.first { it.key.uid == appUid }.calls)
+        assertTrue(store.hourSummaryDirtyHours(firstFull, lastFullEnd).isEmpty())
+    }
+
+    @Test
+    fun `a session that began before the window still supports calls inside it`() {
+        seed()
+        val builder = builder()
+        val start = from - 5 * 60_000L
+        val baseline = builder.report(from, to).apps.first { it.key.uid == appUid }.calls
+        store.insertAccess(store.writableDatabase,
+            access(start, "android:fine_location").copy(source = "active"))
+        store.closeSession(store.writableDatabase, "android:fine_location", appUid, appPkg, null, firstFull + 30 * 60_000L)
+        for (i in 0 until 2) {
+            val t = firstFull + 10 * 60_000L + i * 2 * 60_000L
+            store.insertCall(store.writableDatabase, MingjiStore.Call(t, t + 200L, appUid, 100, appPkg,
+                "ILocationManager", "getCurrentLocation", 1, "fg", true))
+        }
+
+        val summary = builder.report(from, to, summaryOnly = true)
+        val full = builder.report(from, to)
+        assertEquals(full.apps, summary.apps)
+        assertEquals(NoticeSummary.of(full, to), NoticeSummary.of(summary, to))
+        assertEquals(baseline + 1, summary.apps.first { it.key.uid == appUid }.calls)
+    }
+
+    @Test
+    fun `a write during an hour rebuild keeps the hour dirty`() {
+        seed()
+        val builder = builder()
+        builder.report(from, to, summaryOnly = true)
+        assertTrue(store.hourSummaryDirtyHours(firstFull, lastFullEnd).isEmpty())
+
+        val started = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>()
+        val writer = Thread {
+            try {
+                started.await(2, TimeUnit.SECONDS)
+                store.insertAccess(store.writableDatabase,
+                    access(firstFull + 31 * 60_000L, "android:fine_location"))
+            } catch (e: Throwable) {
+                failure.set(e)
+            }
+        }
+        writer.start()
+        try {
+            store.rebuildHourSummary(firstFull) {
+                started.countDown()
+                // The writer reaches the database while this hour is being worked out.
+                Thread.sleep(300)
+                emptyList()
+            }
+            writer.join(5_000)
+        } finally {
+            writer.interrupt()
+        }
+        assertFalse("writer still running", writer.isAlive)
+        assertEquals("writer failed", null, failure.get())
+
+        assertTrue("the write's hour stays dirty", firstFull in store.hourSummaryDirtyHours(firstFull, lastFullEnd))
+        val summary = builder.report(from, to, summaryOnly = true)
+        val full = builder.report(from, to)
+        assertEquals(full.apps, summary.apps)
+        assertTrue(store.hourSummaryDirtyHours(firstFull, lastFullEnd).isEmpty())
+    }
+
+    @Test
+    fun `a duplicate call leaves the cached hours clean`() {
+        seed()
+        val builder = builder()
+        builder.report(from, to, summaryOnly = true)
+        assertTrue(store.hourSummaryDirtyHours(firstFull, lastFullEnd).isEmpty())
+
+        val call = MingjiStore.Call(firstFull + 5_000L, firstFull + 5_200L, appUid, 100, appPkg,
+            "IClipboard", "getPrimaryClip", 1, "fg", true)
+        store.insertCall(store.writableDatabase, call)
+        assertTrue(store.hourSummaryDirtyHours(firstFull, lastFullEnd).isEmpty())
+    }
+
+    @Test
+    fun `uids leaves out callers seen only before the window`() {
+        val db = store.writableDatabase
+        store.insertAccess(db, access(h0 - 2 * hour, "android:fine_location", uid = otherUid, pkg = otherPkg))
+        store.insertAccess(db, access(firstFull + 60_000L, "android:fine_location"))
+        assertEquals(listOf(appUid), store.uids(firstFull, firstFull + hour))
+    }
+
+    @Test
+    fun `the spanning lookback is planned on the partial index`() {
+        for (uid in listOf(appUid, null)) {
+            val sql = "EXPLAIN QUERY PLAN " + MingjiStore.spanningQuery("INDEXED BY access_span", uid)
+            val plan = buildList {
+                store.readableDatabase.rawQuery(sql, MingjiStore.spanningArgs(0L, 1L, uid)).use { c ->
+                    while (c.moveToNext()) add(c.getString(c.columnCount - 1))
+                }
+            }
+            assertTrue("uid=$uid plan=$plan", plan.any { it.contains("access_span") })
+        }
+    }
+
+    @Test
+    fun `upgrading from 20 adds the spanning access index and keeps old rows`() {
+        val db = store.writableDatabase
+        store.insertAccess(db, access(h0 + 60_000L, "android:fine_location"))
+        store.insertAccess(db, access(h0 + 120_000L, "android:fine_location").copy(source = "active"))
+        store.closeSession(db, "android:fine_location", appUid, appPkg, null, h0 + 2 * hour)
+        db.execSQL("DROP INDEX IF EXISTS access_span")
+        fun hasIndex(): Boolean = db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'access_span'", null
+        ).use { it.moveToFirst() }
+        assertFalse(hasIndex())
+
+        store.onUpgrade(db, 20, 21)
+        assertTrue(hasIndex())
+        assertEquals(2, store.accesses(h0, h0 + 2 * hour, appUid).size)
+        val spanning = buildList {
+            store.forEachAccessSpanningBefore(h0 + 2 * hour, h0, appUid) { add(it) }
+        }
+        assertEquals(1, spanning.size)
+        assertEquals(h0 + 120_000L, spanning.single().t)
+        assertEquals(h0 + 2 * hour, spanning.single().end)
     }
 }

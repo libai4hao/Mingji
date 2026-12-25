@@ -89,6 +89,12 @@ interface MingjiStorage {
     fun accesses(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.Access>
     fun uids(from: Long, to: Long): List<Int>
     fun forEachAccess(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.Access) -> Unit)
+    /**
+     * Accesses of [uid] (or of every uid) that began before [before] and still ran at or after
+     * [reach], in time order: long sessions whose start lies before a summary context but whose
+     * span still meets it.
+     */
+    fun forEachAccessSpanningBefore(before: Long, reach: Long, uid: Int? = null, each: (MingjiStore.Access) -> Unit) {}
     fun processStarts(from: Long, to: Long, uid: Int? = null): List<MingjiStore.ProcessStart>
     fun forEachProcessStart(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.ProcessStart) -> Unit)
 
@@ -106,4 +112,9 @@ interface MingjiStorage {
     fun hourSummaryRows(fromHour: Long, toHour: Long): List<HourSummaryRow> = emptyList()
     /** Replaces one hour's rows and marks the hour built and clean. */
     fun replaceHourSummary(hour: Long, rows: List<HourSummaryRow>) {}
+    /**
+     * Replaces one hour's rows from [compute] and marks it built and clean, reading the raw rows and
+     * writing the cache in one transaction so a write landing between the two cannot lose its dirty mark.
+     */
+    fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>) { replaceHourSummary(hour, compute()) }
 }

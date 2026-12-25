@@ -73,7 +73,7 @@ data class HourSummaryRow(
          */
         fun version(rules: AccessRules, exclusions: MonitoringExclusions, salt: String): String {
             val text = buildString {
-                append("v19\n")
+                append("v20\n")
                 for (c in rules.categories) {
                     append(c.id).append('|').append(c.ops.joinToString(",")).append('|')
                     append(c.calls.joinToString(",")).append('|').append(c.recordedAs.joinToString(",")).append('\n')

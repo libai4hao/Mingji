@@ -20,6 +20,7 @@ import com.libai4hao.mingji.data.DayCoverage
 import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.NetworkUsage
+import com.libai4hao.mingji.data.NoticeSummary
 import com.libai4hao.mingji.data.PackageOwners
 import com.libai4hao.mingji.data.Report
 import com.libai4hao.mingji.data.ReportBuilder
@@ -144,17 +145,23 @@ internal class MonitorReportFlow(
         val window = window(session, now, range)
         val spans = sessions.filter { it.start < window.second && (it.end ?: now) > window.first }
             .flatMap { covers.getValue(it.id).spans }.sortedBy { it.first }
-        // Cards, alerts and the overview curve read the hourly summary; the detailed timeline is
-        // built only when a screen showing records asks for it.
+        // With a timeline on screen the full report answers the cards, alerts and overview curve as
+        // well, so it is built once instead of building a summary report and then the full one.
+        // Otherwise the hourly summary supplies the cards and the overview curve.
+        if (withDetail) {
+            val detail = builder.report(window.first, window.second, reuseGroups = true, coverage = spans)
+            val activity = Activity.of(detail.timeline, detail.attention, detail.apps, window.first, window.second,
+                spans, detail.systemSlots, routineKinds = detail.routineKinds)
+            // Kept on the summary view so the notice flow reads its figures without walking the timeline again.
+            val report = detail.withNotice(NoticeSummary(activity.total, activity.backgroundTotal))
+            return Built(report, detail, window, spans, activity)
+        }
         val report = builder.report(window.first, window.second, summaryOnly = true, coverage = spans, overview = true)
         // A store without hourly summary falls back to raw records in the report's timeline.
         val chartEntries = report.summaryEntries.ifEmpty { report.timeline }
         val activity = Activity.of(chartEntries, report.attention, report.apps, window.first, window.second,
             spans, report.systemSlots, routineKinds = report.routineKinds)
-        val detail = if (withDetail) {
-            builder.report(window.first, window.second, reuseGroups = true, coverage = spans)
-        } else null
-        return Built(report, detail, window, spans, activity)
+        return Built(report, null, window, spans, activity)
     }
 
     /** Rebuilds the report for the range on screen; the caller holds the sync lock. */
