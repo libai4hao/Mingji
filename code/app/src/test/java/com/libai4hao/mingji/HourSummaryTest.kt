@@ -441,4 +441,39 @@ class HourSummaryTest {
         store.discardHourDirtyBatch()
         assertTrue(store.hourSummaryDirtyHours(h0, firstFull + hour).isEmpty())
     }
+
+    @Test
+    fun `decoded rows of clean hours are cached until the hour changes`() {
+        seed()
+        val builder = builder()
+        builder.report(from, to, summaryOnly = true)
+        val db = store.writableDatabase
+        val first = store.hourSummaryRows(firstFull, firstFull + hour)
+        assertTrue(first.isNotEmpty())
+
+        // Bypassing the store's writes proves the second read came from the decoded cache.
+        db.execSQL("DELETE FROM hour_summary WHERE hour = ?", arrayOf(firstFull))
+        assertEquals(first, store.hourSummaryRows(firstFull, firstFull + hour))
+
+        // Replacing the hour drops its cached rows.
+        store.replaceHourSummary(firstFull, emptyList())
+        assertTrue(store.hourSummaryRows(firstFull, firstFull + hour).isEmpty())
+
+        // A write that marks the next hour dirty drops that hour from the cache too.
+        val secondStart = firstFull + hour
+        val second = store.hourSummaryRows(secondStart, secondStart + hour)
+        assertTrue(second.isNotEmpty())
+        db.execSQL("DELETE FROM hour_summary WHERE hour = ?", arrayOf(secondStart))
+        assertTrue(store.insertAccess(db, access(secondStart + 10 * 60_000L, "android:fine_location")))
+        assertTrue(store.hourSummaryRows(secondStart, secondStart + hour).isEmpty())
+
+        // A rebuilt hour is cached afresh, and a reset clears every cached hour.
+        builder.report(from, to, summaryOnly = true)
+        val rebuilt = store.hourSummaryRows(secondStart, secondStart + hour)
+        assertTrue(rebuilt.isNotEmpty())
+        db.execSQL("DELETE FROM hour_summary WHERE hour = ?", arrayOf(secondStart))
+        assertEquals(rebuilt, store.hourSummaryRows(secondStart, secondStart + hour))
+        store.resetHourSummaries("test-reset")
+        assertTrue(store.hourSummaryRows(secondStart, secondStart + hour).isEmpty())
+    }
 }
