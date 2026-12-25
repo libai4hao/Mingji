@@ -298,7 +298,15 @@ class RepositoryContractsTest(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn("1" * 40, message)
         self.assertIn("no longer in this clone", message)
-        self.assertIn("git merge-base", message)
+        self.assertIn("git merge-base origin/main HEAD", message)
+
+    def test_missing_base_hint_follows_the_remote_default_branch(self):
+        # Clones whose default branch is not main should get a hint they can paste as-is.
+        self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        with self.assertRaises(ValueError) as caught:
+            list(repository_errors(self.root, "1" * 40))
+        self.assertIn("git merge-base origin/trunk HEAD", str(caught.exception))
 
 
 if __name__ == "__main__":

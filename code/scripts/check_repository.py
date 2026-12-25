@@ -388,6 +388,13 @@ def readme_download_errors(root):
                        "update it after uploading a package")
 
 
+def remote_default_branch(root):
+    """origin's default branch as a remote-tracking ref (e.g. origin/main), for error hints."""
+    ref = subprocess.run(["git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"],
+                         cwd=root, capture_output=True, text=True).stdout.strip()
+    return ref or "origin/main"
+
+
 def repository_errors(root, base):
     ignored = git(root, "ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore", "-z")
     for path in ignored.split("\0")[:-1]:
@@ -400,7 +407,7 @@ def repository_errors(root, base):
     if exists.returncode != 0:
         raise ValueError(
             f"--base {base} is no longer in this clone (force-pushed or stale revision); "
-            "pass a reachable base such as $(git merge-base origin/main HEAD)")
+            f"pass a reachable base such as $(git merge-base {remote_default_branch(root)} HEAD)")
     yield from version_errors(root, base)
 
 
