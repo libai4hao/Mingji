@@ -123,7 +123,9 @@ class Report(
      * Whole local days before the window, summed per day from the months-long daily table: a trend
      * only (no times, no evidence levels), shown apart from what the window itself recorded.
      */
-    val earlier: List<DailyAgg.Total> = emptyList()
+    val earlier: List<DailyAgg.Total> = emptyList(),
+    /** Notice totals when the summary path built the report without a timeline; null on full reports. */
+    val notice: NoticeSummary? = null
 ) {
     /** Raised with its expected part left out: what every reminder and count uses. */
     val raised: List<Attention> get() = attention
@@ -279,7 +281,9 @@ class ReportBuilder(
     /** Whether [pkg] is bound by the system as one of its location providers. */
     private val locationProviderOf: (pkg: String?) -> Boolean = { false },
     /** The (package, attention item) pairs marked as matching expectations: kept out of [Report.attention]. */
-    private val expectedOf: () -> Set<Pair<String, String>> = { emptySet() }
+    private val expectedOf: () -> Set<Pair<String, String>> = { emptySet() },
+    /** Device facts that affect classification (for example the current location providers). */
+    private val summarySalt: () -> String = { "" }
 ) {
     private data class GroupedRecords(val inputs: List<TimelineItem>, val records: List<TimelineItem>)
     private val groupedByWindow = LinkedHashMap<Long, Map<AppKey, GroupedRecords>>()
@@ -408,6 +412,9 @@ class ReportBuilder(
 
         val opCounts = store.opCounts(from, to).filter { it.uid != excludedUid }.groupBy { AppKey(it.uid, it.pkg) }
         val systemByKey = opCounts.mapValues { systemCounts(it.value, from, to) }.filterValues { it.isNotEmpty() }
+        if (summaryOnly && store.supportsHourSummary) {
+            return summaryReport(from, to, names, connections, trafficByKey, opCounts, systemByKey)
+        }
         val categories = CategoryTotals()
         val timeline = ArrayList<LogEntry>()
         val apps = ArrayList<AppSummary>()
@@ -509,6 +516,261 @@ class ReportBuilder(
         return Report(from, groups, sorted, split.raised, timeline, categoryGroups(), rules.groups.associate { it.id to it.icon },
             attentionRules?.routineKinds.orEmpty(), systemSlots, collection, split.expected,
             if (summaryOnly) emptyList() else earlier(from))
+    }
+
+    /** One category's totals inside [SummaryBucket] (raw classified slice or cached hour rows). */
+    private class CatBucket {
+        var accesses = 0
+        var denied = 0
+        var background = 0
+        var calls = 0
+        var lastT = 0L
+        val events = ArrayList<HourSummaryEvent>()
+        val deniedEvents = ArrayList<Pair<Long, Int>>()
+    }
+
+    /** One app's totals over a summary window, kept per category so peaks can be rebuilt exactly. */
+    private class SummaryBucket {
+        val cats = LinkedHashMap<String, CatBucket>()
+
+        private fun cat(category: String) = cats.getOrPut(category) { CatBucket() }
+
+        fun add(row: HourSummaryRow) {
+            val c = cat(row.category)
+            c.accesses += row.accesses
+            c.denied += row.denied
+            c.background += row.background
+            c.calls += row.calls
+            if (row.lastT > c.lastT) c.lastT = row.lastT
+            c.events += row.events
+            c.deniedEvents += row.deniedEvents
+        }
+
+        fun addAccess(a: MingjiStore.Access, category: String) {
+            val c = cat(category)
+            val unattended = isUnattended(a.state, a.screen)
+            if (a.denied) {
+                c.denied += a.count
+                c.deniedEvents += a.t to a.count
+            } else {
+                c.accesses += a.count
+                if (unattended) c.background += a.count
+                c.events += HourSummaryEvent(a.t, a.count, background = unattended)
+            }
+            val end = maxOf(a.t, a.end)
+            if (end > c.lastT) c.lastT = end
+        }
+
+        fun addCall(call: MingjiStore.Call, category: String) {
+            val c = cat(category)
+            val unattended = isUnattended(call.state, call.screen)
+            c.calls += call.count
+            if (unattended) c.background += call.count
+            c.events += HourSummaryEvent(call.t, call.count, background = unattended, call = true)
+            val end = maxOf(call.t, call.end)
+            if (end > c.lastT) c.lastT = end
+        }
+
+        val accesses: Int get() = cats.values.sumOf { it.accesses }
+        val denied: Int get() = cats.values.sumOf { it.denied }
+        val background: Int get() = cats.values.sumOf { it.background }
+        val calls: Int get() = cats.values.sumOf { it.calls }
+        val lastT: Long get() = cats.values.maxOfOrNull { it.lastT } ?: 0L
+
+        fun peakPairs(denied: Boolean): Map<String, List<Pair<Long, Int>>> =
+            cats.mapValues { (_, c) ->
+                if (denied) c.deniedEvents else c.events.map { it.t to it.count }
+            }
+
+        /** The non-denied records as log entries, enough for [SystemShare] to apply its slot rule. */
+        fun entries(key: AppKey): List<LogEntry> = cats.flatMap { (category, c) ->
+            c.events.map { e ->
+                val state = if (e.background) "bg" else "fg"
+                val screen = !e.background
+                val item = if (e.call) {
+                    TimelineItem.CallItem(MingjiStore.Call(e.t, e.t, key.uid, 0, null, "summary", category,
+                        e.count, state, screen), category)
+                } else {
+                    TimelineItem.AccessItem(MingjiStore.Access(e.t, e.t, "summary", key.uid, key.pkg, null,
+                        e.count, state, screen, 0, false, "live"), category, emptyList())
+                }
+                LogEntry(key, item)
+            }
+        }
+    }
+
+    private val hourSummaryLock = Any()
+
+    /**
+     * The summary read path: totals for notices and alerts come from the classified hourly table for
+     * complete hours inside the window, and from a raw classification only for the partial ends (or
+     * a window with no complete hour). It builds the same [Report.apps], attention, system slots and
+     * notice totals as a full report, with no timeline, groups or collection gaps.
+     */
+    private fun summaryReport(
+        from: Long, to: Long, names: DomainNames, connections: Map<AppKey, MutableList<MingjiStore.Connection>>,
+        trafficByKey: Map<AppKey, NetworkUsage.Traffic>, opCounts: Map<AppKey, List<MingjiStore.OpCount>>,
+        systemByKey: Map<AppKey, List<SystemCount>>
+    ): Report {
+        val buckets = summaryBuckets(from, to)
+        val apps = ArrayList<AppSummary>()
+        val seen = HashSet<AppKey>()
+        fun addApp(key: AppKey, bucket: SummaryBucket?) {
+            seen += key
+            val contacts = connections[key].orEmpty()
+            val nets = conversations(contacts, names)
+            val weights = bucket?.cats.orEmpty().mapValues { (_, c) -> c.accesses + c.denied + c.calls }
+            val categories = weights.entries.sortedWith(
+                compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }
+            ).map { it.key }
+            val last = maxOf(bucket?.lastT ?: 0L, contacts.maxOfOrNull { it.end } ?: 0L)
+            apps += AppSummary(
+                key = key,
+                accesses = bucket?.accesses ?: 0,
+                calls = bucket?.calls ?: 0,
+                categories = categories,
+                last = last.takeIf { it > 0 }
+                    ?: opCounts[key]?.maxOfOrNull { minOf(it.to, to) } ?: 0L,
+                background = bucket?.background ?: 0,
+                denied = bucket?.denied ?: 0,
+                destinations = nets.map { it.label }.toSet().size,
+                traffic = trafficByKey[key],
+                uploaded = nets.sumOf { it.connection.sent ?: 0L },
+                sentInBackground = nets.count { it.sentInBackground },
+                kind = kindOf(key),
+                groups = (categories + systemByKey[key].orEmpty().filter { !it.vendor }.map { it.category })
+                    .mapNotNull { rules.groupOf(it)?.id }.distinct(),
+                systemCounts = systemByKey[key].orEmpty(),
+                frequent = attentionRules?.let { r ->
+                    bucket?.let { peakEvents(it.peakPairs(denied = false), r, exclude = r.lowSensitivityCategories) }
+                },
+                frequentLow = attentionRules?.let { r ->
+                    bucket?.let { peakEvents(it.peakPairs(denied = false), r, only = r.lowSensitivityCategories) }
+                },
+                frequentDenied = attentionRules?.let { r -> bucket?.let { peakEvents(it.peakPairs(denied = true), r) } }
+            )
+        }
+        for ((key, bucket) in buckets) addApp(key, bucket)
+        for (key in connections.keys + trafficByKey.keys + systemByKey.keys) if (key !in seen) addApp(key, null)
+        val sorted = apps.sortedWith(compareByDescending<AppSummary> { it.sentInBackground }
+            .thenByDescending { it.background }
+            .thenByDescending { it.systemBackground }
+            .thenByDescending { it.accesses + it.calls }.thenByDescending { it.traffic?.total ?: 0L }
+            .thenBy { it.key.uid }.thenBy { it.key.pkg ?: "" })
+        val systemSlots = opCounts.flatMap { (key, rows) ->
+            rows.mapNotNull { r ->
+                val category = rules.categoryOf(r.op) ?: return@mapNotNull null
+                if (r.op in rules.activeOnlyOps || r.op in rules.callConfirmedOps) return@mapNotNull null
+                SystemSlot(r.from, r.to, key, category, r.fg + r.bg, r.bg).takeIf { it.count > 0 }
+            }
+        }
+        val routine = attentionRules?.routineKinds.orEmpty()
+        val routineKeys = sorted.filter { it.kind.id in routine }.map { it.key }.toSet()
+        val split = SplitAttention.of(attention(sorted), expectedOf())
+        // The notice adds what the system's own counts hold beyond the records in each slot, by the
+        // same rule the chart uses; the synthetic entries come from the hourly summary's events.
+        val extras = SystemShare.extras(
+            buckets.flatMap { (key, bucket) -> bucket.entries(key) },
+            systemSlots, from, to, routineKeys
+        )
+        val notice = NoticeSummary(
+            (sorted.sumOf { it.accesses + it.calls } + extras.sumOf { it.count }).toInt(),
+            (sorted.filter { it.kind.id !in routine }.sumOf { it.background } + extras.sumOf { it.background }).toInt()
+        )
+        return Report(
+            from, emptyList(), sorted, split.raised, emptyList(), categoryGroups(),
+            rules.groups.associate { it.id to it.icon }, routine, systemSlots,
+            ObservationQuality.NONE, split.expected, emptyList(), notice
+        )
+    }
+
+    private fun summaryBuckets(from: Long, to: Long): Map<AppKey, SummaryBucket> {
+        val hourMs = HourSummaryRow.HOUR_MS
+        val firstFull = if (Math.floorMod(from, hourMs) == 0L) from else HourSummaryRow.hourOf(from) + hourMs
+        val lastFullEnd = HourSummaryRow.hourOf(to)
+        val buckets = HashMap<AppKey, SummaryBucket>()
+        fun merge(source: Map<AppKey, SummaryBucket>) {
+            for ((key, b) in source) {
+                val target = buckets.getOrPut(key) { SummaryBucket() }
+                for ((category, c) in b.cats) {
+                    val tc = target.cats.getOrPut(category) { CatBucket() }
+                    tc.accesses += c.accesses; tc.denied += c.denied; tc.background += c.background
+                    tc.calls += c.calls; if (c.lastT > tc.lastT) tc.lastT = c.lastT
+                    tc.events += c.events; tc.deniedEvents += c.deniedEvents
+                }
+            }
+        }
+        if (firstFull < lastFullEnd) {
+            ensureHourSummaries(firstFull, lastFullEnd)
+            val cached = HashMap<AppKey, SummaryBucket>()
+            for (row in store.hourSummaryRows(firstFull, lastFullEnd)) {
+                cached.getOrPut(row.appKey) { SummaryBucket() }.add(row)
+            }
+            merge(cached)
+            val pad = HourSummaryRow.PAD_MS
+            if (from < firstFull) {
+                val contextTo = minOf(to, firstFull + pad)
+                merge(rawBuckets(from, firstFull, from, contextTo) { it >= from && it < firstFull })
+            }
+            if (lastFullEnd <= to) {
+                val contextFrom = maxOf(from, lastFullEnd - pad)
+                merge(rawBuckets(lastFullEnd, to, contextFrom, to) { it >= lastFullEnd && it <= to })
+            }
+        } else {
+            merge(rawBuckets(from, to, from, to) { it >= from && it <= to })
+        }
+        return buckets
+    }
+
+    /**
+     * Classifies raw rows in [contextFrom]..[contextTo] and keeps only records accepted by [keep]:
+     * context on either side of a partial hour keeps cross-boundary overlap and call matching intact.
+     */
+    private fun rawBuckets(
+        segmentFrom: Long, segmentTo: Long, contextFrom: Long, contextTo: Long, keep: (Long) -> Boolean
+    ): Map<AppKey, SummaryBucket> {
+        if (segmentFrom > segmentTo) return emptyMap()
+        val buckets = HashMap<AppKey, SummaryBucket>()
+        for (uid in store.uids(contextFrom, contextTo)) {
+            val data = classify(store.accesses(contextFrom, contextTo, uid), store.calls(contextFrom, contextTo, uid))
+            for ((access, category) in data.accesses) {
+                if (!keep(access.t)) continue
+                buckets.getOrPut(AppKey(access.uid, access.pkg)) { SummaryBucket() }.addAccess(access, category)
+            }
+            for ((call, category) in data.calls) {
+                if (!keep(call.t)) continue
+                buckets.getOrPut(callKey(call)) { SummaryBucket() }.addCall(call, category)
+            }
+        }
+        return buckets
+    }
+
+    /** Rebuilds any missing or dirty hour in [fromHour]..[toHour), after discarding a stale version. */
+    private fun ensureHourSummaries(fromHour: Long, toHour: Long) {
+        val version = HourSummaryRow.version(rules, store.exclusions, summarySalt())
+        synchronized(hourSummaryLock) {
+            if (store.hourSummaryVersion() != version) store.resetHourSummaries(version)
+            val built = store.hourSummaryBuiltHours(fromHour, toHour)
+            val dirty = store.hourSummaryDirtyHours(fromHour, toHour)
+            var hour = fromHour
+            while (hour < toHour) {
+                if (hour !in built || hour in dirty) store.replaceHourSummary(hour, computeHourRows(hour))
+                hour += HourSummaryRow.HOUR_MS
+            }
+        }
+    }
+
+    /** Classifies one hour with a small context on each side, keeping records whose start is inside it. */
+    private fun computeHourRows(hour: Long): List<HourSummaryRow> {
+        val end = hour + HourSummaryRow.HOUR_MS
+        val pad = HourSummaryRow.PAD_MS
+        val buckets = rawBuckets(hour, end - 1, hour - pad, end + pad) { it >= hour && it < end }
+        return buckets.flatMap { (key, bucket) ->
+            bucket.cats.map { (category, c) ->
+                HourSummaryRow(hour, key.uid, key.pkg.orEmpty(), category, c.accesses, c.denied, c.background,
+                    c.calls, c.lastT, c.events, c.deniedEvents)
+            }
+        }
     }
 
     /**
@@ -803,5 +1065,16 @@ class ReportBuilder(
                 busiestHour(category, list)?.takeIf { it.count >= rules.thresholdFor(category) }
             }.maxByOrNull { it.count.toDouble() / rules.thresholdFor(it.category) }
         }
+
+        /** The same peak rule applied to already classified (time, count) events per category. */
+        internal fun peakEvents(
+            events: Map<String, List<Pair<Long, Int>>>,
+            rules: AttentionRules,
+            exclude: Set<String> = emptySet(),
+            only: Set<String>? = null
+        ): Peak? = events.mapNotNull { (category, list) ->
+            if (category in exclude || (only != null && category !in only) || list.isEmpty()) return@mapNotNull null
+            busiestHour(category, list)?.takeIf { it.count >= rules.thresholdFor(category) }
+        }.maxByOrNull { it.count.toDouble() / rules.thresholdFor(it.category) }
     }
 }

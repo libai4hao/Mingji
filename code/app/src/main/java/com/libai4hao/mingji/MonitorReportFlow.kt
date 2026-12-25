@@ -73,7 +73,9 @@ internal class MonitorReportFlow(
         packagesOfUid = { uid -> owners.packagesOf(uid).filterNot { monitoringExclusions.value.hides(uid, it) } },
         persistentOf = appKinds::persistent,
         locationProviderOf = { pkg -> pkg != null && pkg in locationProviders },
-        expectedOf = expectations
+        expectedOf = expectations,
+        // Hours classified under another set of system location providers are rebuilt, as rules or exclusions change.
+        summarySalt = { locationProviders.sorted().joinToString(",") }
     )
 
     private class Built(val report: Report, val window: Pair<Long, Long>, val spans: List<LongRange>, val activity: Activity)

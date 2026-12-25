@@ -91,4 +91,19 @@ interface MingjiStorage {
     fun forEachAccess(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.Access) -> Unit)
     fun processStarts(from: Long, to: Long, uid: Int? = null): List<MingjiStore.ProcessStart>
     fun forEachProcessStart(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.ProcessStart) -> Unit)
+
+    /** Whether this store keeps classified hourly summaries for the summary read path. */
+    val supportsHourSummary: Boolean get() = false
+    /** The rule/exclusion version the cached hours were built under; null before the first build. */
+    fun hourSummaryVersion(): String? = null
+    /** Drops every cached hour and records [version] as the current one. */
+    fun resetHourSummaries(version: String) {}
+    /** Hours with at least one cached row or an explicit empty marker inside [fromHour]..[toHour). */
+    fun hourSummaryBuiltHours(fromHour: Long, toHour: Long): Set<Long> = emptySet()
+    /** Hours inside [fromHour]..[toHour) whose raw rows changed since their cached rows were built. */
+    fun hourSummaryDirtyHours(fromHour: Long, toHour: Long): Set<Long> = emptySet()
+    /** Cached rows for hours in [fromHour]..[toHour). */
+    fun hourSummaryRows(fromHour: Long, toHour: Long): List<HourSummaryRow> = emptyList()
+    /** Replaces one hour's rows and marks the hour built and clean. */
+    fun replaceHourSummary(hour: Long, rows: List<HourSummaryRow>) {}
 }

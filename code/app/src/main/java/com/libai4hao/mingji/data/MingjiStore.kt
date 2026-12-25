@@ -141,6 +141,25 @@ class MingjiStore(
         if (oldVersion == 16) addDailySystemColumns(db)
         if (oldVersion < 17) createDayCoverage(db)
         if (oldVersion < 18) addGapStretches(db)
+        if (oldVersion < 19) createHourSummaryTables(db)
+    }
+
+    /**
+     * v19: classified hourly totals for the summary read path (notices and alerts), a marker of
+     * which hours are built, dirty hours touched by later writes, and a small text meta table for
+     * the rule/exclusion version the cache was built under.
+     */
+    private fun createHourSummaryTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS hour_summary (
+                hour INTEGER NOT NULL, uid INTEGER NOT NULL, pkg TEXT NOT NULL, category TEXT NOT NULL,
+                accesses INTEGER NOT NULL, denied INTEGER NOT NULL, background INTEGER NOT NULL,
+                calls INTEGER NOT NULL, last_t INTEGER NOT NULL, events TEXT NOT NULL, denied_events TEXT NOT NULL,
+                PRIMARY KEY (hour, uid, pkg, category))"""
+        )
+        db.execSQL("CREATE TABLE IF NOT EXISTS hour_summary_built (hour INTEGER PRIMARY KEY)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS hour_dirty (hour INTEGER PRIMARY KEY)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS meta_text (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     }
 
     /** Months-long per-day totals, and a backfill of whatever access rows the 30-day detail still holds. */
@@ -626,6 +645,10 @@ class MingjiStore(
         try {
             for (table in listOf("access", "call", "connection", "dns", "process_start", "monitor_event")) {
                 db.delete(table, "t < CAST(? AS INTEGER)", args)
+            }
+            // An hour holding pruned rows no longer matches what it summed; drop it and its markers.
+            for (table in listOf("hour_summary", "hour_summary_built", "hour_dirty")) {
+                db.delete(table, "hour < CAST(? AS INTEGER)", args)
             }
             db.delete("op_history", "span_to <= CAST(? AS INTEGER)", args)
             db.delete("session", "end_t IS NOT NULL AND end_t < CAST(? AS INTEGER)", args)
@@ -1129,12 +1152,33 @@ class MingjiStore(
             put("count", a.count); put("state", a.state); put("screen", a.screen?.let { if (it) 1 else 0 })
             put("result", a.result); put("proxied", if (a.proxied) 1 else 0); put("source", a.source)
         }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
-        if (inserted) recordDaily(db, a.t, a.end, a.op, a.uid, a.pkg, a.count, a.state, a.screen, a.denied, a.source)
+        if (inserted) {
+            recordDaily(db, a.t, a.end, a.op, a.uid, a.pkg, a.count, a.state, a.screen, a.denied, a.source)
+            markHourDirty(db, a.t)
+        }
         return inserted
+    }
+
+    private fun markHourDirty(db: SQLiteDatabase, t: Long) {
+        db.insertWithOnConflict("hour_dirty", null, ContentValues().apply { put("hour", HourSummaryRow.hourOf(t)) },
+            SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    /** Marks the hour of the open session row that [closeSession] ends, so a summary rebuild sees its new end. */
+    private fun markOpenSessionHourDirty(
+        db: SQLiteDatabase, op: String, uid: Int, pkg: String?, attr: String?, end: Long
+    ) {
+        val args = arrayOf(op, uid.toString(), pkg.orEmpty(), attr.orEmpty(),
+            exclusions.resumedAt(uid, pkg, end).toString(), end.toString())
+        db.rawQuery(
+            """SELECT t FROM access WHERE source = 'active' AND op = ? AND uid = ? AND IFNULL(pkg, '') = ?
+                AND IFNULL(attr, '') = ? AND end_t = t AND t BETWEEN ? AND ? ORDER BY t DESC LIMIT 1""", args
+        ).use { c -> if (c.moveToFirst()) markHourDirty(db, c.getLong(0)) }
     }
 
     /** Closes the newest open session of the same operation and caller. */
     override fun closeSession(db: SQLiteDatabase, op: String, uid: Int, pkg: String?, attr: String?, end: Long) {
+        markOpenSessionHourDirty(db, op, uid, pkg, attr, end)
         db.execSQL(
             """UPDATE access SET end_t = ? WHERE rowid = (
                 SELECT rowid FROM access WHERE source = 'active' AND op = ? AND uid = ? AND pkg IS ? AND attr IS ?
@@ -1149,6 +1193,7 @@ class MingjiStore(
             put("iface", c.iface); put("method", c.method); put("count", c.count); put("state", c.state); put("thread", c.thread)
             put("screen", c.screen?.let { if (it) 1 else 0 })
         }, SQLiteDatabase.CONFLICT_IGNORE)
+        markHourDirty(db, c.t)
     }
 
     override fun calls(from: Long, to: Long, uid: Int?): List<Call> =
@@ -1257,6 +1302,77 @@ class MingjiStore(
         }
     }
 
+    override val supportsHourSummary: Boolean get() = true
+
+    override fun hourSummaryVersion(): String? = readableDatabase.rawQuery(
+        "SELECT value FROM meta_text WHERE key = ?", arrayOf(KEY_HOUR_SUMMARY_VERSION)
+    ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+    override fun resetHourSummaries(version: String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("hour_summary", null, null)
+            db.delete("hour_summary_built", null, null)
+            db.delete("hour_dirty", null, null)
+            db.insertWithOnConflict("meta_text", null, ContentValues().apply {
+                put("key", KEY_HOUR_SUMMARY_VERSION); put("value", version)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override fun hourSummaryBuiltHours(fromHour: Long, toHour: Long): Set<Long> =
+        readableDatabase.rawQuery(
+            "SELECT hour FROM hour_summary_built WHERE hour >= ? AND hour < ?", arrayOf(fromHour.toString(), toHour.toString())
+        ).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
+
+    override fun hourSummaryDirtyHours(fromHour: Long, toHour: Long): Set<Long> =
+        readableDatabase.rawQuery(
+            "SELECT hour FROM hour_dirty WHERE hour >= ? AND hour < ?", arrayOf(fromHour.toString(), toHour.toString())
+        ).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
+
+    override fun hourSummaryRows(fromHour: Long, toHour: Long): List<HourSummaryRow> =
+        readableDatabase.rawQuery(
+            """SELECT hour, uid, pkg, category, accesses, denied, background, calls, last_t, events, denied_events
+                FROM hour_summary WHERE hour >= ? AND hour < ? ORDER BY hour, uid, pkg, category""",
+            arrayOf(fromHour.toString(), toHour.toString())
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) add(
+                    HourSummaryRow(
+                        c.getLong(0), c.getInt(1), c.getString(2), c.getString(3), c.getInt(4), c.getInt(5),
+                        c.getInt(6), c.getInt(7), c.getLong(8), HourSummaryRow.decodeEvents(c.getString(9)),
+                        HourSummaryRow.decode(c.getString(10))
+                    )
+                )
+            }
+        }
+
+    override fun replaceHourSummary(hour: Long, rows: List<HourSummaryRow>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("hour_summary", "hour = ?", arrayOf(hour.toString()))
+            for (r in rows) {
+                db.insertWithOnConflict("hour_summary", null, ContentValues().apply {
+                    put("hour", r.hour); put("uid", r.uid); put("pkg", r.pkg); put("category", r.category)
+                    put("accesses", r.accesses); put("denied", r.denied); put("background", r.background)
+                    put("calls", r.calls); put("last_t", r.lastT)
+                    put("events", HourSummaryRow.encodeEvents(r.events)); put("denied_events", HourSummaryRow.encode(r.deniedEvents))
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.insertWithOnConflict("hour_summary_built", null, ContentValues().apply { put("hour", hour) },
+                SQLiteDatabase.CONFLICT_REPLACE)
+            db.delete("hour_dirty", "hour = ?", arrayOf(hour.toString()))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     /**
      * Whether the user's rules hide a row. A uid the monitor could not resolve names no app, so no
      * rule about an app can hide what was recorded under it.
@@ -1280,8 +1396,9 @@ class MingjiStore(
     private companion object {
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
-        const val VERSION = 18
+        const val VERSION = 19
         const val KEY_KEPT_DATABASE = "kept_database_notice"
+        const val KEY_HOUR_SUMMARY_VERSION = "hour_summary_version"
         /** Held while checking for, setting aside and opening the database: two helpers must not race. */
         private val databaseOpenLock = Any()
         /** Companions moved with the main file; the main file itself goes last. */

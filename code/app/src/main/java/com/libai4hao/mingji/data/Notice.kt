@@ -10,6 +10,7 @@ package com.libai4hao.mingji.data
 data class NoticeSummary(val accesses: Int, val background: Int) {
     companion object {
         fun of(report: Report, to: Long): NoticeSummary {
+            report.notice?.let { return it }
             val activity = Activity.of(report.timeline, report.attention, report.apps, report.from, to, emptyList(),
                 report.systemSlots, routineKinds = report.routineKinds)
             return NoticeSummary(activity.total, activity.backgroundTotal)
