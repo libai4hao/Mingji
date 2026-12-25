@@ -134,15 +134,15 @@ v17 新增，按本地日期记录观测覆盖，和 `daily_agg` 一样保留 18
 | 字段 | 含义 |
 |---|---|
 | `day` | 本机时区本地日历日，`YYYY-MM-DD` |
-| `covered_ms` | 当天监测实际覆盖的时长（各会话 `Coverage.compute` 的 `spans` 按日界切分累加，含休眠但探针存活的时间，不含中断） |
-| `calls_ms` | `covered_ms` 中采集档位开启调用追踪（`CollectionProfile.callTracing`）的时长：覆盖区间与 `profile` 通知分段的交集，档位规则同 `CollectionGaps.over`（没有更早 `profile` 通知时按 `full`） |
-| `bytes_ms` | `covered_ms` 中开启逐包字节（`CollectionProfile.packets`）的时长，口径同上 |
+| `covered_ms` | 当天监测实际覆盖的时长（各会话 `Coverage.compute` 的 `spans` 按日界切分累加，含休眠但探针存活的时间，不含中断）：即 `ObservationQuality` 里 `ACCESS` 源为 `OK` 的时长 |
+| `calls_ms` | `covered_ms` 中采集档位开启调用追踪（`CollectionProfile.callTracing`）的时长：`ObservationQuality` 里 `CALLS` 源为 `OK` 的时长（覆盖区间与 `profile` 通知分段求交；没有更早 `profile` 通知时按 `full`） |
+| `bytes_ms` | `covered_ms` 中开启逐包字节（`CollectionProfile.packets`）的时长：`ObservationQuality` 里 `BYTES` 源为 `OK` 的时长，口径同上 |
 | `trace_gaps` | 当天（按通知时间 `t` 的本地日）记下的 `trace` 通知条数：调用追踪断过几次；只有次数，没有时长 |
 | `proc_gaps` | 当天记下的 `proc` 通知条数：进程启动监听断过几次；只有次数 |
 | `lost_events` | 当天记下的 `lost` 通知里丢失的条数之和；通知时间在中间缺口时是缺口后首条事件的时间，尾部丢失/解密失败时是发现时刻，所以按“发现日”归日 |
 | `computed_at` | 这一行最近一次由汇总写入的时间 |
 
-- 计算：`DayCoverage.compute` 是纯函数，输入为保留的 `session`、一次读出的 `monitor_event`（自最早会话开始前 7.5 分钟至 `now` 或最晚结束）与该窗口前最近一条 `profile` 通知，输出各天一行；`MonitorReportFlow.summariseCoverage` 在每小时清理里调用。
+- 计算：`DayCoverage.compute` 是纯函数，输入为保留的 `session`、一次读出的 `monitor_event`（自最早会话开始前 7.5 分钟至 `now` 或最晚结束）与该窗口前最近一条 `profile` 通知，对整段作一次 `ObservationQuality` 观测质量推导（数据源 × 时间段 × 状态，不落表；`UNKNOWN` 的未知档位时段不计入 `calls_ms`/`bytes_ms`），再按本地日界切分三源 `OK` 时段，输出各天一行；`MonitorReportFlow.summariseCoverage` 在每小时清理里调用。
 - 写入规则（`DayCoverage.dueRows` + `MingjiStore.saveDayCoverage`）：`cutoffDay = dayOf(daysEndingToday(now, 30))`，即 30 天清理保留的最早一天（本地零点）。**晚于 `cutoffDay` 的日期**（明细仍在）每次都重算并覆盖（`INSERT OR REPLACE`），从第一个算出活动的日子到今天逐日写，没监测的日子写 0 行（表示“监测了 0 时长”，不是未知）；**不晚于 `cutoffDay` 的日期**已冻结：已有行不重算、不覆盖，没有行但现存记录还能算出活动的补插一次（`INSERT OR IGNORE`，长期没开 App、事件滞留探针缓冲而偏少），两者都没有的日期不写行（表示未知，不是 0）。`prune` 删的是 `t < cutoffDay 零点`，所以 `cutoffDay` 当天的通知其实完整，只有跨零点会话开始前最多 7.5 分钟的衔接通知可能已删，冻结它是保守做法。
 - 时机：在 `MonitorReportFlow.rebuild` 的每小时清理块里**先汇总、再 `prune` / `pruneDaily`**；汇总抛异常时本轮不删任何明细，只经 `note` 写进诊断日志（`diagnostics/monitor.txt`），`prunedAt` 照常推进，下小时重试（避免每几秒一次的重建都重复失败）。
 - 保留：与 `daily_agg` 同界（180 天），由 `pruneDaily` 一起按 `day < beforeDay` 删除。

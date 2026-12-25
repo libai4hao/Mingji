@@ -285,14 +285,16 @@ class LogExport(
             }
             appendLine("- Records: ${report.timeline.size} entries, ${report.apps.size} apps")
             appendLine()
-            if (report.collection.any) {
+            val callsMissing = report.collection.missing(ObservationQuality.Source.CALLS)
+            val bytesMissing = report.collection.missing(ObservationQuality.Source.BYTES)
+            if (callsMissing || bytesMissing) {
                 appendLine("## What the collection profile left out")
                 appendLine()
-                if (report.collection.callsMissing) {
+                if (callsMissing) {
                     appendLine("- Call tracing was off for part of this window: data seen only through Binder calls " +
                         "(device IDs, clipboard, the app list) is missing, and raw/calls.csv has no rows for that stretch.")
                 }
-                if (report.collection.bytesMissing) {
+                if (bytesMissing) {
                     appendLine("- Per-connection byte counts were off for part of this window: connections are still " +
                         "listed, but sent_bytes and received_bytes are empty for that stretch.")
                 }

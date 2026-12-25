@@ -120,23 +120,16 @@ object AfterAction {
         return active.values.sortedBy { it.t }
     }
 
-    /** The part of [spans] inside [from]..[to], summed. */
-    fun covered(spans: List<LongRange>, from: Long, to: Long): Long {
-        if (to <= from) return 0L
-        return spans.sumOf { span ->
-            val a = maxOf(span.first, from)
-            val b = minOf(span.last, to)
-            if (b > a) b - a else 0L
-        }
-    }
-
     /**
      * Compares one change at [change].t. [count] returns the records of [metric] in a window, from
-     * every source; [spans] are the stretches monitoring covered; [gaps] says when collection was off.
+     * every source; [quality] is how each source was watched over the windows compared (see
+     * [ObservationQuality]): time no monitoring session covered says nothing, and a source the
+     * profile left out — or whose collection cannot be told — over the window marks the comparison
+     * partial.
      */
     fun evaluate(
         key: AppKey, change: MingjiStore.UserAction, rules: EffectsRules,
-        spans: List<LongRange>, gaps: CollectionGaps, now: Long,
+        quality: ObservationQuality.Quality, now: Long,
         count: (metric: Metric, from: Long, to: Long) -> Tally
     ): Effect? {
         if (!change.ok) return null
@@ -146,8 +139,8 @@ object AfterAction {
         val beforeFrom = maxOf(0L, t - BEFORE_MS)
         val before = count(metric, beforeFrom, t)
         val after = count(metric, t, now)
-        val coveredBefore = covered(spans, beforeFrom, t)
-        val coveredAfter = covered(spans, t, now)
+        val coveredBefore = quality.watched(beforeFrom, t)
+        val coveredAfter = quality.watched(t, now)
         val elapsedAfter = (now - t).coerceAtLeast(0L)
         val afterPrimary = after.primary(rule.measure)
         val beforePrimary = before.primary(rule.measure)
@@ -163,8 +156,10 @@ object AfterAction {
             else -> Verdict.STILL
         }
         val partial = rule.partial ||
-            (rule.measure in setOf(EffectsRules.Measure.ACCESS, EffectsRules.Measure.ALL) && gaps.callsMissing) ||
-            (rule.measure in setOf(EffectsRules.Measure.NETWORK, EffectsRules.Measure.ALL) && gaps.bytesMissing)
+            (rule.measure in setOf(EffectsRules.Measure.ACCESS, EffectsRules.Measure.ALL) &&
+                (quality.missing(ObservationQuality.Source.CALLS) || quality.unsure(ObservationQuality.Source.CALLS))) ||
+            (rule.measure in setOf(EffectsRules.Measure.NETWORK, EffectsRules.Measure.ALL) &&
+                (quality.missing(ObservationQuality.Source.BYTES) || quality.unsure(ObservationQuality.Source.BYTES)))
         val target = when (metric) {
             is Metric.Access -> metric.category ?: metric.op
             else -> change.detail

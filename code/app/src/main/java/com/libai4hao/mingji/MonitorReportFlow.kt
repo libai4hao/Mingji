@@ -136,9 +136,10 @@ internal class MonitorReportFlow(
         range: Range, session: SessionView?, now: Long, sessions: List<MingjiStore.Session>, covers: Map<Long, Coverage.Result>
     ): Built {
         val window = window(session, now, range)
-        val report = builder.report(window.first, window.second, reuseGroups = true)
         val spans = sessions.filter { it.start < window.second && (it.end ?: now) > window.first }
             .flatMap { covers.getValue(it.id).spans }.sortedBy { it.first }
+        // The coverage is already worked out here for the chart: the report's observation quality reuses it.
+        val report = builder.report(window.first, window.second, reuseGroups = true, coverage = spans)
         val activity = Activity.of(report.timeline, report.attention, report.apps, window.first, window.second, spans,
             report.systemSlots, routineKinds = report.routineKinds)
         return Built(report, window, spans, activity)

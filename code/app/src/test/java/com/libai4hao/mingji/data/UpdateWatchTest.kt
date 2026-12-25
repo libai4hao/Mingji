@@ -22,6 +22,13 @@ class UpdateWatchTest {
     private fun captured(version: Long, permissions: List<String>, install: Long = 1_000L, updatedAt: Long = now) =
         UpdateWatch.Captured(pkg, version, install, updatedAt, permissions)
 
+    /** How the sources were watched over a window holding [spans], up to [now]. */
+    private fun watched(vararg spans: LongRange): ObservationQuality.Quality =
+        ObservationQuality.over(
+            spans.minOfOrNull { it.first } ?: (now - UpdateWatch.BEFORE_MS),
+            maxOf(now, spans.maxOfOrNull { it.last } ?: now), spans.toList(), null, emptyList()
+        )
+
     @Test
     fun theFirstSightOnlyWritesABaseline() {
         val (baseline, note) = UpdateWatch.diff(pkg, null, captured(10, listOf("a")), now)!!
@@ -58,7 +65,7 @@ class UpdateWatchTest {
     fun withoutCoverageOrRecordsBeforeTheUpdateNoNewBehaviorIsConcluded() {
         val store = FakeMingjiStorage()
         val note = MingjiStore.UpdateNote(pkg, 10, 11, now - day, emptyList(), now - day)
-        val span = listOf(now - 2 * day..now)
+        val span = watched(now - 2 * day..now)
         val none = UpdateWatch.observe(store, rules, uid, note, span, now)
         assertTrue(none.baselineInsufficient)
         assertTrue(none.newCategories.isEmpty())
@@ -66,7 +73,7 @@ class UpdateWatchTest {
         // Before the update there was no monitoring coverage, even though the record has rows both sides.
         store.accessRows += MingjiStore.Access(now - 10 * day, now - 10 * day, "android:camera", uid, pkg, null, 1, "top", true, 0, false, "appops")
         store.accessRows += MingjiStore.Access(now - hour, now - hour, "android:read_contacts", uid, pkg, null, 1, "bg", false, 0, false, "appops")
-        val uncovered = UpdateWatch.observe(store, rules, uid, note, listOf(now - day..now), now)
+        val uncovered = UpdateWatch.observe(store, rules, uid, note, watched(now - day..now), now)
         assertTrue(uncovered.baselineInsufficient)
     }
 
@@ -84,7 +91,7 @@ class UpdateWatchTest {
         store.lookupRows += MingjiStore.Lookup(updated + hour, updated + hour, uid, "old.example.com", 1, emptyList(), 0, 1)
         store.lookupRows += MingjiStore.Lookup(updated + 2 * hour, updated + 2 * hour, uid, "new.example.com", 1, emptyList(), 0, 1)
 
-        val observed = UpdateWatch.observe(store, rules, uid, note, listOf(installed..now), now)
+        val observed = UpdateWatch.observe(store, rules, uid, note, watched(installed..now), now)
         assertFalse(observed.baselineInsufficient)
         assertFalse(observed.downgrade)
         assertEquals(listOf("camera"), observed.newCategories)
@@ -95,7 +102,7 @@ class UpdateWatchTest {
 
         val noDns = UpdateWatch.observe(FakeMingjiStorage().apply {
             accessRows += store.accessRows.filter { it.op == "android:read_contacts" }
-        }, rules, uid, note, listOf(installed..now), now)
+        }, rules, uid, note, watched(installed..now), now)
         assertFalse(noDns.dnsRecordedAfter)
         assertTrue(noDns.newDomains.isEmpty())
 
@@ -103,7 +110,7 @@ class UpdateWatchTest {
         val beforeOnlyDns = UpdateWatch.observe(FakeMingjiStorage().apply {
             accessRows += store.accessRows.filter { it.op == "android:read_contacts" }
             lookupRows += MingjiStore.Lookup(updated - hour, updated - hour, uid, "old.example.com", 1, emptyList(), 0, 1)
-        }, rules, uid, note, listOf(installed..now), now)
+        }, rules, uid, note, watched(installed..now), now)
         assertFalse(beforeOnlyDns.dnsRecordedAfter)
         assertTrue(beforeOnlyDns.newDomains.isEmpty())
     }

@@ -5,9 +5,9 @@ package com.libai4hao.mingji
 
 import com.libai4hao.mingji.data.AccessRules
 import com.libai4hao.mingji.data.AttentionRules
-import com.libai4hao.mingji.data.CollectionGaps
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.NoticeSummary
+import com.libai4hao.mingji.data.ObservationQuality
 import com.libai4hao.mingji.data.Report
 import com.libai4hao.mingji.data.ReportBuilder
 import com.libai4hao.mingji.data.TimelineItem
@@ -120,7 +120,7 @@ class NoticeReportParityTest {
         assertFalse(summary.timeline.any { it.item is TimelineItem.ActionItem })
         assertTrue(summary.groups.isEmpty())
         assertTrue(summary.earlier.isEmpty())
-        assertEquals(CollectionGaps.NONE, summary.collection)
+        assertEquals(ObservationQuality.NONE, summary.collection)
     }
 
     @Test

@@ -1154,8 +1154,14 @@ class MonitorController(
             val now = System.currentTimeMillis()
             val notes = store.updateNotes(pkg).filter { it.updatedAt >= now - UPDATE_SHOW_MS && it.updatedAt <= now }
             if (notes.isEmpty()) return@runCatching emptyList()
+            // How each source was watched over every update's comparison window, from the sessions on
+            // record and the monitor's notes: the same model the report and after-changes read.
+            val from = (notes.minOf { it.updatedAt } - com.libai4hao.mingji.data.UpdateWatch.BEFORE_MS).coerceAtLeast(0L)
             val spans = reportFlow.coverages(store.sessions(), now).values.flatMap { it.spans }
-            notes.take(3).map { AppUpdate(it, com.libai4hao.mingji.data.UpdateWatch.observe(store, rules, key.uid, it, spans, now)) }
+            val quality = com.libai4hao.mingji.data.ObservationQuality.over(
+                from, now, spans, store.lastMonitorEvent(ProbeProtocol.COLLECTION_CHANGED, from), store.monitorEvents(from, now)
+            )
+            notes.take(3).map { AppUpdate(it, com.libai4hao.mingji.data.UpdateWatch.observe(store, rules, key.uid, it, quality, now)) }
         }.getOrElse {
             android.util.Log.w(TAG, "update changes failed", it)
             emptyList()
@@ -1349,12 +1355,12 @@ class MonitorController(
             if (active.isEmpty()) return@runCatching emptyList()
             val from = (active.minOf { it.t } - com.libai4hao.mingji.data.AfterAction.BEFORE_MS).coerceAtLeast(0L)
             val spans = reportFlow.coverages(store.sessions(), now).values.flatMap { it.spans }
-            val gaps = com.libai4hao.mingji.data.CollectionGaps.over(
-                from, now, store.lastMonitorEvent(ProbeProtocol.COLLECTION_CHANGED, from), store.monitorEvents(from - 1, now)
+            val quality = com.libai4hao.mingji.data.ObservationQuality.over(
+                from, now, spans, store.lastMonitorEvent(ProbeProtocol.COLLECTION_CHANGED, from), store.monitorEvents(from, now)
             )
             active.mapNotNull { change ->
                 com.libai4hao.mingji.data.AfterAction.evaluate(
-                    AppKey(change.uid, change.pkg), change, effectRules, spans, gaps, now
+                    AppKey(change.uid, change.pkg), change, effectRules, quality, now
                 ) { metric, a, b ->
                     com.libai4hao.mingji.data.AfterAction.count(store, rules, change.uid, metric, a, b)
                 }

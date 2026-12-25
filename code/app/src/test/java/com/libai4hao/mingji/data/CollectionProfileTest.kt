@@ -3,7 +3,6 @@
 
 package com.libai4hao.mingji.data
 
-import com.libai4hao.mingji.probe.ProbeProtocol
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -11,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The collection profiles: what the monitor is configured with, and what a report says they left out. */
+/** The collection profiles: what the monitor is configured with, and what each profile leaves out. */
 class CollectionProfileTest {
     private val rules = AccessRules(listOf(AccessRules.Category("contacts", listOf("read_contacts"), listOf("IContacts.*"), emptyList())))
 
@@ -53,47 +52,4 @@ class CollectionProfileTest {
         assertEquals(CollectionProfile.STANDARD, CollectionProfile.ofId("standard"))
     }
 
-    // what the report says was left out
-
-    private fun profileNote(t: Long, profile: CollectionProfile) =
-        MingjiStore.MonitorEvent(t, ProbeProtocol.COLLECTION_CHANGED, profile.id)
-
-    @Test fun aWindowWithNoNotesLeftNothingOut() {
-        val gaps = CollectionGaps.over(0L, 1_000L, before = null, events = emptyList())
-        assertEquals(CollectionGaps.NONE, gaps)
-        assertFalse(gaps.any)
     }
-
-    @Test fun aNoteBeforeTheWindowSetsWhatWasCollectedAtItsStart() {
-        val gaps = CollectionGaps.over(1_000L, 2_000L, before = profileNote(500L, CollectionProfile.SAVER), events = emptyList())
-        assertTrue(gaps.callsMissing)
-        assertTrue(gaps.bytesMissing)
-    }
-
-    @Test fun aSwitchInsideTheWindowMarksWhatWasLeftOutOverIt() {
-        // Full for the first half, standard (no per-connection bytes) for the second.
-        val gaps = CollectionGaps.over(0L, 1_000L, before = profileNote(-10L, CollectionProfile.FULL),
-            events = listOf(profileNote(500L, CollectionProfile.STANDARD)))
-        assertFalse(gaps.callsMissing)
-        assertTrue(gaps.bytesMissing)
-    }
-
-    @Test fun aSwitchToFullLaterStillMarksWhatTheStartLeftOut() {
-        val gaps = CollectionGaps.over(0L, 1_000L, before = profileNote(-10L, CollectionProfile.SAVER),
-            events = listOf(profileNote(500L, CollectionProfile.FULL)))
-        assertTrue(gaps.callsMissing)
-        assertTrue(gaps.bytesMissing)
-    }
-
-    @Test fun aNoteExactlyAtTheEndCoversNoTime() {
-        val gaps = CollectionGaps.over(0L, 1_000L, before = profileNote(-10L, CollectionProfile.FULL),
-            events = listOf(profileNote(1_000L, CollectionProfile.SAVER)))
-        assertEquals(CollectionGaps.NONE, gaps)
-    }
-
-    @Test fun otherNotesInTheWindowAreNotProfiles() {
-        val gaps = CollectionGaps.over(0L, 1_000L, before = profileNote(-10L, CollectionProfile.FULL),
-            events = listOf(MingjiStore.MonitorEvent(500L, "alive", null), MingjiStore.MonitorEvent(600L, ProbeProtocol.TRACE_GAP, "trace read")))
-        assertEquals(CollectionGaps.NONE, gaps)
-    }
-}

@@ -3,6 +3,7 @@
 
 package com.libai4hao.mingji.data
 
+import com.libai4hao.mingji.probe.ProbeProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -81,14 +82,6 @@ class AfterActionTest {
     }
 
     @Test
-    fun coverageIsThePartOfEachSpanInsideTheWindow() {
-        val spans = listOf(0L..10L, 20L..30L, 100L..200L)
-        assertEquals(10L + 10L, AfterAction.covered(spans, 0L, 31L))
-        assertEquals(5L + 5L, AfterAction.covered(spans, 5L, 25L))
-        assertEquals(0L, AfterAction.covered(spans, 50L, 60L))
-    }
-
-    @Test
     fun aPermissionChangeIsObservedByItsCategoryAndAnUnlistedOneByAllAccesses() {
         val camera = AfterAction.metric(change(0, "permissionOff", "android.permission.CAMERA"), rules)
         assertEquals(AfterAction.Metric.Access(category = "camera", all = false), camera)
@@ -103,11 +96,22 @@ class AfterActionTest {
 
     private val t = 10 * 86_400_000L
 
+    /** How the sources were watched over a window holding [spans]; a profile note decides what was collected. */
+    private fun qualityOf(
+        spans: List<LongRange>,
+        before: MingjiStore.MonitorEvent? = null,
+        notes: List<MingjiStore.MonitorEvent> = emptyList()
+    ): ObservationQuality.Quality {
+        val from = spans.minOfOrNull { it.first } ?: 0L
+        val to = spans.maxOfOrNull { it.last } ?: 0L
+        return ObservationQuality.over(minOf(from, before?.t ?: from), to, spans, before, notes)
+    }
+
     private fun evaluate(
         now: Long, spans: List<LongRange>, before: AfterAction.Tally, after: AfterAction.Tally,
         change: MingjiStore.UserAction = change(t, "permissionOff", "android.permission.CAMERA"),
-        gaps: CollectionGaps = CollectionGaps.NONE
-    ): AfterAction.Effect? = AfterAction.evaluate(key, change, rules, spans, gaps, now) { _, from, to ->
+        quality: ObservationQuality.Quality = qualityOf(spans)
+    ): AfterAction.Effect? = AfterAction.evaluate(key, change, rules, quality, now) { _, from, to ->
         if (to <= t) before else after
     }
 
@@ -165,9 +169,26 @@ class AfterActionTest {
             change(t, "opOff", "RUN_IN_BACKGROUND"))!!
         assertTrue(op.partial)
 
+        // Call tracing off under the profile while the monitor was watching marks the comparison partial.
+        val profile = MingjiStore.MonitorEvent(t - day - 1, ProbeProtocol.COLLECTION_CHANGED, CollectionProfile.SAVER.id)
         val gaps = evaluate(t + 2 * day, spans, AfterAction.Tally(total = 4), AfterAction.Tally(),
-            gaps = CollectionGaps(callsMissing = true))!!
+            quality = qualityOf(spans, before = profile))!!
         assertTrue(gaps.partial)
         assertFalse(evaluate(t + 2 * day, spans, AfterAction.Tally(total = 4), AfterAction.Tally())!!.partial)
+
+        // A profile this build does not know leaves collection unsure: partial too, never taken as complete.
+        val unknown = MingjiStore.MonitorEvent(t - day - 1, ProbeProtocol.COLLECTION_CHANGED, "battery")
+        val unsure = evaluate(t + 2 * day, spans, AfterAction.Tally(total = 4), AfterAction.Tally(),
+            quality = qualityOf(spans, before = unknown))!!
+        assertTrue(unsure.partial)
+
+        // A profile left out calls only after monitoring had stopped: nothing was being watched there, so
+        // the profile left nothing out and the comparison is not partial on that account.
+        val afterStop = ObservationQuality.over(t - day - 1, t + 2 * day, listOf(t - day..t),
+            MingjiStore.MonitorEvent(t - day - 1, ProbeProtocol.COLLECTION_CHANGED, CollectionProfile.FULL.id),
+            listOf(MingjiStore.MonitorEvent(t + hour, ProbeProtocol.COLLECTION_CHANGED, CollectionProfile.SAVER.id)))
+        assertFalse(afterStop.leftOut)
+        assertFalse(evaluate(t + 2 * day, listOf(t - day..t), AfterAction.Tally(total = 4), AfterAction.Tally(),
+            quality = afterStop)!!.partial)
     }
 }

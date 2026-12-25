@@ -115,8 +115,8 @@ class Report(
     val routineKinds: Set<String> = emptySet(),
     /** The system's long-term counts over the window, slot by slot, for kinds of data Mingji can name. */
     val systemSlots: List<SystemSlot> = emptyList(),
-    /** Which kinds of data the collection profile in effect over the window left out. */
-    val collection: CollectionGaps = CollectionGaps.NONE,
+    /** How each source of observation was watched over the window (see [ObservationQuality]); a summary-only report leaves it [ObservationQuality.NONE]. */
+    val collection: ObservationQuality.Quality = ObservationQuality.NONE,
     /** Apps behind attention items the user marked as matching expectations: shown apart, never counted as raised. */
     val expected: List<Attention> = emptyList(),
     /**
@@ -380,9 +380,13 @@ class ReportBuilder(
      * [Report.timeline] of the unmerged records. Category totals, groups, user actions, collection
      * gaps, the trend and the group cache are left out, and the timeline is not sorted: the notice
      * figures and alerts are identical to a full report's, but the result is not for display as a
-     * report.
+     * report. [coverage] are the stretches the monitor ran inside the window, when the caller has
+     * already worked them out from the sessions on record; null reads them here.
      */
-    fun report(from: Long, to: Long, reuseGroups: Boolean = false, summaryOnly: Boolean = false): Report {
+    fun report(
+        from: Long, to: Long, reuseGroups: Boolean = false, summaryOnly: Boolean = false,
+        coverage: List<LongRange>? = null
+    ): Report {
         // Interactive ranges may overlap. Two snapshots cover the selected range and the running session.
         // Exports and notification-only reports do not need to retain their raw grouping inputs.
         val previous = if (reuseGroups && !summaryOnly) synchronized(groupedByWindow) { groupedByWindow[from] }.orEmpty() else emptyMap()
@@ -491,18 +495,33 @@ class ReportBuilder(
                 SystemSlot(r.from, r.to, key, category, r.fg + r.bg, r.bg).takeIf { it.count > 0 }
             }
         }
-        // Which data the collection profile in effect left out over this window, from the notes the
-        // app wrote when a profile took effect and when a session opened. Only the overview and the
-        // call chart read this; a summary-only report skips both queries.
-        val collection = if (summaryOnly) CollectionGaps.NONE else CollectionGaps.over(from, to,
+        // How each source was watched over this window: where sessions covered it, against the
+        // collection notes. Only the overview and the call chart read it; a summary-only report
+        // skips the queries it needs.
+        val collection = if (summaryOnly) ObservationQuality.NONE else ObservationQuality.over(
+            from, to, coverage ?: watchedWithin(from, to),
             store.lastMonitorEvent(com.libai4hao.mingji.probe.ProbeProtocol.COLLECTION_CHANGED, from),
-            store.monitorEvents(from, to))
+            store.monitorEvents(from, to)
+        )
         // Marked items keep their records and their place in rankings; only the raised list leaves them out.
         val marked = expectedOf()
         val split = SplitAttention.of(attention(sorted), marked)
         return Report(from, groups, sorted, split.raised, timeline, categoryGroups(), rules.groups.associate { it.id to it.icon },
             attentionRules?.routineKinds.orEmpty(), systemSlots, collection, split.expected,
             if (summaryOnly) emptyList() else earlier(from))
+    }
+
+    /**
+     * The stretches the monitor ran inside [from]..[to], from the sessions on record and their
+     * notes: the coverage [ObservationQuality] is told about when the caller has not handed it over.
+     */
+    private fun watchedWithin(from: Long, to: Long): List<LongRange> {
+        val overlapping = store.sessions().filter { it.start < to && (it.end ?: to) > from }
+        if (overlapping.isEmpty()) return emptyList()
+        return overlapping.flatMap { session ->
+            Coverage.compute(session.start, session.end,
+                store.monitorEvents(session.start - Coverage.MAX_GAP_MS, session.end ?: to), to).spans
+        }
     }
 
     fun detail(key: AppKey, from: Long, to: Long): AppDetail {

@@ -15,9 +15,13 @@ import java.util.TreeMap
  * [DailyAgg]: how long the monitor covered each day, how much of that time call tracing and
  * per-connection byte counting were on, and how many collection gaps were noted that day.
  *
- * A day's numbers come from its notes, which are pruned after 30 days, so they cannot be worked out
- * again later. [compute] is pure and works on the notes as they are; [dueRows] decides what one pass
- * may write over and what must be left alone.
+ * How a stretch of the record is told apart — monitored or not, which source was collected under the
+ * profile in effect — is [ObservationQuality]'s answer, walked once over the whole span the sessions
+ * reach and then cut at local midnights: covered time is the model's ACCESS source, call tracing and
+ * byte counting its CALLS and BYTES sources where [ObservationQuality.Status.OK]. A day's numbers
+ * come from its notes, which are pruned after 30 days, so they cannot be worked out again later;
+ * [compute] is pure and works on the notes as they are, and [dueRows] decides what one pass may
+ * write over and what must be left alone.
  */
 object DayCoverage {
     /** Kept as long as the daily totals it is read with; [MingjiStorage.pruneDaily] drops both. */
@@ -27,9 +31,6 @@ object DayCoverage {
         val day: String, val coveredMs: Long, val callsMs: Long, val bytesMs: Long,
         val traceGaps: Int, val procGaps: Int, val lostEvents: Long, val computedAt: Long
     )
-
-    /** One stretch of a session over which the same collection profile was in effect. */
-    private class Segment(val from: Long, val to: Long, val profile: CollectionProfile)
 
     private class Acc {
         var covered = 0L
@@ -57,42 +58,36 @@ object DayCoverage {
         zone: ZoneId = ZoneId.systemDefault(),
         computedAt: Long = now
     ): List<Row> {
+        if (sessions.isEmpty()) return emptyList()
         val sorted = events.sortedBy { it.t }
-        val notes = sorted.filter { it.state == ProbeProtocol.COLLECTION_CHANGED }
+        val firstStart = sessions.minOf { it.start }
+        val lastEnd = sessions.maxOf { it.end ?: now }
+        if (lastEnd <= firstStart) return emptyList()
+        val coverage = sessions.filter { (it.end ?: now) > it.start }.flatMap { coverageFrom(it, now, sorted).spans }
+        // The collection note in effect at the first start: the latest one among the notes read, else
+        // the one looked up before them.
+        val before = sorted.lastOrNull { it.state == ProbeProtocol.COLLECTION_CHANGED && it.t <= firstStart } ?: profileBefore
+        val quality = ObservationQuality.over(firstStart, lastEnd, coverage, before, sorted)
         val days = TreeMap<String, Acc>()
         fun of(day: String) = days.getOrPut(day) { Acc() }
-        for (s in sessions) {
-            val until = s.end ?: now
-            if (until <= s.start) continue
-            val result = coverageFrom(s, now, sorted)
-            val segments = profileSegments(s.start, until, profileBefore, notes)
-            for (span in result.spans) {
-                val a = span.first
-                val b = span.last
-                if (b <= a) continue
-                forEachDaySlice(a, b, zone) { day, from, to -> of(day).covered += to - from }
-                for (seg in segments) {
-                    if (!seg.profile.callTracing && !seg.profile.packets) continue
-                    val i = maxOf(a, seg.from)
-                    val j = minOf(b, seg.to)
-                    if (j <= i) continue
-                    forEachDaySlice(i, j, zone) { day, from, to ->
-                        val acc = of(day)
-                        if (seg.profile.callTracing) acc.calls += to - from
-                        if (seg.profile.packets) acc.bytes += to - from
-                    }
-                }
+        for (span in quality.spans) {
+            if (span.status != ObservationQuality.Status.OK) continue
+            when (span.source) {
+                ObservationQuality.Source.ACCESS ->
+                    forEachDaySlice(span.from, span.to, zone) { day, from, to -> of(day).covered += to - from }
+                ObservationQuality.Source.CALLS ->
+                    forEachDaySlice(span.from, span.to, zone) { day, from, to -> of(day).calls += to - from }
+                ObservationQuality.Source.BYTES ->
+                    forEachDaySlice(span.from, span.to, zone) { day, from, to -> of(day).bytes += to - from }
+                else -> {}
             }
         }
-        val firstStart = sessions.minOfOrNull { it.start }
-        if (firstStart != null) {
-            for (e in sorted) {
-                if (e.t < firstStart) continue
-                when (e.state) {
-                    ProbeProtocol.TRACE_GAP -> of(DailyAgg.dayOf(e.t, zone)).traceGaps++
-                    ProbeProtocol.PROC_GAP -> of(DailyAgg.dayOf(e.t, zone)).procGaps++
-                    "lost" -> of(DailyAgg.dayOf(e.t, zone)).lost += e.reason?.toLongOrNull() ?: 0L
-                }
+        for (e in sorted) {
+            if (e.t < firstStart) continue
+            when (e.state) {
+                ProbeProtocol.TRACE_GAP -> of(DailyAgg.dayOf(e.t, zone)).traceGaps++
+                ProbeProtocol.PROC_GAP -> of(DailyAgg.dayOf(e.t, zone)).procGaps++
+                "lost" -> of(DailyAgg.dayOf(e.t, zone)).lost += e.reason?.toLongOrNull() ?: 0L
             }
         }
         return days.map { (day, acc) ->
@@ -125,33 +120,6 @@ object DayCoverage {
             }
             date = date.plusDays(1)
         }
-        return out
-    }
-
-    /**
-     * The collection profile in effect over [from]..[to]: [before] is the last collection note at or
-     * before the span the notes were read for, [notes] the collection notes in time order. A note at
-     * or before [from] applies from [from]; one at exactly [to] starts its own stretch at [to] and
-     * covers no time here.
-     */
-    private fun profileSegments(
-        from: Long, to: Long, before: MingjiStore.MonitorEvent?, notes: List<MingjiStore.MonitorEvent>
-    ): List<Segment> {
-        if (to <= from) return emptyList()
-        var profile = CollectionProfile.ofId(before?.takeIf { it.state == ProbeProtocol.COLLECTION_CHANGED }?.reason)
-        var cursor = from
-        val out = ArrayList<Segment>()
-        for (e in notes) {
-            if (e.t > to) break
-            if (e.t <= from) {
-                profile = CollectionProfile.ofId(e.reason)
-                continue
-            }
-            if (e.t > cursor) out += Segment(cursor, e.t, profile)
-            profile = CollectionProfile.ofId(e.reason)
-            cursor = e.t
-        }
-        if (to > cursor) out += Segment(cursor, to, profile)
         return out
     }
 

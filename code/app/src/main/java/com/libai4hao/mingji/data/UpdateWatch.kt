@@ -88,12 +88,19 @@ object UpdateWatch {
     private fun unattended(state: String?, screen: Boolean?): Boolean =
         screen == false || state in setOf("fgsvc", "bg", "cch", "gone")
 
-    /** What was newly seen after [note]'s update, from the stored records of [uid] around it. */
-    fun observe(store: MingjiStorage, rules: AccessRules, uid: Int, note: MingjiStore.UpdateNote, spans: List<LongRange>, now: Long): Observed {
+    /**
+     * What was newly seen after [note]'s update, from the stored records of [uid] around it.
+     * [quality] is how each source was watched over a window holding the whole comparison (see
+     * [ObservationQuality]); a stretch no monitoring session covered says nothing was observed there.
+     */
+    fun observe(
+        store: MingjiStorage, rules: AccessRules, uid: Int, note: MingjiStore.UpdateNote,
+        quality: ObservationQuality.Quality, now: Long
+    ): Observed {
         val t = note.updatedAt
         val beforeFrom = (t - BEFORE_MS).coerceAtLeast(0L)
-        val beforeCovered = AfterAction.covered(spans, beforeFrom, t)
-        val afterCovered = AfterAction.covered(spans, t, now)
+        val beforeCovered = quality.watched(beforeFrom, t)
+        val afterCovered = quality.watched(t, now)
 
         fun categories(from: Long, to: Long, backgroundOnly: Boolean): Set<String> {
             val set = LinkedHashSet<String>()

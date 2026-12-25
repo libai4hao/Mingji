@@ -50,7 +50,8 @@ import com.libai4hao.mingji.MonitorController.Busy
 import com.libai4hao.mingji.R
 import com.libai4hao.mingji.allowsEndAnyway
 import com.libai4hao.mingji.data.Capability
-import com.libai4hao.mingji.data.CollectionGaps
+import com.libai4hao.mingji.data.ObservationQuality
+import com.libai4hao.mingji.data.ObservationQuality.Source
 import com.libai4hao.mingji.ui.theme.AppShapes
 import com.libai4hao.mingji.ui.theme.Ink
 import com.libai4hao.mingji.ui.theme.StatusWarning
@@ -244,19 +245,23 @@ internal fun CapabilityDialog(report: Capability.Report, onClose: () -> Unit) {
 
 /**
  * Says which kinds of data a collection profile in effect over the shown period did not collect,
- * so an empty calls list or empty byte counts are not read as nothing having happened.
+ * so an empty calls list or empty byte counts are not read as nothing having happened: the
+ * [ObservationQuality.Quality] of the window tells where call tracing or byte counting was left out
+ * while the monitor was watching.
  */
 @Composable
-internal fun CollectionNotice(gaps: CollectionGaps, modifier: Modifier = Modifier) {
-    if (!gaps.any) return
+internal fun CollectionNotice(quality: ObservationQuality.Quality, modifier: Modifier = Modifier) {
+    val calls = quality.missing(Source.CALLS)
+    val bytes = quality.missing(Source.BYTES)
+    if (!calls && !bytes) return
     Surface(shape = AppShapes.Card, color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            if (gaps.callsMissing) {
+            if (calls) {
                 Text(stringResource(R.string.collection_note_calls), style = MaterialTheme.typography.bodySmall, color = Ink.secondary)
             }
-            if (gaps.bytesMissing) {
+            if (bytes) {
                 Text(stringResource(R.string.collection_note_bytes), style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
-                    modifier = Modifier.padding(top = if (gaps.callsMissing) 6.dp else 0.dp))
+                    modifier = Modifier.padding(top = if (calls) 6.dp else 0.dp))
             }
         }
     }
