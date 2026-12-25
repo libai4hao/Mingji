@@ -140,6 +140,7 @@ class MingjiStore(
         // columns with the table itself in createDailyAgg, so only exactly v16 takes this step.
         if (oldVersion == 16) addDailySystemColumns(db)
         if (oldVersion < 17) createDayCoverage(db)
+        if (oldVersion < 18) addGapStretches(db)
     }
 
     /** Months-long per-day totals, and a backfill of whatever access rows the 30-day detail still holds. */
@@ -200,6 +201,17 @@ class MingjiStore(
                 bytes_ms INTEGER NOT NULL, trace_gaps INTEGER NOT NULL, proc_gaps INTEGER NOT NULL,
                 lost_events INTEGER NOT NULL, computed_at INTEGER NOT NULL)"""
         )
+    }
+
+    /**
+     * v18: a gap note may carry the stretch it covers (`monitor_event.until_t`, null for a break
+     * whose stretch is not known), and the daily table how long call tracing was broken inside
+     * covered time (`day_coverage.calls_gap_ms`, zero for rows worked out before). Older rows keep
+     * their meaning: a null stretch is a break counted apart, a missing duration is zero.
+     */
+    private fun addGapStretches(db: SQLiteDatabase) {
+        addColumn(db, "monitor_event", "until_t", "INTEGER")
+        addColumn(db, "day_coverage", "calls_gap_ms", "INTEGER NOT NULL DEFAULT 0")
     }
 
     /**
@@ -310,13 +322,13 @@ class MingjiStore(
 
     override fun dayCoverage(fromDay: String, toDay: String): List<DayCoverage.Row> =
         readableDatabase.rawQuery(
-            "SELECT day, covered_ms, calls_ms, bytes_ms, trace_gaps, proc_gaps, lost_events, computed_at " +
+            "SELECT day, covered_ms, calls_ms, bytes_ms, calls_gap_ms, trace_gaps, proc_gaps, lost_events, computed_at " +
                 "FROM day_coverage WHERE day >= ? AND day <= ? ORDER BY day", arrayOf(fromDay, toDay)
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
-                    add(DayCoverage.Row(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getInt(4),
-                        c.getInt(5), c.getLong(6), c.getLong(7)))
+                    add(DayCoverage.Row(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getLong(4), c.getInt(5),
+                        c.getInt(6), c.getLong(7), c.getLong(8)))
                 }
             }
         }
@@ -338,9 +350,10 @@ class MingjiStore(
             for (r in rows) {
                 val verb = if (r.day > frozenThrough) "INSERT OR REPLACE" else "INSERT OR IGNORE"
                 execSQL(
-                    "$verb INTO day_coverage (day, covered_ms, calls_ms, bytes_ms, trace_gaps, proc_gaps, lost_events, computed_at) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    arrayOf<Any>(r.day, r.coveredMs, r.callsMs, r.bytesMs, r.traceGaps, r.procGaps, r.lostEvents, r.computedAt)
+                    "$verb INTO day_coverage (day, covered_ms, calls_ms, bytes_ms, calls_gap_ms, trace_gaps, proc_gaps, lost_events, " +
+                        "computed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any>(r.day, r.coveredMs, r.callsMs, r.bytesMs, r.callsGapMs, r.traceGaps, r.procGaps, r.lostEvents,
+                        r.computedAt)
                 )
             }
         }
@@ -959,8 +972,12 @@ class MingjiStore(
      */
     data class Session(val id: Long, val start: Long, val end: Long?)
 
-    /** start, alive or stop from the monitor; lost marks spooled events dropped before the app read them. */
-    data class MonitorEvent(val t: Long, val state: String, val reason: String?)
+    /**
+     * start, alive or stop from the monitor; lost marks spooled events dropped before the app read
+     * them. [until] is the end of the stretch a gap note covers (`trace` and `proc`, protocol 42),
+     * null for a note that marks a single moment or a break whose stretch is not known.
+     */
+    data class MonitorEvent(val t: Long, val state: String, val reason: String?, val until: Long? = null)
 
     override fun startSession(t: Long): Long = writableDatabase.insert("session", null, ContentValues().apply { put("start_t", t) })
 
@@ -977,7 +994,7 @@ class MingjiStore(
 
     override fun insertMonitorEvent(db: SQLiteDatabase, e: MonitorEvent): Long =
         db.insertWithOnConflict("monitor_event", null, ContentValues().apply {
-            put("t", e.t); put("state", e.state); put("reason", e.reason)
+            put("t", e.t); put("state", e.state); put("reason", e.reason); put("until_t", e.until)
         }, SQLiteDatabase.CONFLICT_IGNORE)
 
     override fun monitorEvents(from: Long, to: Long): List<MonitorEvent> =
@@ -986,16 +1003,18 @@ class MingjiStore(
     /** The newest note in [state] at or before [atOrBefore], by its time; the row read for a collection profile in effect. */
     override fun lastMonitorEvent(state: String, atOrBefore: Long): MonitorEvent? =
         readableDatabase.rawQuery(
-            "SELECT t, state, reason FROM monitor_event WHERE state = ? AND t <= ? ORDER BY t DESC LIMIT 1",
+            "SELECT t, state, reason, until_t FROM monitor_event WHERE state = ? AND t <= ? ORDER BY t DESC LIMIT 1",
             arrayOf(state, atOrBefore.toString())
-        ).use { c -> if (c.moveToFirst()) MonitorEvent(c.getLong(0), c.getString(1), c.getString(2)) else null }
+        ).use { c ->
+            if (c.moveToFirst()) MonitorEvent(c.getLong(0), c.getString(1), c.getString(2), if (c.isNull(3)) null else c.getLong(3)) else null
+        }
 
     /** The notes [monitorEvents] returns, one row at a time. */
     override fun forEachMonitorEvent(from: Long, to: Long, each: (MonitorEvent) -> Unit) {
         readableDatabase.rawQuery(
-            "SELECT t, state, reason FROM monitor_event WHERE t >= ? AND t <= ? ORDER BY t", arrayOf(from.toString(), to.toString())
+            "SELECT t, state, reason, until_t FROM monitor_event WHERE t >= ? AND t <= ? ORDER BY t", arrayOf(from.toString(), to.toString())
         ).use { c ->
-            while (c.moveToNext()) each(MonitorEvent(c.getLong(0), c.getString(1), c.getString(2)))
+            while (c.moveToNext()) each(MonitorEvent(c.getLong(0), c.getString(1), c.getString(2), if (c.isNull(3)) null else c.getLong(3)))
         }
     }
 
@@ -1261,7 +1280,7 @@ class MingjiStore(
     private companion object {
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
-        const val VERSION = 17
+        const val VERSION = 18
         const val KEY_KEPT_DATABASE = "kept_database_notice"
         /** Held while checking for, setting aside and opening the database: two helpers must not race. */
         private val databaseOpenLock = Any()

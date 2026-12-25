@@ -22,6 +22,7 @@ import java.util.Random
 class ObservationQualityTest {
     private fun profile(t: Long, id: String) = MingjiStore.MonitorEvent(t, ProbeProtocol.COLLECTION_CHANGED, id)
     private fun note(t: Long, state: String, reason: String? = null) = MingjiStore.MonitorEvent(t, state, reason)
+    private fun gap(t: Long, until: Long, state: String, reason: String? = null) = MingjiStore.MonitorEvent(t, state, reason, until)
 
     private fun over(
         from: Long, to: Long, coverage: List<LongRange>,
@@ -208,6 +209,99 @@ class ObservationQualityTest {
         assertEquals(0L, q.watched(350, 450))
         assertEquals(0L, q.watched(500, 500))
         assertEquals(0L, q.watched(700, 600))
+    }
+
+    @Test
+    fun aBreakWithItsStretchIsAGapOverThatStretchForTheSourcesItTakesWithIt() {
+        // A trace that was not recorded loses the calls and the packet bytes; a process-start watch that
+        // broke loses the starts; the access records and connection table are not touched by either.
+        val notes = listOf(
+            gap(200, 400, ProbeProtocol.TRACE_GAP, "trace read"),
+            gap(700, 800, ProbeProtocol.PROC_GAP, "event log ended")
+        )
+        val q = over(0, 1_000, listOf(0L..1_000L), null, notes)
+        for (source in listOf(Source.CALLS, Source.BYTES)) assertEquals(listOf(
+            Span(source, 0, 200, Status.OK), Span(source, 200, 400, Status.GAP), Span(source, 400, 1_000, Status.OK)
+        ), of(q, source))
+        assertEquals(listOf(
+            Span(Source.PROCESS_STARTS, 0, 700, Status.OK), Span(Source.PROCESS_STARTS, 700, 800, Status.GAP),
+            Span(Source.PROCESS_STARTS, 800, 1_000, Status.OK)
+        ), of(q, Source.PROCESS_STARTS))
+        for (source in listOf(Source.ACCESS, Source.CONNECTIONS)) {
+            assertEquals(listOf(Span(source, 0, 1_000, Status.OK)), of(q, source))
+        }
+        assertTiles(q, 0, 1_000)
+        assertTrue(q.missing(Source.CALLS))
+        assertTrue(q.missing(Source.BYTES))
+        assertTrue(q.leftOut)
+        assertTrue(q.missing(Source.PROCESS_STARTS))
+        assertEquals(listOf(200L..400L), q.traceGapSpans)
+        // The notes still count, as before.
+        assertEquals(1, q.traceGaps)
+        assertEquals(1, q.procGaps)
+        assertEquals(1_000L, q.watched(0, 1_000))
+    }
+
+    @Test
+    fun breaksAreCutByTheWindowAndCountOnlyWhileTracingWasOn() {
+        // A break that starts before the window, one that runs past it, one under saver (tracing off
+        // on purpose) and one in unmonitored time: only the stretches with tracing on are gap time.
+        val notes = listOf(
+            gap(-100, 100, ProbeProtocol.TRACE_GAP, "trace read"),
+            gap(850, 1_400, ProbeProtocol.TRACE_GAP, "trace read"),
+            gap(200, 300, ProbeProtocol.TRACE_GAP, "trace gap"),     // under saver
+            gap(650, 700, ProbeProtocol.TRACE_GAP, "trace start"),   // under full, inside watched time
+            gap(920, 980, ProbeProtocol.TRACE_GAP, "trace read")     // after monitoring stopped
+        )
+        val q = over(0, 1_000, listOf(0L..900L), profile(-10, "saver"),
+            notes + listOf(profile(600, "full")))
+        // Under saver calls and bytes are left out anyway; from 600 on they are on, gap where the trace broke.
+        assertEquals(listOf(
+            Span(Source.CALLS, 0, 600, Status.GAP), Span(Source.CALLS, 600, 650, Status.OK),
+            Span(Source.CALLS, 650, 700, Status.GAP), Span(Source.CALLS, 700, 850, Status.OK),
+            Span(Source.CALLS, 850, 900, Status.GAP), Span(Source.CALLS, 900, 1_000, Status.OFF)
+        ), of(q, Source.CALLS))
+        // The breaks are trace breaks: process starts are unaffected, and the off stretch stays off.
+        assertEquals(listOf(
+            Span(Source.PROCESS_STARTS, 0, 900, Status.OK), Span(Source.PROCESS_STARTS, 900, 1_000, Status.OFF)
+        ), of(q, Source.PROCESS_STARTS))
+        assertTiles(q, 0, 1_000)
+        // Break time inside the window where tracing was on: the break under full (650..700) and the
+        // clipped tail (850..900); not the lead-in or the saver break (tracing off) nor the off one.
+        assertEquals(listOf(650L..700L, 850L..900L), q.traceGapSpans)
+        assertEquals(4, q.traceGaps)
+    }
+
+    @Test
+    fun aBreakUnderAProfileThisBuildDoesNotKnowIsStillAGapThere() {
+        val q = over(0, 1_000, listOf(0L..1_000L), profile(-10, "battery"), listOf(gap(200, 400, ProbeProtocol.TRACE_GAP, "trace read")))
+        // Unknown profile: unsure before and after; where the trace broke, calls and bytes are known to be missing.
+        assertEquals(listOf(
+            Span(Source.CALLS, 0, 200, Status.UNKNOWN), Span(Source.CALLS, 200, 400, Status.GAP),
+            Span(Source.CALLS, 400, 1_000, Status.UNKNOWN)
+        ), of(q, Source.CALLS))
+        assertEquals(listOf(
+            Span(Source.BYTES, 0, 200, Status.UNKNOWN), Span(Source.BYTES, 200, 400, Status.GAP),
+            Span(Source.BYTES, 400, 1_000, Status.UNKNOWN)
+        ), of(q, Source.BYTES))
+        assertTrue(q.missing(Source.CALLS))
+        assertTrue(q.unsure(Source.CALLS))
+        // Whether tracing was on at all under that profile cannot be said, so no broken time is claimed.
+        assertTrue(q.traceGapSpans.isEmpty())
+    }
+
+    @Test
+    fun aBreakEndingWhereItStartsOrReachingNoWatchedTimeIsCountedOnly() {
+        // until == t is no stretch; a note without until neither. Break outside watched time: no gap.
+        val q = over(0, 1_000, listOf(0L..500L), null, listOf(
+            gap(200, 200, ProbeProtocol.TRACE_GAP, "trace read"),
+            gap(600, 700, ProbeProtocol.TRACE_GAP, "trace read")
+        ))
+        for (source in Source.entries) assertEquals(listOf(
+            Span(source, 0, 500, Status.OK), Span(source, 500, 1_000, Status.OFF)
+        ), of(q, source))
+        assertTrue(q.traceGapSpans.isEmpty())
+        assertEquals(2, q.traceGaps)
     }
 
     // against the whole-window walk CollectionGaps did before

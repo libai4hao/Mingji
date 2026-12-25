@@ -124,8 +124,8 @@ object AfterAction {
      * Compares one change at [change].t. [count] returns the records of [metric] in a window, from
      * every source; [quality] is how each source was watched over the windows compared (see
      * [ObservationQuality]): time no monitoring session covered says nothing, and a source the
-     * profile left out — or whose collection cannot be told — over the window marks the comparison
-     * partial.
+     * profile left out, kept off, or broke off — or whose collection cannot be told — over the
+     * window marks the comparison partial.
      */
     fun evaluate(
         key: AppKey, change: MingjiStore.UserAction, rules: EffectsRules,

@@ -15,22 +15,30 @@ object ProbeProtocol {
      * 40: capabilities() reports what this phone and configuration let the monitor see.
      * 41: configure may carry the app's public key ("spoolKey"); events the monitor keeps are then
      * sealed under a per-segment AES key wrapped with it, and the page carries the wrapped keys.
+     * 42: trace and proc gap notes may carry "until": the stretch a break in the record covers runs
+     * from "t" to "until", one note per stretch (repeats merge); a note without it is a break of
+     * unknown stretch, as before.
      */
-    const val VERSION = 41
+    const val VERSION = 42
     const val STOP_PARTIAL_TRACE = "partial_trace"
     /**
-     * A note with this state says the tracer failed at the step in its reason ("trace read", "trace
-     * start"), or that the kernel's ftrace ring buffer dropped events ("trace lost"): the calls of
-     * that stretch are missing from the record (with "trace lost" the calls that were recorded
-     * stay). It says nothing about whether the monitor ran, so the coverage walk leaves it out of
-     * its arithmetic and counts it apart.
+     * A note with this state says call tracing (and, while the profile collects them, packet
+     * bytes) missed records: the tracer failed at the step in its reason ("trace read", "trace
+     * start"), two sessions left a real gap between them ("trace gap"), or the kernel's ftrace ring
+     * buffer dropped events ("trace lost"). Breaks whose stretch is known carry "until" besides "t"
+     * — from the first moment missed to where records were kept again (or tracing stopped), one
+     * note per stretch with repeats merged; "trace lost" and the write/drain/kill failures have no
+     * known stretch and carry only "t". With "trace lost" the calls that were recorded stay. The
+     * note says nothing about whether the monitor ran, so the coverage walk leaves it out of its
+     * arithmetic and counts it apart.
      */
     const val TRACE_GAP = "trace"
     /**
      * A note with this state says watching process starts broke off (the event log reader ended)
-     * and is being restarted: process starts in this stretch are missing. Like [TRACE_GAP] it says
-     * nothing about whether the monitor ran, so the coverage walk leaves it out of its arithmetic
-     * and counts it apart.
+     * and was not restarted at once: process starts in this stretch are missing. It carries "until"
+     * besides "t" — from the reader ending to the next reader that stayed up (or the watch stopped)
+     * — once per stretch with repeats merged. Like [TRACE_GAP] it says nothing about whether the
+     * monitor ran, so the coverage walk leaves it out of its arithmetic and counts it apart.
      */
     const val PROC_GAP = "proc"
     /**

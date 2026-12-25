@@ -80,6 +80,14 @@ class PerfettoScheduleTest {
         assertTrue(PerfettoTracer.isTraceGap(eof, eof + PerfettoTracer.GAP_TOLERANCE_MS + 1))
     }
 
+    @Test fun theWallTimeOfAUptimeReadingLiesTheSameDistanceBack() {
+        // A trace that ended 1.2 s ago on the uptime clock ended 1.2 s ago on the wall clock too.
+        val nowUptime = 9_000_000L
+        val now = 1_700_000_000_000L
+        assertEquals(now - 1_200L, PerfettoTracer.wallAt(nowUptime - 1_200L, nowUptime, now))
+        assertEquals(now, PerfettoTracer.wallAt(nowUptime, nowUptime, now))
+    }
+
     private companion object {
         /** Launch and configuration write before Perfetto's own duration timer starts. */
         const val STARTUP_MS = 50L

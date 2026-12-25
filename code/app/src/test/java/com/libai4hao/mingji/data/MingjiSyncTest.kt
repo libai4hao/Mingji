@@ -138,6 +138,25 @@ class MingjiSyncTest {
         assertEquals(45L, store.meta("event_seq"))
     }
 
+    @Test fun aGapNoteKeepsItsStretchAndOneWithoutItHasNone() {
+        // Protocol 42: trace and proc gap notes carry the stretch they cover; other notes do not,
+        // and a stretch that does not run forward is none.
+        val events = listOf(
+            JSONObject().put("seq", 1).put("t", NOW + 1_000).put("kind", "monitor").put("state", "trace")
+                .put("reason", "trace read").put("until", NOW + 61_000),
+            monitorEvent(2, "alive"),
+            JSONObject().put("seq", 3).put("t", NOW + 2_000).put("kind", "monitor").put("state", "proc")
+                .put("reason", "event log ended").put("until", NOW + 32_000),
+            JSONObject().put("seq", 4).put("t", NOW + 3_000).put("kind", "monitor").put("state", "trace")
+                .put("reason", "trace lost").put("until", NOW + 3_000)
+        )
+        assertEquals(4, sync.pullEvents(FakeProbe(page(last = 4, events = events))))
+        val notes = store.monitorEvents(0, Long.MAX_VALUE)
+        // Read back in time order: the heartbeat at NOW has no stretch, nor the lost-events note.
+        assertEquals(listOf(null, NOW + 61_000, NOW + 32_000, null), notes.map { it.until })
+        assertEquals(listOf("alive", "trace", "proc", "trace"), notes.map { it.state })
+    }
+
     @Test fun aMonitorEventAlreadyHeldIsNotCountedAgain() {
         // The spool repeats a note the record already holds: nothing was stored this time, so
         // nothing is reported as stored.

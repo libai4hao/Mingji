@@ -361,7 +361,11 @@ class MingjiSync(
                 received = if (e.has("received")) e.getLong("received") else null,
                 sentUnattended = if (e.has("sentUnattended")) e.getLong("sentUnattended") else null
             ))
-            "monitor" -> return store.insertMonitorEvent(db, MingjiStore.MonitorEvent(e.getLong("t"), e.getString("state"), e.str("reason"))) != -1L
+            "monitor" -> return store.insertMonitorEvent(db, MingjiStore.MonitorEvent(
+                e.getLong("t"), e.getString("state"), e.str("reason"),
+                // Protocol 42: a gap note may carry the stretch it covers; anything not longer than its start is no stretch.
+                if (e.has("until")) e.getLong("until").takeIf { it > e.getLong("t") } else null
+            )) != -1L
             "proc_start" -> store.insertProcess(db, MingjiStore.ProcessStart(
                 e.getLong("t"), e.getInt("pid"), e.getInt("uid"), e.getString("process"),
                 e.optString("reason"), e.optString("component")

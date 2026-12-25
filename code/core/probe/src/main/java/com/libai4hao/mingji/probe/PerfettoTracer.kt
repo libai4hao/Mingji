@@ -82,6 +82,19 @@ internal class PerfettoTracer(
      * session is started before this one is drained, so a stop has to ask both processes to end.
      */
     @Volatile private var draining: Process? = null
+    /**
+     * The stretch in which no trace was being recorded, kept on the tracer thread: a note with both
+     * ends goes out when a trace is read again or the tracer stops switching tracing on and off.
+     * Covers the failures whose stretch is known: a session that could not be started, a trace
+     * that could not be read, and a real gap between two sessions. Breaks of unknown stretch
+     * ([markIncomplete]) are noted at once instead.
+     */
+    private val gaps = GapStretch { from, until, reason ->
+        ignoringFailure {
+            spool.append(JSONObject().put("kind", "monitor").put("state", ProbeProtocol.TRACE_GAP)
+                .put("reason", reason).put("t", from).put("until", until))
+        }
+    }
 
     /** [thread] is the calling thread's name, which often tells an SDK apart from its host app. */
     private data class Client(val pid: Int, val uid: Int, val process: String, val thread: String?)
@@ -115,28 +128,51 @@ internal class PerfettoTracer(
         // Pays for the one-time platform query here, off the binder thread that capabilities() runs on.
         runCatching { perfetto }
         var running: Session? = null
-        while (!finishing) {
-            if (!enabled) {
-                running?.let { finish(it) }
-                running = null
-                buckets.values.forEach(::flush)
-                buckets.clear()
-                synchronized(lock) { while (!enabled && !finishing) lock.wait() }
-                continue
+        try {
+            while (!finishing) {
+                if (!enabled) {
+                    running?.let { finish(it) }
+                    running = null
+                    // Tracing was switched off on purpose: a break in the record still open ends here.
+                    gaps.close(System.currentTimeMillis())
+                    buckets.values.forEach(::flush)
+                    buckets.clear()
+                    synchronized(lock) { while (!enabled && !finishing) lock.wait() }
+                    continue
+                }
+                val current = running ?: startSession()
+                if (current == null) {
+                    if (!finishing) {
+                        // No session could be started: nothing is recorded until one is, and each
+                        // retry that fails as well extends the same stretch.
+                        val now = System.currentTimeMillis()
+                        gaps.miss(now, now, "trace start")
+                        waitUntilFinishing(RETRY_MS)
+                    }
+                    continue
+                }
+                // Start the next session before this one ends so no call falls between them. The due time
+                // is counted from this session's own start, not from when the last finish() returned:
+                // waiting 28 s after the previous trace was read made the boundaries drift and left blind
+                // stretches no report could see (a session started late is noted as a TRACE_GAP in finish()).
+                waitUntilFinishing(nextStartDelayMs(current.startedUptime, SystemClock.uptimeMillis()))
+                val attempt = enabled && !finishing
+                val next = if (attempt) startSession() else null
+                finish(current, next)
+                if (attempt && next == null && !finishing) {
+                    // The next session failed to start: calls stop being recorded once the current trace ends.
+                    val now = System.currentTimeMillis()
+                    gaps.miss(now, now, "trace start")
+                }
+                running = next
             }
-            val current = running ?: startSession() ?: run { waitUntilFinishing(RETRY_MS); null } ?: continue
-            // Start the next session before this one ends so no call falls between them. The due time
-            // is counted from this session's own start, not from when the last finish() returned:
-            // waiting 28 s after the previous trace was read made the boundaries drift and left blind
-            // stretches no report could see (a session started late is noted as a TRACE_GAP in finish()).
-            waitUntilFinishing(nextStartDelayMs(current.startedUptime, SystemClock.uptimeMillis()))
-            val next = if (enabled && !finishing) startSession() else null
-            finish(current, next)
-            running = next
+            running?.let { finish(it) }
+            buckets.values.forEach(::flush)
+            buckets.clear()
+        } finally {
+            // The tracer stopped: a stretch still open ends here (a stop during a break in the record).
+            gaps.close(System.currentTimeMillis())
         }
-        running?.let { finish(it) }
-        buckets.values.forEach(::flush)
-        buckets.clear()
     }
 
     /**
@@ -243,7 +279,13 @@ internal class PerfettoTracer(
                 throw error
             }
         }
-    }.onFailure { markIncomplete("trace start", it) }.getOrNull()
+    }.onFailure { failed("trace start", it) }.getOrNull()
+
+    /** Marks the record incomplete and says so in the log; the caller notes where the record was missed. */
+    private fun failed(operation: String, error: Throwable) {
+        incomplete = true
+        ProbeMain.log("$operation failed: ${error.javaClass.simpleName}")
+    }
 
     /**
      * Drains [session] and records its trace. [next] is the session started before this one was
@@ -271,6 +313,9 @@ internal class PerfettoTracer(
             val (buffer, length) = readTraceInto(session.file, traceBuffer)
             traceBuffer = buffer
             record(traceBuffer, length, session.startedAt)
+            // This session's trace was read: records were being kept from its start on, so a stretch
+            // missed before it ends there and is noted with both ends.
+            gaps.close(session.startedAt)
             val parseMs = SystemClock.uptimeMillis() - parseStarted
             val overlapMs = next?.let { eofUptime - it.startedUptime }
             ProbeMain.log("trace session ran=${eofUptime - session.startedUptime}ms exit=${eofUptime - session.startedUptime - SESSION_MS}ms " +
@@ -278,10 +323,15 @@ internal class PerfettoTracer(
             // Nominal overlap is OVERLAP_MS; a boundary inside the tolerance is touching, anything
             // more is a stretch whose calls (and packet bytes) are lost, which the record must say.
             if (next != null && isTraceGap(eofUptime, next.startedUptime)) {
-                markIncomplete("trace gap", IllegalStateException("the next trace session started ${next.startedUptime - eofUptime} ms after the last one ended"))
+                val eofWall = wallAt(eofUptime, SystemClock.uptimeMillis(), System.currentTimeMillis())
+                failed("trace gap", IllegalStateException("the next trace session started ${next.startedUptime - eofUptime} ms after the last one ended"))
+                gaps.miss(eofWall, next.startedAt, "trace gap")
             }
         } catch (error: Exception) {
-            markIncomplete("trace read", error)
+            // The trace of this session is missing: its calls and packet bytes are unrecorded from
+            // the session's start until the next session's start (or now, when none is running).
+            failed("trace read", error)
+            gaps.miss(session.startedAt, next?.startedAt ?: System.currentTimeMillis(), "trace read")
         } finally {
             synchronized(lock) {
                 unregister(session.process)
@@ -345,13 +395,16 @@ internal class PerfettoTracer(
         runCatching { spool.append(bucket.event()) }.onFailure { markIncomplete("trace write", it) }
     }
 
+    /**
+     * Notes a break in the record whose stretch is not known: ftrace ring buffer loss (the calls
+     * recorded stand), a bucket that could not be written, or a stop that had to kill or outlast
+     * its session. The note carries only the time it was seen; breaks with a known stretch are
+     * collected in [gaps] and written with both ends. Throttled: a failure that repeats within a
+     * minute (every bucket of a flush) is that same break.
+     */
     private fun markIncomplete(operation: String, error: Throwable) {
         incomplete = true
         ProbeMain.log("$operation failed: ${error.javaClass.simpleName}")
-        // The record says where the calls stop, not just the log: the app only sees that a trace was
-        // incomplete when the session ends, and until then a stretch without calls looked ordinary.
-        // One note per break, since a failure that repeats within a minute (every bucket of a flush,
-        // one start attempt) is that same break.
         val now = System.currentTimeMillis()
         if (operation == lastGapOperation && now - lastGapAt < GAP_NOTE_INTERVAL_MS) return
         lastGapOperation = operation
@@ -455,6 +508,9 @@ internal class PerfettoTracer(
         /** Whether a trace that ended at [eofUptime] and a session that started at [nextStartedUptime] left a real gap. */
         internal fun isTraceGap(eofUptime: Long, nextStartedUptime: Long): Boolean =
             nextStartedUptime - eofUptime > GAP_TOLERANCE_MS
+
+        /** The wall-clock time at which [uptime] (an uptime clock reading) was, [now] being the wall clock now. */
+        internal fun wallAt(uptime: Long, nowUptime: Long, now: Long): Long = now - (nowUptime - uptime)
     }
 }
 

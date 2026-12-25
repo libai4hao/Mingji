@@ -5,6 +5,7 @@ package com.libai4hao.mingji.probe
 
 import com.libai4hao.mingji.util.ignoringFailure
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 /**
  * Follows process starts in the system event log, including what started each process
@@ -21,53 +22,60 @@ internal class EventLogWatcher(
     init { isDaemon = true }
     @Volatile private var finishing = false
     @Volatile private var child: Process? = null
-    /** When the last gap note was written, by the wall clock; 0 before the first one. */
-    private var lastGapAt = 0L
+    /**
+     * The stretch in which process starts were not being watched, from the reader ending to the
+     * next reader that stays up. Written as one [ProbeProtocol.PROC_GAP] note with both ends when
+     * reading resumes or the watcher stops; used only on this thread.
+     */
+    private val gap = GapStretch { from, until, reason ->
+        ignoringFailure {
+            spool.append(JSONObject()
+                .put("kind", "monitor")
+                .put("state", ProbeProtocol.PROC_GAP)
+                .put("reason", reason)
+                .put("t", from)
+                .put("until", until))
+        }
+    }
 
     /** Whether the reader thread is running and has not been told to end. */
     val reading: Boolean get() = isAlive && !finishing
 
     override fun run() {
-        while (!finishing) {
-            val ended = runCatching {
-                val process = ProcessBuilder(COMMAND).redirectErrorStream(true).start()
-                child = process
-                register(process)
-                try {
-                    if (!finishing) process.inputStream.bufferedReader().useLines { lines -> lines.forEach(::handle) }
-                } finally {
-                    child = null
-                    unregister(process)
-                    process.destroy()
-                }
-            }.exceptionOrNull()
-            if (!finishing) {
-                if (ended != null) ProbeMain.log("event log watch failed: ${ended.javaClass.simpleName}")
-                noteGap(ended)
-                try {
-                    sleep(30_000)
-                } catch (_: InterruptedException) {
-                    return
+        try {
+            while (!finishing) {
+                val startedAt = System.currentTimeMillis()
+                val ended = runCatching {
+                    val process = ProcessBuilder(COMMAND).redirectErrorStream(true).start()
+                    child = process
+                    register(process)
+                    try {
+                        // Reading counts as resumed once the reader has stayed up past the time a
+                        // failure takes; logcat prints nothing until an event happens, so its first
+                        // line cannot be the sign.
+                        if (!process.waitFor(ESTABLISH_MS, TimeUnit.MILLISECONDS)) gap.close(startedAt)
+                        if (!finishing) process.inputStream.bufferedReader().useLines { lines -> lines.forEach(::handle) }
+                    } finally {
+                        child = null
+                        unregister(process)
+                        process.destroy()
+                    }
+                }.exceptionOrNull()
+                if (!finishing) {
+                    if (ended != null) ProbeMain.log("event log watch failed: ${ended.javaClass.simpleName}")
+                    val now = System.currentTimeMillis()
+                    gap.miss(now, now, ended?.javaClass?.simpleName ?: "event log ended")
+                    try {
+                        sleep(30_000)
+                    } catch (_: InterruptedException) {
+                        return
+                    }
                 }
             }
-        }
-    }
-
-    /**
-     * Notes in the spool that process starts are not being watched until the event log is read
-     * again, so a missing stretch of starts can be told from a quiet phone. Throttled like the
-     * tracer's gap notes: a watcher that keeps failing writes one a minute at most.
-     */
-    private fun noteGap(error: Throwable?) {
-        val now = System.currentTimeMillis()
-        if (!gapNoteDue(now, lastGapAt)) return
-        lastGapAt = now
-        ignoringFailure {
-            spool.append(JSONObject()
-                .put("kind", "monitor")
-                .put("state", ProbeProtocol.PROC_GAP)
-                .put("reason", error?.javaClass?.simpleName ?: "event log ended")
-                .put("t", now))
+        } finally {
+            // Stopping the watch (or the APK being replaced) ends an open gap; with none open
+            // this writes nothing, so a reader that ended for a planned exit is not noted.
+            gap.close(System.currentTimeMillis())
         }
     }
 
@@ -111,12 +119,12 @@ internal class EventLogWatcher(
         /** Starts from new entries only; history before the monitor started is not replayed. */
         val COMMAND = listOf("logcat", "-b", "events", "-v", "epoch", "-T", "1", "am_proc_start:I", "*:S")
 
-        /** How often at most a watcher that keeps failing writes a [ProbeProtocol.PROC_GAP] note. */
-        internal const val GAP_NOTE_INTERVAL_MS = 60_000L
-
-        /** True when a gap note may be written at [now] after the previous one at [lastAt] (0: none yet). */
-        internal fun gapNoteDue(now: Long, lastAt: Long): Boolean =
-            lastAt == 0L || now - lastAt >= GAP_NOTE_INTERVAL_MS
+        /**
+         * How long a started reader must stay up before reading counts as resumed: a watcher that
+         * fails at once exits well inside this, while a working logcat stays up until events arrive
+         * (it prints nothing while the phone is quiet, so a first line cannot be the sign).
+         */
+        internal const val ESTABLISH_MS = 500L
 
         // "1794279187.669  639  677 I am_proc_start: [0,3599,10150,com.example,service,{com.example/.Sync}]"
         // Newer builds append the result after the component, as in "...{com.example/.Sync},NULL]".

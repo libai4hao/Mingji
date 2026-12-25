@@ -4,7 +4,7 @@
 
 ## 1. 存储位置与版本
 
-- 数据库：应用私有目录 `mingji.db`，当前版本 **17**（`MingjiStore.VERSION`）；v16 新增 `daily_agg` 长期汇总表，v17 新增 `day_coverage` 按天观测覆盖表，并给 `daily_agg` 加上系统历史部分的列（`system_count`、`system_background`）。
+- 数据库：应用私有目录 `mingji.db`，当前版本 **18**（`MingjiStore.VERSION`）；v16 新增 `daily_agg` 长期汇总表，v17 新增 `day_coverage` 按天观测覆盖表，并给 `daily_agg` 加上系统历史部分的列（`system_count`、`system_background`），v18 给 `monitor_event` 加可空的 `until_t`（带起止的缺口）、给 `day_coverage` 加 `calls_gap_ms`（调用追踪中断时长，旧行默认 0）。
 - 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件（另有 `probe.log`、`probe.lock`、`reoffer` 与探针持久化的 `config.json`），目录 0700、文件 0600、属主 shell；App 读过即删，未读时保留（默认上限 256 MB）。任何以 shell 身份运行的程序都能读、改、删该目录（见 [SECURITY](../SECURITY.md) 残余风险）。App 在 Android Keystore 生成不可导出的 RSA-2048 密钥（`mingji-spool-key`，仅解密），经 `configure` 的 `spoolKey` 把公钥下发给探针；启用了加密的缓冲段里事件是 AES-256-GCM 密文，段密钥用该公钥 RSA-OAEP（SHA-256）包装后写在段头，见第 3 节。
 - 临时缓冲的密钥：私钥不出 Android Keystore；App 重装或清除数据后新密钥解不开旧密文，这些事件按丢失计。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件；私钥文件 `adb_key` 存的是由 Android Keystore 内 AES-256-GCM 密钥封装的密文（`MINGJI-ADB-KEY-V1` 头加 Base64），公钥在 `adb_key.pub`，旧版明文 PEM 首次加载时原地迁移。
@@ -24,14 +24,14 @@
 | `dns` | 某应用对某域名的查询 | 无（按 `t`、`uid` 索引） |
 | `op_history` | 系统给出的分时段访问计数 | `(span_from, uid, pkg, op)` |
 | `session` | 一次监测：开始到停止 | 主键 `id` |
-| `monitor_event` | 探针的 start / alive / stop / lost / epoch / trace / proc；App 写入的 profile（会话开始与监测运行中切换采集档位，`reason` 为档位 id）与 capability（`reason` 为本机能看见什么的能力快照 JSON） | `(t, state)` |
+| `monitor_event` | 探针的 start / alive / stop / lost / epoch / trace / proc；App 写入的 profile（会话开始与监测运行中切换采集档位，`reason` 为档位 id）与 capability（`reason` 为本机能看见什么的能力快照 JSON）；带起止的 `trace`/`proc` 缺口另存结束时刻 `until_t`（可空） | `(t, state)` |
 | `user_action` | 每次管理操作尝试（含失败与未执行），带结果、执行身份与范围 | 无（按 `pkg`、`t` 索引） |
 | `package_event` | 从本应用冻结后又被系统恢复等事件 | 无（按 `pkg`、`t` 索引） |
 | `app_expectation` | 按应用按关注项“标记为符合预期”（只降提醒，照常记录；键为包名，不用 uid） | 主键 `(pkg, item)` |
 | `app_update_baseline` | 每个第三方应用上次采集的版本号、首次安装时间、更新时间与声明权限，用于判断更新与差异 | 主键 `pkg` |
 | `app_update_note` | 每次更新的版本变化与新声明权限（页面上的新行为对比由记录实时计算） | 主键 `(pkg, updated_at)` |
 | `daily_agg` | 某本地日期、应用与类别的访问汇总（长期趋势，保留 180 天；`count`/`background` 含系统历史补入的部分，另两列单记） | 主键 `(day, uid, pkg, category)` |
-| `day_coverage` | 某本地日期的观测覆盖：监测覆盖时长、开启调用追踪与逐包字节的时长、当天记下的缺口次数（保留 180 天） | 主键 `day` |
+| `day_coverage` | 某本地日期的观测覆盖：监测覆盖时长、开启调用追踪与逐包字节的时长、调用追踪中断时长、当天记下的缺口次数（保留 180 天） | 主键 `day` |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
 
 ### access
@@ -100,8 +100,9 @@
 
 - `session` 从用户点“开始监测”到停止；期间探针重启、连接中断都不新开 session。
 - `monitor_event.state` 取 `start`、`alive`、`stop`、`lost`、`epoch`、`trace`、`proc`，以及 App 写入的 `profile` 与 `capability`；`reason` 说明原因。心跳每 5 分钟一次，相邻两条间隔超过 7.5 分钟视为中断；同一次 session 内出现的 `start` 也按同一个间隔判，7.5 分钟以内的算重启（APK 被替换、supervisor 拉起崩溃的探针），不打断这段监测。`profile` 的 `reason` 为 `saver`、`standard` 或 `full`，只说明从该时刻起监测采集哪些数据（窗口内是否缺调用跟踪/逐包字节以它为准，没有比窗口更早的 `profile` 时按 `full`），与 `epoch` 一样不参与覆盖与中断判定。`capability` 的 `reason` 是 JSON `{"items":[{"id","status"}]}`，状态取 `ok`、`degraded`、`off`、`unavailable`、`unknown`，项为监视的各项来源（访问记录、使用中状态、系统历史、系统计数、调用跟踪、逐包数据源、网络连接、进程启动、域名记录）；它在会话开始、探针交接或重连、切档、域名记录状态变化且值不同时写一条，同样不参与覆盖与中断判定，导出 `summary.md` 取窗口结束前最近一条。
-- `trace` 的 `reason` 记下失败的那一步（`trace start`、`trace read`、`trace kill`、`trace drain`、`trace write`）、相邻两段跟踪实际出现空档（`trace gap`，下一段的启动时刻晚于上一段退出时刻超过 100 ms 容差），或内核 ftrace 环形缓冲丢事件（`trace lost`，由 `FtraceStats` 从 `ftrace_stats` 的 overrun、commit_overrun、dropped_events 检出）：那一段的调用没进记录（丢事件时已记录的调用保留），但探针仍在跑，所以不计中断、不扣监测时长，只单独计数。
-- `proc` 表示进程启动的事件日志读取中断、探针正在 30 秒后重起：这期间（以及与事件日志一起退出到重新接入之间）的进程启动没有记录，但探针本身仍在运行，所以同样不计中断、不扣监测时长，只单独计数；事件日志反复失败时每分钟最多记一条。
+- `monitor_event.until_t`（v18 新增，可空）：协议 42 起，有起点的 `trace`/`proc` 缺口在 `t` 记录开始、`until_t` 记录结束，一段中断只有一行（探针在重试期间把同类失败合并成一段，详情见 [ARCHITECTURE](ARCHITECTURE.md) 第 3 节）；没有起点的缺口（`trace lost`、`trace write`、`trace kill`、`trace drain`）与旧版探针写的行 `until_t` 为空。同步 `MingjiSync` 只在 `t < until` 时存入，否则置空。
+- `trace` 的 `reason` 记下缺口怎么来的：`trace start`、`trace read`、`trace gap`（相邻两段跟踪实际出现空档，下一段的启动时刻晚于上一段退出时刻超过 100 ms 容差）带起止；`trace kill`、`trace drain`、`trace write` 是停止时不能收尾或写入失败，与内核 ftrace 环形缓冲丢事件（`trace lost`，由 `FtraceStats` 从 `ftrace_stats` 的 overrun、commit_overrun、dropped_events 检出）一样不带起止。有起止的缺口在那一段里调用追踪（及逐包字节）没记到，无起止的缺口只说明丢了数据或某一步失败（丢事件时已记录的调用保留）；两者都不说明探针没在跑，所以既不算中断也不扣监测时长，App 单独计「调用记录中断」。
+- `proc` 表示进程启动的事件日志读取中断（子进程意外结束或异常，`reason` 为异常类名或 `event log ended`），探针等待 30 秒后重启读取：协议 42 起记下开始时刻，重启后事件日志稳定建立起来（读满 0.5 秒）时把 `until_t` 封在重新接入的时刻，再次失败则延长同一行，所以这期间（以及与事件日志一起退出到重新接入之间）的进程启动没有记录；旧行没有 `until_t`，只计次数。它同样不计中断、不扣监测时长，只单独计数；计划内退出不写缺口。`start`/`stop` 等其它行不带 `until_t`。
 - `alive` 的 `reason` 为 `slept` 时，表示上一条通知以来的间隔里设备在休眠、探针仍存活，这段间隔计入监测时长，不算中断。
 - `lost` 的 `reason` 记录丢失的条数，来自事件缓冲的序号缺口；只有上一次读到的位置属于同一个缓冲（epoch 相同）时才计。
 - `epoch` 的 `reason` 为 `changed` 时，表示事件缓冲换了一个（缓冲文件被替换，或应用数据被清空）：此前的记录无法与它对照，所以记下这件事，不计丢失。
@@ -129,7 +130,7 @@ v16 新增，v17 加上系统历史的两列。按天汇总访问记录，用途
 
 ### day_coverage
 
-v17 新增，按本地日期记录观测覆盖，和 `daily_agg` 一样保留 180 天，用来在 30 天明细窗口之后仍能区分“那天应用变安静了”与“那天没监测/没采到”。不存具体缺口时刻与时长（`trace`、`proc` 通知目前只有一个时间点，见第 2 节 `monitor_event` 说明；时长要等探针协议补上缺口起止才有）。
+v17 新增，v18 加 `calls_gap_ms`，按本地日期记录观测覆盖，和 `daily_agg` 一样保留 180 天，用来在 30 天明细窗口之后仍能区分“那天应用变安静了”与“那天没监测/没采到”。不存具体缺口时刻，只存调用追踪中断的时长合计；`proc` 缺口与未知时长的 `trace` 缺口仍只有次数。
 
 | 字段 | 含义 |
 |---|---|
@@ -137,16 +138,17 @@ v17 新增，按本地日期记录观测覆盖，和 `daily_agg` 一样保留 18
 | `covered_ms` | 当天监测实际覆盖的时长（各会话 `Coverage.compute` 的 `spans` 按日界切分累加，含休眠但探针存活的时间，不含中断）：即 `ObservationQuality` 里 `ACCESS` 源为 `OK` 的时长 |
 | `calls_ms` | `covered_ms` 中采集档位开启调用追踪（`CollectionProfile.callTracing`）的时长：`ObservationQuality` 里 `CALLS` 源为 `OK` 的时长（覆盖区间与 `profile` 通知分段求交；没有更早 `profile` 通知时按 `full`） |
 | `bytes_ms` | `covered_ms` 中开启逐包字节（`CollectionProfile.packets`）的时长：`ObservationQuality` 里 `BYTES` 源为 `OK` 的时长，口径同上 |
-| `trace_gaps` | 当天（按通知时间 `t` 的本地日）记下的 `trace` 通知条数：调用追踪断过几次；只有次数，没有时长 |
+| `calls_gap_ms` | v18 新增；`ObservationQuality` 给出的调用追踪缺口区间（`traceGapSpans`：带 `until_t` 的 `trace` 缺口，裁剪到档位采了调用追踪或逐包字节的覆盖时段内）按本地日界切分累加的时长；落在未监测、档位未采调用追踪/逐包字节或窗口外的断点不计；旧库行默认 0；不带 `until_t` 的缺口（`trace lost`、写入/停止失败、旧版探针）不计时长 |
+| `trace_gaps` | 当天（按通知时间 `t` 的本地日）记下的 `trace` 通知条数：调用追踪断过几次（有起止的一段算一次，时长看 `calls_gap_ms`，无起止的只计次数） |
 | `proc_gaps` | 当天记下的 `proc` 通知条数：进程启动监听断过几次；只有次数 |
 | `lost_events` | 当天记下的 `lost` 通知里丢失的条数之和；通知时间在中间缺口时是缺口后首条事件的时间，尾部丢失/解密失败时是发现时刻，所以按“发现日”归日 |
 | `computed_at` | 这一行最近一次由汇总写入的时间 |
 
-- 计算：`DayCoverage.compute` 是纯函数，输入为保留的 `session`、一次读出的 `monitor_event`（自最早会话开始前 7.5 分钟至 `now` 或最晚结束）与该窗口前最近一条 `profile` 通知，对整段作一次 `ObservationQuality` 观测质量推导（数据源 × 时间段 × 状态，不落表；`UNKNOWN` 的未知档位时段不计入 `calls_ms`/`bytes_ms`），再按本地日界切分三源 `OK` 时段，输出各天一行；`MonitorReportFlow.summariseCoverage` 在每小时清理里调用。
+- 计算：`DayCoverage.compute` 是纯函数，输入为保留的 `session`、一次读出的 `monitor_event`（自最早会话开始前 7.5 分钟至 `now` 或最晚结束）与该窗口前最近一条 `profile` 通知，对整段作一次 `ObservationQuality` 观测质量推导（数据源 × 时间段 × 状态，不落表；`UNKNOWN` 的未知档位时段不计入 `calls_ms`/`bytes_ms`，带起止的缺口在那段里让 `CALLS`/`BYTES`/`PROCESS_STARTS` 成为 `GAP`），再按本地日界切分三源 `OK` 时段得 `covered_ms`/`calls_ms`/`bytes_ms`、切分 `traceGapSpans` 得 `calls_gap_ms`，`trace`/`proc`/`lost` 通知按通知时刻本地日计数，输出各天一行；`MonitorReportFlow.summariseCoverage` 在每小时清理里调用。旧行（v17 或旧探针数据）`calls_gap_ms` 为 0，`calls_ms`/`bytes_ms` 在旧缺口所在时段按原口径计为 `OK`。
 - 写入规则（`DayCoverage.dueRows` + `MingjiStore.saveDayCoverage`）：`cutoffDay = dayOf(daysEndingToday(now, 30))`，即 30 天清理保留的最早一天（本地零点）。**晚于 `cutoffDay` 的日期**（明细仍在）每次都重算并覆盖（`INSERT OR REPLACE`），从第一个算出活动的日子到今天逐日写，没监测的日子写 0 行（表示“监测了 0 时长”，不是未知）；**不晚于 `cutoffDay` 的日期**已冻结：已有行不重算、不覆盖，没有行但现存记录还能算出活动的补插一次（`INSERT OR IGNORE`，长期没开 App、事件滞留探针缓冲而偏少），两者都没有的日期不写行（表示未知，不是 0）。`prune` 删的是 `t < cutoffDay 零点`，所以 `cutoffDay` 当天的通知其实完整，只有跨零点会话开始前最多 7.5 分钟的衔接通知可能已删，冻结它是保守做法。
 - 时机：在 `MonitorReportFlow.rebuild` 的每小时清理块里**先汇总、再 `prune` / `pruneDaily`**；汇总抛异常时本轮不删任何明细，只经 `note` 写进诊断日志（`diagnostics/monitor.txt`），`prunedAt` 照常推进，下小时重试（避免每几秒一次的重建都重复失败）。
 - 保留：与 `daily_agg` 同界（180 天），由 `pruneDaily` 一起按 `day < beforeDay` 删除。
-- 导出：完整归档与可分享版都含 `raw/day_coverage.csv`（`day,covered_ms,calls_ms,bytes_ms,trace_gaps,proc_gaps,lost_events,computed_at`，整机级，不按用户/应用过滤，按导出窗口对应的 180 天范围取行）；`summary.md` 说明各列含义与“缺口只有次数”。
+- 导出：完整归档与可分享版都含 `raw/day_coverage.csv`（`day,covered_ms,calls_ms,bytes_ms,calls_gap_ms,trace_gaps,proc_gaps,lost_events,computed_at`，整机级，不按用户/应用过滤，按导出窗口对应的 180 天范围取行）；`raw/monitor_events.csv` 列为 `time,time_ms,until,until_ms,state,reason`（`until` 为空表示该行没有起止）；`summary.md` 说明各列含义、带起止的缺口不计入已记录时长，以及未知时长的缺口只计次数。
 
 ## 3. 事件缓冲格式
 

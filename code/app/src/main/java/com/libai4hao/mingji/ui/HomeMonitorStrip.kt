@@ -244,9 +244,10 @@ internal fun CapabilityDialog(report: Capability.Report, onClose: () -> Unit) {
 }
 
 /**
- * Says which kinds of data a collection profile in effect over the shown period did not collect,
- * so an empty calls list or empty byte counts are not read as nothing having happened: the
- * [ObservationQuality.Quality] of the window tells where call tracing or byte counting was left out
+ * Says which kinds of data were not collected over the shown period — the collection profile in
+ * effect left them out, or their collector broke off for a stretch the record delimits — so an
+ * empty calls list or empty byte counts are not read as nothing having happened: the
+ * [ObservationQuality.Quality] of the window tells where call tracing or byte counting was missing
  * while the monitor was watching.
  */
 @Composable

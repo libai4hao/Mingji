@@ -13,22 +13,25 @@ import java.util.TreeMap
 /**
  * Per-local-day observation coverage, kept for months beyond the 30-day detail window like
  * [DailyAgg]: how long the monitor covered each day, how much of that time call tracing and
- * per-connection byte counting were on, and how many collection gaps were noted that day.
+ * per-connection byte counting were on, how long call tracing was broken inside covered time, and
+ * how many collection gaps were noted that day.
  *
  * How a stretch of the record is told apart — monitored or not, which source was collected under the
- * profile in effect — is [ObservationQuality]'s answer, walked once over the whole span the sessions
- * reach and then cut at local midnights: covered time is the model's ACCESS source, call tracing and
- * byte counting its CALLS and BYTES sources where [ObservationQuality.Status.OK]. A day's numbers
- * come from its notes, which are pruned after 30 days, so they cannot be worked out again later;
- * [compute] is pure and works on the notes as they are, and [dueRows] decides what one pass may
- * write over and what must be left alone.
+ * profile in effect, whether its collector broke — is [ObservationQuality]'s answer, walked once over
+ * the whole span the sessions reach and then cut at local midnights: covered time is the model's
+ * ACCESS source, call tracing and byte counting its CALLS and BYTES sources where
+ * [ObservationQuality.Status.OK], and the time call tracing was broken the stretches of
+ * [ObservationQuality.Quality.traceGapSpans] (inside time the profile had tracing on). A day's numbers come from its
+ * notes, which are pruned after 30 days, so they cannot be worked out again later; [compute] is
+ * pure and works on the notes as they are, and [dueRows] decides what one pass may write over and
+ * what must be left alone.
  */
 object DayCoverage {
     /** Kept as long as the daily totals it is read with; [MingjiStorage.pruneDaily] drops both. */
     const val KEEP_DAYS = DailyAgg.KEEP_DAYS
 
     data class Row(
-        val day: String, val coveredMs: Long, val callsMs: Long, val bytesMs: Long,
+        val day: String, val coveredMs: Long, val callsMs: Long, val bytesMs: Long, val callsGapMs: Long,
         val traceGaps: Int, val procGaps: Int, val lostEvents: Long, val computedAt: Long
     )
 
@@ -36,6 +39,7 @@ object DayCoverage {
         var covered = 0L
         var calls = 0L
         var bytes = 0L
+        var callsGap = 0L
         var traceGaps = 0
         var procGaps = 0
         var lost = 0L
@@ -46,9 +50,12 @@ object DayCoverage {
      * order for the whole span the sessions reach ([Coverage.MAX_GAP_MS] before the first start up
      * to [now]); [profileBefore] is the last collection note at or before that span, null when none.
      *
-     * Gap notes are counted on the local day of the note: a trace or process-start gap is noted when
-     * it is found, and a lost-records note is written when the loss is found (or when the first note
-     * after it arrives). The durations behind them are not recorded, so none are guessed here.
+     * Gap notes are counted on the local day of the note's start: a trace or process-start gap is
+     * noted with its stretch (protocol 42), and a lost-records note is written when the loss is found
+     * (or when the first note after it arrives). Only call-tracing breaks whose stretch is known
+     * have a duration here: their stretches inside covered time go to `callsGapMs`, cut at local
+     * midnights; a break without a stretch (older notes, ftrace loss, write or stop failures) is
+     * counted but adds no time.
      */
     fun compute(
         sessions: List<MingjiStore.Session>,
@@ -82,6 +89,9 @@ object DayCoverage {
                 else -> {}
             }
         }
+        for (span in quality.traceGapSpans) {
+            forEachDaySlice(span.first, span.last, zone) { day, from, to -> of(day).callsGap += to - from }
+        }
         for (e in sorted) {
             if (e.t < firstStart) continue
             when (e.state) {
@@ -91,7 +101,7 @@ object DayCoverage {
             }
         }
         return days.map { (day, acc) ->
-            Row(day, acc.covered, acc.calls, acc.bytes, acc.traceGaps, acc.procGaps, acc.lost, computedAt)
+            Row(day, acc.covered, acc.calls, acc.bytes, acc.callsGap, acc.traceGaps, acc.procGaps, acc.lost, computedAt)
         }
     }
 
@@ -115,7 +125,7 @@ object DayCoverage {
             val row = byDay[day]
             when {
                 day > cutoffDay -> out += row?.copy(computedAt = computedAt)
-                    ?: Row(day, 0L, 0L, 0L, 0, 0, 0L, computedAt)
+                    ?: Row(day, 0L, 0L, 0L, 0L, 0, 0, 0L, computedAt)
                 day !in existing && row != null -> out += row.copy(computedAt = computedAt)
             }
             date = date.plusDays(1)

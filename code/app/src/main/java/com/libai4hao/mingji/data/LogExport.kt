@@ -163,11 +163,11 @@ class LogExport(
             }
             // Per-day observation coverage kept by local date for the same 180 days: device-wide, like
             // the monitor notes it is worked out from.
-            csv("raw/day_coverage.csv", listOf("day", "covered_ms", "calls_ms", "bytes_ms", "trace_gaps", "proc_gaps",
+            csv("raw/day_coverage.csv", listOf("day", "covered_ms", "calls_ms", "bytes_ms", "calls_gap_ms", "trace_gaps", "proc_gaps",
                 "lost_events", "computed_at")) { emit ->
                 val fromDay = DailyAgg.dayOf(from - DayCoverage.KEEP_DAYS * DailyAgg.DAY_MS)
                 store.dayCoverage(fromDay, DailyAgg.dayOf(to)).forEach { r ->
-                    emit(listOf(r.day, r.coveredMs, r.callsMs, r.bytesMs, r.traceGaps, r.procGaps, r.lostEvents,
+                    emit(listOf(r.day, r.coveredMs, r.callsMs, r.bytesMs, r.callsGapMs, r.traceGaps, r.procGaps, r.lostEvents,
                         Csv.time(r.computedAt)))
                 }
             }
@@ -204,8 +204,11 @@ class LogExport(
                     emit(listOf(Csv.time(p.t), p.t, p.pid, p.uid, p.process, p.reason, p.component))
                 }
             }
-            csv("raw/monitor_events.csv", listOf("time", "time_ms", "state", "reason")) { emit ->
-                store.forEachMonitorEvent(from, to) { e -> emit(listOf(Csv.time(e.t), e.t, e.state, e.reason)) }
+            // until is the end of the stretch a trace or proc gap note covers; empty for other notes.
+            csv("raw/monitor_events.csv", listOf("time", "time_ms", "until", "until_ms", "state", "reason")) { emit ->
+                store.forEachMonitorEvent(from, to) { e ->
+                    emit(listOf(Csv.time(e.t), e.t, Csv.time(e.until), e.until, e.state, e.reason))
+                }
             }
             csv("raw/user_actions.csv", listOf("time", "time_ms", "uid", "package", "requested", "action", "ok", "result", "identity", "scope", "keep_data", "reset_updates", "detail")) { emit ->
                 store.managementLog(from, to, uid = uid).forEach { a ->
@@ -288,18 +291,19 @@ class LogExport(
             val callsMissing = report.collection.missing(ObservationQuality.Source.CALLS)
             val bytesMissing = report.collection.missing(ObservationQuality.Source.BYTES)
             if (callsMissing || bytesMissing) {
-                appendLine("## What the collection profile left out")
+                appendLine("## What was left out of this window")
                 appendLine()
                 if (callsMissing) {
-                    appendLine("- Call tracing was off for part of this window: data seen only through Binder calls " +
+                    appendLine("- Call tracing was off or broke off for part of this window: data seen only through Binder calls " +
                         "(device IDs, clipboard, the app list) is missing, and raw/calls.csv has no rows for that stretch.")
                 }
                 if (bytesMissing) {
-                    appendLine("- Per-connection byte counts were off for part of this window: connections are still " +
+                    appendLine("- Per-connection byte counts were off or broke off for part of this window: connections are still " +
                         "listed, but sent_bytes and received_bytes are empty for that stretch.")
                 }
                 appendLine("- Which profile was in effect when is in raw/monitor_events.csv (rows with state `profile`, " +
-                    "reason = saver, standard or full).")
+                    "reason = saver, standard or full); rows with state `trace` or `proc` whose reason is not `trace lost` carry " +
+                    "`until`, the end of the stretch without records.")
                 appendLine()
             }
             appendLine("Counts are what Mingji recorded on this phone. `accesses` went through; `refused` were denied by the")
@@ -313,9 +317,11 @@ class LogExport(
             appendLine("it ran. count minus system_count is what monitoring itself saw.")
             appendLine("raw/day_coverage.csv holds per-day observation coverage for the same 180 days: covered_ms is how")
             appendLine("long the monitor covered that day, calls_ms and bytes_ms how much of it call tracing and")
-            appendLine("per-connection byte counting were on, and trace_gaps, proc_gaps and lost_events the gaps noted")
-            appendLine("that day (counts only: gap durations are not recorded). computed_at is when the row was last")
-            appendLine("worked out.")
+            appendLine("per-connection byte counting were on, calls_gap_ms how much of it call tracing was broken")
+            appendLine("(from gap notes that carry their stretch, inside covered time), and trace_gaps, proc_gaps and")
+            appendLine("lost_events the gaps noted that day. A gap of unknown stretch (trace lost, a failed write or a")
+            appendLine("stop that could not drain) adds to the count only, not to calls_gap_ms. computed_at is when the")
+            appendLine("row was last worked out.")
             appendLine()
             appendLine("## How these numbers were seen")
             appendLine()

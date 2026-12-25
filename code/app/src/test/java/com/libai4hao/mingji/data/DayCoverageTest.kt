@@ -20,7 +20,8 @@ class DayCoverageTest {
     private fun session(start: Long, end: Long?) = MingjiStore.Session(1, start, end)
     private fun alive(t: Long) = MingjiStore.MonitorEvent(t, "alive", null)
     private fun note(t: Long, state: String, reason: String? = null) = MingjiStore.MonitorEvent(t, state, reason)
-    private fun row(day: String, covered: Long) = DayCoverage.Row(day, covered, 0, 0, 0, 0, 0, 0)
+    private fun gap(t: Long, until: Long, state: String, reason: String? = null) = MingjiStore.MonitorEvent(t, state, reason, until)
+    private fun row(day: String, covered: Long) = DayCoverage.Row(day, covered, 0, 0, 0, 0, 0, 0, 0)
 
     /** A start note, heartbeats every five minutes and a stop note: the monitor ran the whole time. */
     private fun ran(start: Long, end: Long): List<MingjiStore.MonitorEvent> = buildList {
@@ -88,6 +89,59 @@ class DayCoverageTest {
         assertEquals(0, day2.traceGaps)
         assertEquals(2, day2.procGaps)
         assertEquals(5L, day2.lostEvents)
+    }
+
+    @Test fun aTraceGapAddsItsStretchInsideCoveredTimeAndSplitsAtMidnight() {
+        val start = at(2023, 11, 15, 23, 50)
+        val end = at(2023, 11, 16, 0, 20)
+        val events = ran(start, end) + listOf(
+            // A break from 23:55 to 00:05: counts on the 15th by its start, and its ten minutes split 5 + 5.
+            gap(start + 5 * minute, start + 15 * minute, ProbeProtocol.TRACE_GAP, "trace read"),
+            // A break whose stretch runs past the covered time: only the covered part (2 of 10 minutes) counts.
+            gap(end - 2 * minute, end + 8 * minute, ProbeProtocol.TRACE_GAP, "trace gap")
+        )
+        val rows = DayCoverage.compute(listOf(session(start, end)), events, null, now = end, zone = shanghai)
+        assertEquals(listOf("2023-11-15", "2023-11-16"), rows.map { it.day })
+        assertEquals(5 * minute, rows[0].callsGapMs)
+        assertEquals(7 * minute, rows[1].callsGapMs)
+        assertEquals(1, rows[0].traceGaps)
+        assertEquals(1, rows[1].traceGaps)
+        // How much of the covered time calls were recorded: the 10 minutes of the 15th minus its 5-minute
+        // break, and the 20 of the 16th minus its 7.
+        assertEquals(5 * minute, rows[0].callsMs)
+        assertEquals(13 * minute, rows[1].callsMs)
+
+        // A process-start break and a trace break without a stretch add to the counts only.
+        val day = at(2023, 11, 17, 10, 0)
+        val plain = DayCoverage.compute(listOf(session(day, day + 30 * minute)), ran(day, day + 30 * minute) + listOf(
+            gap(day + 5 * minute, day + 10 * minute, ProbeProtocol.PROC_GAP),
+            note(day + 15 * minute, ProbeProtocol.TRACE_GAP, "trace lost"),
+            note(day + 16 * minute, "lost", "2")
+        ), null, now = day + 30 * minute, zone = shanghai).single()
+        assertEquals(0L, plain.callsGapMs)
+        assertEquals(1, plain.traceGaps)
+        assertEquals(1, plain.procGaps)
+    }
+
+    @Test fun onlyBreaksInsideTimeTracingWasOnCount() {
+        val start = at(2023, 11, 15, 10, 0)
+        val end = start + 60 * minute
+        val events = ran(start, end) + listOf(
+            note(start + 20 * minute, ProbeProtocol.COLLECTION_CHANGED, CollectionProfile.SAVER.id),
+            // One reaching in from before the start: only the covered 5 minutes count.
+            gap(start - 10 * minute, start + 5 * minute, ProbeProtocol.TRACE_GAP, "trace read"),
+            gap(start + 10 * minute, start + 15 * minute, ProbeProtocol.TRACE_GAP, "trace read"),
+            // Under saver tracing was off on purpose; after the session no session covered it.
+            gap(start + 30 * minute, start + 40 * minute, ProbeProtocol.TRACE_GAP, "trace gap"),
+            gap(end + 10 * minute, end + 20 * minute, ProbeProtocol.TRACE_GAP, "trace read")
+        )
+        val row = DayCoverage.compute(listOf(session(start, end)), events, null, now = end + 30 * minute, zone = shanghai).single()
+        assertEquals(60 * minute, row.coveredMs)
+        // Full for the first 20 minutes: its 20 minutes minus the two 5-minute breaks are what was recorded.
+        assertEquals(10 * minute, row.callsMs)
+        assertEquals(10 * minute, row.bytesMs)
+        assertEquals(10 * minute, row.callsGapMs)
+        assertEquals(3, row.traceGaps)
     }
 
     @Test fun theHourRepeatedByADaylightSavingChangeStaysInsideItsDay() {

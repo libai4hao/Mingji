@@ -89,7 +89,7 @@ class LogExportShareTest {
         val day = DailyAgg.dayOf(t0)
         val store = store().apply {
             dailyRows += DailyAgg.Row(day, 10123, pkg, "contacts", 5, 0, 4, t0, systemCount = 4, systemBackground = 3)
-            coverageRows += DayCoverage.Row(day, 3_600_000, 1_800_000, 0, 1, 2, 3, t0)
+            coverageRows += DayCoverage.Row(day, 3_600_000, 1_800_000, 0, 125_000, 1, 2, 3, t0)
         }
         for (mode in ExportMode.entries) {
             val byName = zip(store, emptyMap(), mode).associate { it.name to it.text }
@@ -99,9 +99,9 @@ class LogExportShareTest {
             assertEquals(listOf("5", "0", "4"), total.subList(4, 7))
             assertEquals(listOf("4", "3"), total.subList(8, 10))
             val coverage = byName.getValue("raw/day_coverage.csv")
-            assertTrue(coverage.lines().first().endsWith("trace_gaps,proc_gaps,lost_events,computed_at"))
+            assertTrue(coverage.lines().first().endsWith("calls_gap_ms,trace_gaps,proc_gaps,lost_events,computed_at"))
             val covered = coverage.lines().first { it.startsWith(day) }.split(",")
-            assertEquals(listOf("3600000", "1800000", "0", "1", "2", "3"), covered.subList(1, 7))
+            assertEquals(listOf("3600000", "1800000", "0", "125000", "1", "2", "3"), covered.subList(1, 8))
         }
     }
 
