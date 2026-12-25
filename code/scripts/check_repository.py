@@ -394,6 +394,13 @@ def repository_errors(root, base):
         yield f"{path}: tracked file matches the repository's ignore rules"
     if not base or re.fullmatch("0+", base):
         return
+    # A force-push (amend/rebase) leaves github.event.before pointing at a commit no longer in the
+    # clone; fail with an actionable message instead of git's "fatal: bad object".
+    exists = subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=root, capture_output=True)
+    if exists.returncode != 0:
+        raise ValueError(
+            f"--base {base} is no longer in this clone (force-pushed or stale revision); "
+            "pass a reachable base such as $(git merge-base origin/main HEAD)")
     yield from version_errors(root, base)
 
 

@@ -35,6 +35,11 @@ jobs:
           case "$BASE" in
             ""|0000000000000000000000000000000000000000) BASE=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD) ;;
           esac
+          # A force-push (amend/rebase) leaves event.before pointing at a commit that is no longer in
+          # the clone; diffing against it fails with "bad object", so compare with the merge-base instead.
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            BASE=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)
+          fi
           python3 scripts/check_repository.py --base "$BASE"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:

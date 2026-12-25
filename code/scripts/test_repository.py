@@ -291,6 +291,15 @@ class RepositoryContractsTest(unittest.TestCase):
         self.assertEqual(list(repository_errors(self.root, None)),
                          ["ignored.txt: tracked file matches the repository's ignore rules"])
 
+    def test_a_base_commit_missing_from_the_clone_is_rejected_with_a_hint(self):
+        # github.event.before can point at a commit a force-push removed; git would only say "bad object".
+        with self.assertRaises(ValueError) as caught:
+            list(repository_errors(self.root, "1" * 40))
+        message = str(caught.exception)
+        self.assertIn("1" * 40, message)
+        self.assertIn("no longer in this clone", message)
+        self.assertIn("git merge-base", message)
+
 
 if __name__ == "__main__":
     unittest.main()
