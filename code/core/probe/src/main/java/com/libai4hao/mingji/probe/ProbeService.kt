@@ -15,7 +15,6 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -27,9 +26,7 @@ internal class ProbeService(
     private val ownerUid: Int,
     private val dataDirectory: File,
     private val spool: EventSpool,
-    private val accessWatcher: AccessWatcher,
-    private val tracer: PerfettoTracer,
-    private val connectionWatcher: ConnectionWatcher,
+    private val collectors: List<ProbeCollector>,
     private val shell: ShellRunner = Shell,
     private val onDetached: () -> Unit
 ) : IProbeService.Stub() {
@@ -37,7 +34,8 @@ internal class ProbeService(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val configFile = File(dataDirectory, "config.json")
     private val attachment = Attachment()
-    @Volatile private var watchedOps: Set<String> = emptySet()
+    private val watchedOps: Set<String>
+        get() = collectors.filterIsInstance<AccessWatcher>().firstOrNull()?.watchedOperations.orEmpty()
 
     val isAttached: Boolean get() = attachment.isAttached
 
@@ -107,30 +105,15 @@ internal class ProbeService(
         // The app's public key seals events at rest; a key that does not parse leaves the spool as it was.
         runCatching { spool.setEncryptionKey(config.optString("spoolKey").takeIf { it.isNotEmpty() }) }
             .onFailure { ProbeMain.log("spool key ignored: ${it.javaClass.simpleName}") }
-        val ops = config.optJSONArray("ops") ?: JSONArray()
-        val list = (0 until ops.length()).map { ops.getString(it) }
-        val selectedOps = list.toSet()
-        if (watchedOps != selectedOps) {
-            watchedOps = selectedOps
-            accessWatcher.watch(list)
-        }
-        val calls = config.optJSONObject("calls")
-        val methods = calls?.optJSONArray("methods") ?: JSONArray()
-        val network = config.optJSONObject("network")
-        connectionWatcher.configure(network?.optBoolean("enabled") == true, network?.optLong("intervalMs") ?: 0L)
-        tracer.configure(
-            calls = calls?.optBoolean("enabled") == true,
-            selected = (0 until methods.length()).map { methods.getString(it) },
-            providerOperations = calls?.optJSONObject("providerOperations")?.let { o ->
-                o.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to o.getString(k) } }.toMap()
-            }.orEmpty(),
-            packets = network?.optBoolean("enabled") == true && network.optBoolean("packets")
-        )
-        // The tracer's thread does not start again once it has ended. A monitor asked to trace with
-        // one that is gone would record nothing and stay that way, so the supervisor starts one that
-        // can, and it restores the configuration just written.
-        if (tracer.enabled && !tracer.canRecord) ProbeMain.exit(1, "tracer can no longer record")
+        collectors.forEach { it.configure(config) }
+        // A collector whose thread has ended cannot serve the configuration any more. The supervisor
+        // starts a fresh monitor, which restores the configuration just written.
+        restartReason()?.let { ProbeMain.exit(1, it) }
     }
+
+    /** Why this monitor can no longer record what its configuration asks, or null while all can. */
+    private fun restartReason(): String? =
+        collectors.firstOrNull { it.needsRestart }?.let { "${it.id} can no longer record" }
 
     override fun readEvents(epoch: Long, afterSeq: Long, max: Int): String {
         enforceOwner()
@@ -335,26 +318,12 @@ internal class ProbeService(
             .toString()
     }
 
-    /** Whether the process-start reader thread is running; set once the monitor wires it in. */
-    @Volatile var eventLogAlive: () -> Boolean = { false }
+    /** Whether any collector configured for work can no longer record, so the monitor must be replaced. */
+    fun needsRestart(): Boolean = collectors.any { it.needsRestart }
 
     override fun capabilities(): String {
         enforceOwner()
-        val (noted, active) = accessWatcher.modes()
-        return JSONObject()
-            .put("sdk", Build.VERSION.SDK_INT)
-            .put("access", JSONObject().put("noted", noted).put("active", active))
-            .put("tracer", JSONObject()
-                .put("perfetto", tracer.perfettoAvailable)
-                .put("callsWanted", tracer.callsRequested).put("callsOn", tracer.callsRecorded)
-                .put("packetsWanted", tracer.packetsRequested).put("packetsOn", tracer.packetsRecorded)
-                .put("packetSource", tracer.packetSourceRegistered))
-            .put("connections", JSONObject()
-                .put("enabled", connectionWatcher.watching)
-                .put("intervalMs", connectionWatcher.currentIntervalMs)
-                .put("readable", connectionWatcher.tablesReadable()))
-            .put("processStarts", eventLogAlive())
-            .toString()
+        return collectorsCapabilities(collectors, Build.VERSION.SDK_INT).toString()
     }
 
     private var stopPartial: Boolean? = null
@@ -362,7 +331,6 @@ internal class ProbeService(
     /** A collector would not finish, so this monitor could not complete its stop. */
     @Volatile private var stopFailed = false
     val isRecording get() = !stopping
-    var finishEventLog: () -> Unit = {}
     private val stopGate = StopGate()
 
     override fun finishRecording(): Boolean {
@@ -373,19 +341,17 @@ internal class ProbeService(
         if (!stopGate.claim()) return stopGate.await()
         stopping = true
         val partial = try {
-            accessWatcher.finishRecording()
-            val traceIncomplete = tracer.finishRecording()
-            val connectionsIncomplete = connectionWatcher.finishRecording()
-            finishEventLog()
-            traceIncomplete || connectionsIncomplete
+            var incomplete = false
+            for (collector in collectors) if (collector.finishRecording()) incomplete = true
+            incomplete
         } catch (error: Exception) {
             // A collector that would not finish must not leave a monitor that stays alive, records
             // nothing and takes no configuration: the stop is answered as incomplete, and it goes.
             stopFailed = true
             ProbeMain.log("stop failed: ${error.javaClass.simpleName}: ${error.message}")
-            // A collector that failed before the tracer was told to end leaves it tracing; it ends
-            // here too, so nothing is left claiming to record.
-            if (tracer.canRecord) ignoringFailure { tracer.finishRecording() }
+            // A collector that failed before the tracer was told to end leaves it tracing; every
+            // collector is asked to end here too, so nothing is left claiming to record.
+            collectors.forEach { ignoringFailure { it.finishRecording() } }
             true
         }
         val reason = if (partial) ProbeProtocol.STOP_PARTIAL_TRACE else "requested"

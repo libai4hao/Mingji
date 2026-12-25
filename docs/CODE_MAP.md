@@ -30,11 +30,11 @@ Mingji/
 | 模块 | 构建 | 职责 | 单测 |
 |---|---|---|---|
 | `code/app` | Android application，`compileSdk=37.2`、`minSdk=30`、`targetSdk=36`、`arm64-v8a`、Java 17 | Compose 界面、规则判定、报告与统计、数据库、导出、更新、DNS 记录（VPN 服务）、应用管理协调 | `src/test`，Robolectric/JVM，663 例 |
-| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲（含加密）、应用管理执行与回读 | `src/test`，245 例 |
+| `code/core/probe` | Android library（`com.libai4hao.mingji.probe`），含 `IProbeService.aidl` | 独立进程 `mingji_probe` 以 shell（UID 2000）运行：系统信号采集、事件缓冲（含加密）、应用管理执行与回读 | `src/test`，248 例 |
 | `code/core/adb` | Android library，含 `libadb.so`（`jniLibs/arm64-v8a`） | ADB 配对（TLS/SPAKE2）、mDNS 发现、本机 ADB shell 连接、回环端口与备用连接 | `src/test`，126 例 |
 | `code/core/util` | Android library（`com.libai4hao.mingji.util`） | 跨模块共享的小工具：`ignoringFailure`（普通与接收者两种形式）、事件缓冲加密格式 `SpoolCrypto`（段密钥包装、AES-GCM 封解、格式常量） | `src/test`，7 例 |
 
-测试合计 1041 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 663 例、`:core:probe` 245 例、`:core:adb` 126 例、`:core:util` 7 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
+测试合计 1044 例（CI 运行四模块的 `testDebugUnitTest`：`:app` 663 例、`:core:probe` 248 例、`:core:adb` 126 例、`:core:util` 7 例）；无 `androidTest` 仪器测试，真机行为靠人工验证，未验证清单见 [COMPATIBILITY](COMPATIBILITY.md)。
 
 ## 2. 三条主干链路
 
@@ -166,7 +166,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 
 | 分组 | 文件与职责 |
 |---|---|
-| 入口与协议 | `ProbeMain.kt`（`app_process` 入口：校验 uid=2000 与包名、写 `start`/`alive`/`stop`，启动/监督各采集器；`watchReoffer` 收到 reoffer 时清旧附件重新 offer；APK 切换退出前调用 `eventLog.dismiss()`）；`ProbeService.kt`（`IProbeService` 实现：读事件/历史/包信息、配置、诊断，以及应用管理与恢复动作；`enforceOwner()` 校验调用 UID，`attach` 时以 shell UID 单向回调 App 令牌 `TOKEN_HELLO`，附件状态由 `Attachment` 单独维护；`reinstall` 用 `commitVerdict` 区分已生效/未生效/未确认）；`ProbeProtocol.kt`（`VERSION`、常量、`isPackageName`、`isMonitorGreeting`）；`ProbeLaunch.kt`（App 侧启动/停止 shell 命令与 `umask 077`、`chmod 700`）；`ProbeClient.kt`（App 侧校验并接收探针 Binder，含一次性 `AppToken`） |
+| 入口与协议 | `ProbeMain.kt`（`app_process` 入口：校验 uid=2000 与包名、写 `start`/`alive`/`stop`，构造各采集器并交给 `ProbeService` 统一启动/配置/收尾；`watchReoffer` 收到 reoffer 时清旧附件重新 offer；APK 切换退出前调用 `eventLog.dismiss()`）；`ProbeCollector.kt`（采集器统一契约：`id`/`configure`/`health`/`finishRecording`/`dismiss`/`needsRestart`，`collectorsCapabilities` 合并各采集器 capabilities 段，`CollectorGaps` 统一写带 `t`/`until` 的 `TRACE_GAP`/`PROC_GAP` 注释）；`ProbeService.kt`（`IProbeService` 实现：读事件/历史/包信息、把整份配置分发给所有采集器并检查是否需要重启、诊断，以及应用管理与恢复动作；`enforceOwner()` 校验调用 UID，`attach` 时以 shell UID 单向回调 App 令牌 `TOKEN_HELLO`，附件状态由 `Attachment` 单独维护；`reinstall` 用 `commitVerdict` 区分已生效/未生效/未确认）；`ProbeProtocol.kt`（`VERSION`、常量、`isPackageName`、`isMonitorGreeting`）；`ProbeLaunch.kt`（App 侧启动/停止 shell 命令与 `umask 077`、`chmod 700`）；`ProbeClient.kt`（App 侧校验并接收探针 Binder，含一次性 `AppToken`） |
 | 事件缓冲 | `EventSpool.kt`（`/data/local/tmp/<包名>` 下按序号分段追加（当前段保留常驻输出流、自记段长，浅拷贝事件补 `seq`）、分页读取（每段缓存上次消费序号与字节偏移，游标回退时从头重扫；`forEachLine` 按 64 KB 块找换行，跨块的行才拼接到行缓冲）、裁剪、epoch；配置了 `spoolKey` 时每段随机 AES-256 密钥 RSA-OAEP 包装写段头首行、事件 AES-GCM 加密，换钥或从明文切密文关闭当前段并强制下一条开新段，末段非空时置 `rotateAfterWriteFailure` 防止密文尾段续写明文）；`EventPage.kt`（`readEvents` 分页 JSON 直接拼装，每个事件只序列化一次，新增 `keys` 对象按段首 seq 下发包装密钥） |
 | AppOps 采集 | `AccessWatcher.kt`（约 5 秒轮询 AppOps，观察在其他应用上的权限使用）；`AccessPolls.kt`（无法观察时用前后快照差分推断新访问）；`AppAccess.kt`（应用管理的权限/app-op/防火墙/后台限制读写与回读）；`DiscreteHistory.kt`（Android 11 的 `--include-discrete` 读取）；`AppOpsHistory.kt` / `AppOpsHistoryTable.kt`（分时段历史计数解析与分页） |
 | 跟踪采集 | `PerfettoTracer.kt`（连续 Perfetto 会话，按每段启动时刻（`SystemClock.uptimeMillis`）排期下一段的启动，使 2 秒重叠不随后一段的排空与解析延迟后移；停止时以 SIGTERM 让当前会话提前落盘；每段记录运行/退出/解析/重叠耗时日志；协议 42 起用 `GapStretch`（`GapStretch.kt`，重试/相接的同类失败合并成一段，`close` 时写一条带 `t`/`until` 的注释，`end <= start` 不写）记录有起点的缺口：启动失败或读取失败记 `trace start`/`trace read`，相邻两段实际出现空档记 `trace gap`，排期恢复或跟踪重新跑起来时以 `wallAt` 把内部单调时刻折回墙钟封口；内核 ftrace 丢事件、写入失败、停止收尾失败（`trace lost`/`trace write`/`trace kill`/`trace drain`）没有起点，仍由 `markIncomplete` 每步 60 秒节流写不带 `until` 的点；读完的 trace 读入跨段复用的缓冲（`readTraceInto` 只在需要时换更大数组，解析器按有效长度读，缓冲尾部的旧数据不参与））；`FtraceStats.kt`（`Collector` 按 CPU 保存首个 START 与最新 END 快照，从 trace 的 `ftrace_stats` 取 overrun/commit_overrun/dropped_events 的 END−START 增量）；`BinderCalls.kt`（从 trace 提取 AIDL 调用与线程，并在同一次 proto 扫描中读取 ftrace 丢事件与进程树（`ProcessTreeScan.Collector`）；ftrace print 先按字节前缀 `B|` 过滤再跑正则）；`NetworkPackets.kt`（Android 14+ 包元数据聚合为连接字节数） |
@@ -223,7 +223,7 @@ AppManagePanel / AppAccessScreen / AppBackgroundScreen / RestrictionScreen
 ## 8. 测试地图
 
 - `code/app/src/test/java/com/libai4hao/mingji/`：`Monitor*RulesTest`、`MonitorWindowsTest`、`ResumeRulesTest`、`StopOutcomeTest`、`ManageFlowTest`（经控制器驱动 `MonitorManageFlow`：调用、备份失败不触达监控、丢答复回读、审计、无监控不启动、未提供的动作不触达监控）、`ManageHardListTest`（探针硬名单与 `manage.json` 一致）、`MonitorControllerConstructionTest`、`MonitorFlowTest`（假探针 + 内存假存储驱动刷新/会话/实时重建/一次管理动作）、`MonitorStateOwnershipTest`（拆出的同步状态、生命周期状态与通知运行时状态的不变量）；`data/` 覆盖存储、同步、报告、活动、覆盖、备份、限制、权限概览、规则加载、导出摘要等；`dns/` 覆盖报文、TCP、域名记录、恢复、通知状态与设置页说明选择；`update/` 覆盖版本比较、镜像/下载页解析与发布清单，以及注入假网络后的检查→下载→`Range` 续传→校验整条流程（`UpdateFlowTest`）；`ui/OpenedLogsTest`。
-- `code/core/probe/src/test/.../probe/`：探针启动命令、spool、AppOps 解析（discrete/history/table）、事件日志、连接与包元数据、备份完整性、包 dump/权限/保护、SystemRemoval、包管理命令判定与假 shell 驱动下的回读分支（`PackageCommandChecksTest`）、ProtoCursor 等。
+- `code/core/probe/src/test/.../probe/`：探针启动命令、spool、AppOps 解析（discrete/history/table）、事件日志、连接与包元数据、备份完整性、包 dump/权限/保护、SystemRemoval、包管理命令判定与假 shell 驱动下的回读分支（`PackageCommandChecksTest`）、ProtoCursor、采集器契约（`CollectorContractTest`）等。
 - `code/core/adb/src/test/.../adb/`：配对状态机、配对决策/报文、信任、搜索规则、mDNS 解析、回环端口、密钥（含 Keystore 封装文件的读写、旧 PEM 迁移与拒绝路径）、连接失败策略、ADB shell 回复等。
 - `code/core/util/src/test/.../util/`：`IgnoringFailureTest`（共享 helper 的普通与接收者形式）、`SpoolCryptoTest`（段密钥 RSA-OAEP 包装与解包、包装结果按 Keystore 默认的 MGF1-SHA-1 可解开、AES-GCM 封解、换序号或改动密文字节无法解开的格式约束）。
 

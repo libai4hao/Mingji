@@ -98,15 +98,19 @@ object ProbeMain {
             tracer.start()
             lateinit var service: ProbeService
             val offer = BinderOffer(context, packageName, identity, handler) { service }
-            service = ProbeService(context, packageName, identity.uid, dataDirectory, spool, accessWatcher, tracer, connectionWatcher) {
+            val ready = java.util.concurrent.atomic.AtomicBoolean(false)
+            val eventLog = EventLogWatcher(spool, packageName, register = { children += it }, unregister = { children -= it }) {
+                handler.post {
+                    if (ready.get() && service.isRecording && !service.isAttached) offer.offerUntilAttached()
+                }
+            }
+            service = ProbeService(context, packageName, identity.uid, dataDirectory, spool,
+                listOf(accessWatcher, tracer, connectionWatcher, eventLog)) {
                 offer.offerUntilAttached()
             }
             service.restoreConfiguration()
-            val eventLog = EventLogWatcher(spool, packageName, register = { children += it }, unregister = { children -= it }) {
-                handler.post { if (service.isRecording && !service.isAttached) offer.offerUntilAttached() }
-            }.also { it.start() }
-            service.finishEventLog = eventLog::finishRecording
-            service.eventLogAlive = { eventLog.reading }
+            ready.set(true)
+            eventLog.start()
             // The app coming into use is when it needs the monitor; offer then rather than wait for a round.
             states.onChange = { uid, state ->
                 if (uid == identity.uid && state in appInUse) handler.post { if (service.isRecording && !service.isAttached) offer.offerUntilAttached() }
@@ -153,10 +157,11 @@ object ProbeMain {
                         eventLog.dismiss()
                         exit(0, "APK changed or removed")
                     }
-                    // A tracer that can no longer trace leaves this monitor recording calls nowhere,
-                    // and nothing here brings it back: the supervisor starts one that can.
-                    if (service.isRecording && tracer.enabled && !tracer.canRecord) {
-                        exit(1, "tracer can no longer record")
+                    // A collector that can no longer record what the configuration asks leaves this monitor
+                    // recording part of its sources nowhere, and nothing here brings it back: the
+                    // supervisor starts one that can.
+                    if (service.isRecording && service.needsRestart()) {
+                        exit(1, "collector can no longer record")
                     }
                     handler.postDelayed(this, PACKAGE_CHECK_INTERVAL_MS)
                 }

@@ -18,7 +18,8 @@ internal class EventLogWatcher(
     private val register: (Process) -> Unit,
     private val unregister: (Process) -> Unit,
     private val onOwnStart: () -> Unit
-) : Thread("event-log-watch") {
+) : Thread("event-log-watch"), ProbeCollector {
+    override val id = "processStarts"
     init { isDaemon = true }
     @Volatile private var finishing = false
     @Volatile private var child: Process? = null
@@ -27,19 +28,17 @@ internal class EventLogWatcher(
      * next reader that stays up. Written as one [ProbeProtocol.PROC_GAP] note with both ends when
      * reading resumes or the watcher stops; used only on this thread.
      */
-    private val gap = GapStretch { from, until, reason ->
-        ignoringFailure {
-            spool.append(JSONObject()
-                .put("kind", "monitor")
-                .put("state", ProbeProtocol.PROC_GAP)
-                .put("reason", reason)
-                .put("t", from)
-                .put("until", until))
-        }
-    }
+    private val gap = CollectorGaps(spool, ProbeProtocol.PROC_GAP)
+
+    /** Process starts are read for as long as the monitor records; there is no configuration for them. */
+    override fun configure(config: JSONObject) {}
 
     /** Whether the reader thread is running and has not been told to end. */
     val reading: Boolean get() = isAlive && !finishing
+
+    override fun health(into: JSONObject) {
+        into.put("processStarts", reading)
+    }
 
     override fun run() {
         try {
@@ -79,19 +78,20 @@ internal class EventLogWatcher(
         }
     }
 
-    fun finishRecording() {
+    override fun finishRecording(): Boolean {
         finishing = true
         child?.destroy()
         interrupt()
         join(5_000L)
         check(!isAlive) { "Event log could not be drained" }
+        return false
     }
 
     /**
      * Stops watching for a planned exit that does not wait for the thread (the APK is being
      * replaced): the reader ending then is not a gap in watching and must not be noted as one.
      */
-    fun dismiss() {
+    override fun dismiss() {
         finishing = true
         child?.destroy()
         interrupt()

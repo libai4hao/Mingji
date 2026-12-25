@@ -24,7 +24,8 @@ internal class PerfettoTracer(
     private val connections: ConnectionWatcher,
     private val register: (Process) -> Unit,
     private val unregister: (Process) -> Unit
-) : Thread("perfetto-tracer") {
+) : Thread("perfetto-tracer"), ProbeCollector {
+    override val id = "tracer"
     init { isDaemon = true }
 
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
@@ -89,12 +90,7 @@ internal class PerfettoTracer(
      * that could not be read, and a real gap between two sessions. Breaks of unknown stretch
      * ([markIncomplete]) are noted at once instead.
      */
-    private val gaps = GapStretch { from, until, reason ->
-        ignoringFailure {
-            spool.append(JSONObject().put("kind", "monitor").put("state", ProbeProtocol.TRACE_GAP)
-                .put("reason", reason).put("t", from).put("until", until))
-        }
-    }
+    private val gaps = CollectorGaps(spool, ProbeProtocol.TRACE_GAP)
 
     /** [thread] is the calling thread's name, which often tells an SDK apart from its host app. */
     private data class Client(val pid: Int, val uid: Int, val process: String, val thread: String?)
@@ -104,16 +100,25 @@ internal class PerfettoTracer(
      * [selected] holds "IInterface.method" or "IInterface.*"; an empty set stops call tracing.
      * [packets] needs the platform's packet data source, which exists from Android 14.
      */
-    fun configure(calls: Boolean, selected: Collection<String>, providerOperations: Map<Int, String>, packets: Boolean) {
+    override fun configure(config: JSONObject) {
+        val calls = config.optJSONObject("calls")
+        val methodNames = calls?.optJSONArray("methods") ?: org.json.JSONArray()
+        val network = config.optJSONObject("network")
+        val selected = (0 until methodNames.length()).map { methodNames.getString(it) }
+        val providerOperations = calls?.optJSONObject("providerOperations")?.let { o ->
+            o.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to o.getString(k) } }.toMap()
+        }.orEmpty()
+        val callsRequested = calls?.optBoolean("enabled") == true
+        val packets = network?.optBoolean("enabled") == true && network.optBoolean("packets")
         synchronized(lock) {
             methods = selected.toSet()
             providerHosts = selected.filter { it.startsWith(PROVIDER_PREFIX) }
                 .map { it.removePrefix(PROVIDER_PREFIX).substringBeforeLast('.') }.toSet()
             providerCodes = providerOperations
             interfaces = selected.filter { it.endsWith(".*") }.map { it.removeSuffix(".*") }.toSet()
-            callsWanted = calls
+            callsWanted = callsRequested
             packetsWanted = packets
-            callsOn = calls && selected.isNotEmpty()
+            callsOn = callsRequested && selected.isNotEmpty()
             // Some ROMs ship Android 14+ without the data source; byte counts are then unknown, not zero.
             packetsOn = packets && android.os.Build.VERSION.SDK_INT >= 34 && packetSourceRegistered
             connections.countingBytes = packetsOn
@@ -122,6 +127,16 @@ internal class PerfettoTracer(
         ProbeMain.log("call tracing ${if (callsOn) "on, ${selected.size} methods" else "off"}, " +
             "packet trace ${if (packetsOn) "on" else "off"}")
     }
+
+    override fun health(into: JSONObject) {
+        into.put("tracer", JSONObject()
+            .put("perfetto", perfettoAvailable)
+            .put("callsWanted", callsRequested).put("callsOn", callsRecorded)
+            .put("packetsWanted", packetsRequested).put("packetsOn", packetsRecorded)
+            .put("packetSource", packetSourceRegistered))
+    }
+
+    override val needsRestart: Boolean get() = enabled && !canRecord
 
     override fun run() {
         removeLeftoverTraces()
@@ -196,7 +211,7 @@ internal class PerfettoTracer(
      * gives a stop. However this ends, the tracer is left switched off: its thread does not run again,
      * so a later configuration must not find it still tracing.
      */
-    fun finishRecording(): Boolean {
+    override fun finishRecording(): Boolean {
         // Perfetto stops and writes its trace when asked with SIGTERM; waiting out the remaining
         // `duration_ms` instead would kill a session that started less than DRAIN_TIMEOUT_MS ago,
         // losing its calls and marking a stop as partial even though it could be saved. Setting

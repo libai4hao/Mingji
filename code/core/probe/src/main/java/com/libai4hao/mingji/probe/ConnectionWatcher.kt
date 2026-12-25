@@ -24,7 +24,8 @@ import java.io.File
 internal class ConnectionWatcher(
     private val spool: EventSpool,
     private val states: UidStates
-) : Thread("net-watcher") {
+) : Thread("net-watcher"), ProbeCollector {
+    override val id = "connections"
     init { isDaemon = true }
 
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
@@ -68,9 +69,21 @@ internal class ConnectionWatcher(
         ProbeMain.log("connection watch ${if (on) "on, every ${intervalMs} ms" else "off"}")
     }
 
+    override fun configure(config: JSONObject) {
+        val network = config.optJSONObject("network")
+        configure(network?.optBoolean("enabled") == true, network?.optLong("intervalMs") ?: 0L)
+    }
+
+    override fun health(into: JSONObject) {
+        into.put("connections", JSONObject()
+            .put("enabled", watching)
+            .put("intervalMs", currentIntervalMs)
+            .put("readable", tablesReadable()))
+    }
+
     private var incomplete = false
 
-    fun finishRecording(): Boolean = synchronized(lock) {
+    override fun finishRecording(): Boolean = synchronized(lock) {
         enabled = false
         flushAll()
         lock.notifyAll()

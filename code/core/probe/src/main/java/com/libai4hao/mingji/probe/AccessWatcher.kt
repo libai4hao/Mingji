@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.HandlerThread
+import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.reflect.Proxy
 import java.util.concurrent.Executor
@@ -21,7 +22,9 @@ import java.util.concurrent.Executor
  * When a listener cannot observe other apps, its events come from reading AppOps every
  * [POLL_MS] instead ([AccessPolls]). Android 11's shell lacks WATCH_APPOPS and needs both reads.
  */
-internal class AccessWatcher(context: Context, private val spool: EventSpool, private val states: UidStates) {
+internal class AccessWatcher(context: Context, private val spool: EventSpool, private val states: UidStates) : ProbeCollector {
+    override val id = "access"
+    @Volatile private var watchedOps: Set<String> = emptySet()
     private val thread = HandlerThread("access-watch").apply { start() }
     private val handler = Handler(thread.looper)
     private val executor = Executor { handler.post(it) }
@@ -39,6 +42,24 @@ internal class AccessWatcher(context: Context, private val spool: EventSpool, pr
 
     /** How noted and active accesses are received under the configuration in effect. */
     fun modes(): Pair<String, String> = notedMode to activeMode
+
+    /** The operations whose history and discrete records the app reads. */
+    val watchedOperations: Set<String> get() = watchedOps
+
+    override fun configure(config: JSONObject) {
+        val ops = config.optJSONArray("ops") ?: JSONArray()
+        val list = (0 until ops.length()).map { ops.getString(it) }
+        val selected = list.toSet()
+        if (watchedOps != selected) {
+            watchedOps = selected
+            watch(list)
+        }
+    }
+
+    override fun health(into: JSONObject) {
+        val (noted, active) = modes()
+        into.put("access", JSONObject().put("noted", noted).put("active", active))
+    }
     private val poll = object : Runnable {
         override fun run() {
             val current = polls ?: return
@@ -76,7 +97,7 @@ internal class AccessWatcher(context: Context, private val spool: EventSpool, pr
         ProbeMain.log("AppOps ${supported.size} operations: noted=$notedMode, active=$activeMode")
     }
 
-    fun finishRecording() {
+    override fun finishRecording(): Boolean {
         val drained = java.util.concurrent.CountDownLatch(1)
         val result = java.util.concurrent.atomic.AtomicReference<Result<Unit>>()
         check(handler.post {
@@ -86,6 +107,7 @@ internal class AccessWatcher(context: Context, private val spool: EventSpool, pr
         })
         check(drained.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "AppOps watcher could not be drained" }
         result.get().getOrThrow()
+        return false
     }
 
     private fun stop() {
