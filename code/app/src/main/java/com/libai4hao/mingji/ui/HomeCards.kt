@@ -240,17 +240,25 @@ internal fun AttentionCard(items: List<Attention>, onOpen: (String) -> Unit, act
  * Whole local days before the detail window, summed from the months-long daily table: a trend only,
  * labelled so it is never read as the window's own counts or as the system's counts.
  */
+/** Earlier whole days await judgment here, not as "0 accesses" on days without monitoring. */
 @Composable
-internal fun EarlierTrendCard(totals: List<DailyAgg.Total>) {
+internal fun EarlierTrendCard(totals: List<DailyAgg.Total>, coverage: List<com.libai4hao.mingji.data.DayCoverage.Row> = emptyList()) {
     val recent = totals.takeLast(5).reversed()
+    val coveredByDay = coverage.associateBy { it.day }
     Card {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
             Text(stringResource(R.string.earlier_trend_title), style = MaterialTheme.typography.titleSmall)
             Text(stringResource(R.string.earlier_trend_note), style = MaterialTheme.typography.bodySmall,
                 color = Ink.secondary, modifier = Modifier.padding(top = 4.dp))
             recent.forEach { day ->
-                Text(stringResource(R.string.earlier_trend_day, day.day, formatCount(day.monitoredCount)),
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                val covered = coveredByDay[day.day]?.coveredMs ?: 0L
+                val text = when {
+                    covered > 0L -> stringResource(R.string.earlier_trend_day_covered, day.day,
+                        formatCount(day.monitoredCount), formatDuration(covered))
+                    day.monitoredCount == 0L -> stringResource(R.string.earlier_trend_day_unmonitored, day.day)
+                    else -> stringResource(R.string.earlier_trend_day, day.day, formatCount(day.monitoredCount))
+                }
+                Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             }
             if (totals.size > recent.size) {
                 Text(stringResource(R.string.earlier_trend_more, formatCount((totals.size - recent.size).toLong())),

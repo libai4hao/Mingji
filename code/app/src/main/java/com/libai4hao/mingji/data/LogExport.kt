@@ -164,11 +164,11 @@ class LogExport(
             // Per-day observation coverage kept by local date for the same 180 days: device-wide, like
             // the monitor notes it is worked out from.
             csv("raw/day_coverage.csv", listOf("day", "covered_ms", "calls_ms", "bytes_ms", "calls_gap_ms", "trace_gaps", "proc_gaps",
-                "lost_events", "computed_at")) { emit ->
+                "lost_events", "computed_at", "rule_version")) { emit ->
                 val fromDay = DailyAgg.dayOf(from - DayCoverage.KEEP_DAYS * DailyAgg.DAY_MS)
                 store.dayCoverage(fromDay, DailyAgg.dayOf(to)).forEach { r ->
                     emit(listOf(r.day, r.coveredMs, r.callsMs, r.bytesMs, r.callsGapMs, r.traceGaps, r.procGaps, r.lostEvents,
-                        Csv.time(r.computedAt)))
+                        Csv.time(r.computedAt), r.ruleVersion))
                 }
             }
             csv("raw/accesses.csv", listOf("time", "time_ms", "end_time", "op", "uid", "package", "attribution", "count", "state",
@@ -321,7 +321,9 @@ class LogExport(
             appendLine("(from gap notes that carry their stretch, inside covered time), and trace_gaps, proc_gaps and")
             appendLine("lost_events the gaps noted that day. A gap of unknown stretch (trace lost, a failed write or a")
             appendLine("stop that could not drain) adds to the count only, not to calls_gap_ms. computed_at is when the")
-            appendLine("row was last worked out.")
+            appendLine("row was last worked out, and rule_version is the calculation version (1 for rows worked out before")
+            appendLine("the version was recorded, 2 for the current one). This table is device-wide and is not filtered when")
+            appendLine("one app's records are exported.")
             appendLine()
             appendLine("## How these numbers were seen")
             appendLine()

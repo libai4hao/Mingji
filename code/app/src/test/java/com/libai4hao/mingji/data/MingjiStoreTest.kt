@@ -84,10 +84,10 @@ class MingjiStoreTest {
         // The helper reaches its own downgrade path (the upfront check is skipped, as when it could
         // not read the version): it must not drop the tables.
         try {
-            store.onDowngrade(db, 20, 19)
+            store.onDowngrade(db, 21, 20)
             fail("a downgrade must be refused, not rebuilt in place")
         } catch (expected: NewerDatabaseException) {
-            assertEquals(19, db.version)
+            assertEquals(20, db.version)
         }
         assertEquals(1, store.accesses(NOW - MINUTE, NOW + MINUTE).size)
         assertEquals(1, store.managementLog(0, NOW + 1).size)
@@ -97,18 +97,18 @@ class MingjiStoreTest {
         // The same refusal reached through the helper: the newer file is set aside intact and a
         // fresh database is opened in its place.
         val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 20 }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 21 }
         val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
         try {
             reopened.pretendNewerDatabaseWasChecked()
             assertTrue(reopened.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
             assertTrue(reopened.managementLog(0, NOW + 1).isEmpty())
             assertTrue(reopened.insertAccess(reopened.writableDatabase, access(NOW + 2)))
-            val kept = File(file.parentFile, "mingji.db.kept-v20")
+            val kept = File(file.parentFile, "mingji.db.kept-v21")
             assertTrue(kept.exists())
             assertFalse(File(file.parentFile, "mingji.db.move").exists())
             SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
-                assertEquals(20, old.version)
+                assertEquals(21, old.version)
                 old.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
                     assertTrue(c.moveToFirst())
                     assertEquals(2, c.getInt(0))
@@ -128,18 +128,18 @@ class MingjiStoreTest {
         store.insertAccess(db, access())
         store.close()
         val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 20 }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 21 }
         // The previous process stopped after journaling the move and before moving any file.
-        File(file.parentFile, "mingji.db.move").writeText("mingji.db.kept-v20")
+        File(file.parentFile, "mingji.db.move").writeText("mingji.db.kept-v21")
         val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
         try {
             assertTrue(reopened.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
             assertFalse(File(file.parentFile, "mingji.db.move").exists())
-            val kept = File(file.parentFile, "mingji.db.kept-v20")
+            val kept = File(file.parentFile, "mingji.db.kept-v21")
             assertTrue(kept.exists())
-            assertEquals("mingji.db.kept-v20", reopened.keptDatabaseNotice())
+            assertEquals("mingji.db.kept-v21", reopened.keptDatabaseNotice())
             SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
-                assertEquals(20, old.version)
+                assertEquals(21, old.version)
                 old.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
                     assertTrue(c.moveToFirst())
                     assertEquals(1, c.getInt(0))
@@ -168,7 +168,7 @@ class MingjiStoreTest {
             }
             assertTrue(File(file.parentFile, "mingji.db.move").exists())
             SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { live ->
-                assertEquals(19, live.version)
+                assertEquals(20, live.version)
                 live.rawQuery("SELECT COUNT(*) FROM access", null).use { c ->
                     assertTrue(c.moveToFirst())
                     assertEquals(1, c.getInt(0))
@@ -185,20 +185,20 @@ class MingjiStoreTest {
         store.insertUserAction(MingjiStore.UserAction(NOW, UID, PKG, "disable"))
         store.close()
         val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 20 }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 21 }
         val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
         try {
             assertTrue(reopened.accesses(NOW - MINUTE, NOW + MINUTE).isEmpty())
             assertTrue(reopened.managementLog(0, NOW + 1).isEmpty())
             assertTrue(reopened.insertAccess(reopened.writableDatabase, access(NOW + 1)))
-            val kept = File(file.parentFile, "mingji.db.kept-v20")
+            val kept = File(file.parentFile, "mingji.db.kept-v21")
             assertTrue(kept.exists())
             // Told once that the old record is still on the phone, then dismissed for good.
-            assertEquals("mingji.db.kept-v20", reopened.keptDatabaseNotice())
+            assertEquals("mingji.db.kept-v21", reopened.keptDatabaseNotice())
             reopened.dismissKeptDatabaseNotice()
             assertTrue(reopened.keptDatabaseNotice() == null)
             SQLiteDatabase.openDatabase(kept.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
-                assertEquals(20, old.version)
+                assertEquals(21, old.version)
                 old.rawQuery("SELECT action FROM user_action", null).use { c ->
                     assertTrue(c.moveToFirst())
                     assertEquals("disable", c.getString(0))
@@ -217,14 +217,14 @@ class MingjiStoreTest {
         val file = RuntimeEnvironment.getApplication().getDatabasePath("mingji.db")
         file.parentFile?.mkdirs()
         store.close()
-        File(file.parentFile, "mingji.db.kept-v20").writeText("earlier")
+        File(file.parentFile, "mingji.db.kept-v21").writeText("earlier")
         val reopened = MingjiStore(RuntimeEnvironment.getApplication(), policy)
         try {
-            SQLiteDatabase.openOrCreateDatabase(file, null).use { it.version = 20 }
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { it.version = 21 }
             // Opening the helper renames the newer file next to the one already kept.
             reopened.writableDatabase
-            assertEquals("earlier", File(file.parentFile, "mingji.db.kept-v20").readText())
-            assertTrue(File(file.parentFile, "mingji.db.kept-v20.2").exists())
+            assertEquals("earlier", File(file.parentFile, "mingji.db.kept-v21").readText())
+            assertTrue(File(file.parentFile, "mingji.db.kept-v21.2").exists())
         } finally {
             reopened.close()
         }
@@ -554,11 +554,11 @@ class MingjiStoreTest {
             )
             db.execSQL("INSERT INTO day_coverage VALUES (?, 3600000, 1200000, 600000, 1, 2, 3, ?)", arrayOf<Any>(day, NOW))
 
-            other.onUpgrade(db, 17, 18)
+            other.onUpgrade(db, 17, 20)
 
             // The old note reads back as a break without a stretch; the old day as no broken time.
             assertEquals(MingjiStore.MonitorEvent(NOW, "trace", "trace start", null), other.monitorEvents(NOW - 1, NOW + 1).single())
-            assertEquals(DayCoverage.Row(day, 3_600_000, 1_200_000, 600_000, 0, 1, 2, 3, NOW), other.dayCoverage(day, day).single())
+            assertEquals(DayCoverage.Row(day, 3_600_000, 1_200_000, 600_000, 0, 1, 2, 3, NOW, ruleVersion = 1), other.dayCoverage(day, day).single())
             // Writing keeps working with both new columns.
             assertTrue(other.insertMonitorEvent(db, MingjiStore.MonitorEvent(NOW + 10, "trace", "trace read", NOW + 90)) != -1L)
             assertEquals(NOW + 90, other.monitorEvents(NOW + 10, NOW + 10).single().until)
@@ -567,6 +567,7 @@ class MingjiStoreTest {
             other.saveDayCoverage(listOf(DayCoverage.Row(day, 3_600_000, 1_200_000, 600_000, 250_000, 1, 2, 3, NOW + 100)),
                 frozenThrough = "")
             assertEquals(250_000L, other.dayCoverage(day, day).single().callsGapMs)
+            assertEquals(DayCoverage.RULE_VERSION, other.dayCoverage(day, day).single().ruleVersion)
         } finally {
             other.close()
         }

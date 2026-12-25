@@ -99,9 +99,10 @@ class LogExportShareTest {
             assertEquals(listOf("5", "0", "4"), total.subList(4, 7))
             assertEquals(listOf("4", "3"), total.subList(8, 10))
             val coverage = byName.getValue("raw/day_coverage.csv")
-            assertTrue(coverage.lines().first().endsWith("calls_gap_ms,trace_gaps,proc_gaps,lost_events,computed_at"))
+            assertTrue(coverage.lines().first().endsWith("calls_gap_ms,trace_gaps,proc_gaps,lost_events,computed_at,rule_version"))
             val covered = coverage.lines().first { it.startsWith(day) }.split(",")
             assertEquals(listOf("3600000", "1800000", "0", "125000", "1", "2", "3"), covered.subList(1, 8))
+            assertEquals("2", covered.last())
         }
     }
 

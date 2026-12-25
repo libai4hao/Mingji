@@ -30,9 +30,16 @@ object DayCoverage {
     /** Kept as long as the daily totals it is read with; [MingjiStorage.pruneDaily] drops both. */
     const val KEEP_DAYS = DailyAgg.KEEP_DAYS
 
+    /**
+     * Version of the calculation that fills a row. Rows written before this column existed read as
+     * 1; rows worked out now carry 2, so frozen rows of two formulas can be told apart.
+     */
+    const val RULE_VERSION = 2
+
     data class Row(
         val day: String, val coveredMs: Long, val callsMs: Long, val bytesMs: Long, val callsGapMs: Long,
-        val traceGaps: Int, val procGaps: Int, val lostEvents: Long, val computedAt: Long
+        val traceGaps: Int, val procGaps: Int, val lostEvents: Long, val computedAt: Long,
+        val ruleVersion: Int = RULE_VERSION
     )
 
     private class Acc {

@@ -129,7 +129,9 @@ class Report(
     /** Synthetic records from the hourly summary, enough for the overview curve without detail records. */
     val summaryEntries: List<LogEntry> = emptyList(),
     /** Latest network record when the summary path did not build a timeline. */
-    private val networkLatest: Long? = null
+    private val networkLatest: Long? = null,
+    /** Per-day observation coverage for the same earlier days as [earlier], so quiet days can be told from unmonitored ones. */
+    val earlierCoverage: List<DayCoverage.Row> = emptyList()
 ) {
     /** Raised with its expected part left out: what every reminder and count uses. */
     val raised: List<Attention> get() = attention
@@ -717,7 +719,16 @@ class ReportBuilder(
             from, groups, sorted, split.raised, emptyList(), categoryGroups(),
             rules.groups.associate { it.id to it.icon }, routine, systemSlots,
             collection, split.expected, if (overview) earlier(from) else emptyList(), notice, entries,
-            netsByKey.values.flatten().maxOfOrNull { it.t }
+            netsByKey.values.flatten().maxOfOrNull { it.t },
+            if (overview) earlierCoverage(from) else emptyList()
+        )
+    }
+
+    private fun earlierCoverage(from: Long): List<DayCoverage.Row> {
+        val date = java.time.Instant.ofEpochMilli(from).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        return store.dayCoverage(
+            date.minusDays(DayCoverage.KEEP_DAYS.toLong()).toString(),
+            date.minusDays(1).toString()
         )
     }
 

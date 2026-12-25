@@ -4,7 +4,7 @@
 
 ## 1. 存储位置与版本
 
-- 数据库：应用私有目录 `mingji.db`，当前版本 **19**（`MingjiStore.VERSION`）；v16 新增 `daily_agg` 长期汇总表，v17 新增 `day_coverage` 按天观测覆盖表，并给 `daily_agg` 加上系统历史部分的列（`system_count`、`system_background`），v18 给 `monitor_event` 加可空的 `until_t`（带起止的缺口）、给 `day_coverage` 加 `calls_gap_ms`（调用追踪中断时长，旧行默认 0），v19 新增 `hour_summary` 小时级分类汇总缓存、`hour_summary_built`、`hour_dirty` 与 `meta_text`（缓存所用规则/白名单/定位提供方版本）。
+- 数据库：应用私有目录 `mingji.db`，当前版本 **20**（`MingjiStore.VERSION`）；v16 新增 `daily_agg` 长期汇总表，v17 新增 `day_coverage` 按天观测覆盖表，并给 `daily_agg` 加上系统历史部分的列（`system_count`、`system_background`），v18 给 `monitor_event` 加可空的 `until_t`（带起止的缺口）、给 `day_coverage` 加 `calls_gap_ms`（调用追踪中断时长，旧行默认 0），v19 新增 `hour_summary` 小时级分类汇总缓存、`hour_summary_built`、`hour_dirty` 与 `meta_text`（缓存所用规则/白名单/定位提供方版本），v20 给 `day_coverage` 加 `rule_version`（计算口径版本，已有行默认 1，新写行记当前 `DayCoverage.RULE_VERSION = 2`）。
 - 事件缓冲：探针工作目录 `/data/local/tmp/<包名>` 下的分段文件（另有 `probe.log`、`probe.lock`、`reoffer` 与探针持久化的 `config.json`），目录 0700、文件 0600、属主 shell；App 读过即删，未读时保留（默认上限 256 MB）。任何以 shell 身份运行的程序都能读、改、删该目录（见 [SECURITY](../SECURITY.md) 残余风险）。App 在 Android Keystore 生成不可导出的 RSA-2048 密钥（`mingji-spool-key`，仅解密），经 `configure` 的 `spoolKey` 把公钥下发给探针；启用了加密的缓冲段里事件是 AES-256-GCM 密文，段密钥用该公钥 RSA-OAEP（SHA-256）包装后写在段头，见第 3 节。
 - 临时缓冲的密钥：私钥不出 Android Keystore；App 重装或清除数据后新密钥解不开旧密文，这些事件按丢失计。
 - 本地 ADB 密钥与配对状态：应用私有 `SharedPreferences` 与文件；私钥文件 `adb_key` 存的是由 Android Keystore 内 AES-256-GCM 密钥封装的密文（`MINGJI-ADB-KEY-V1` 头加 Base64），公钥在 `adb_key.pub`，旧版明文 PEM 首次加载时原地迁移。
@@ -134,7 +134,7 @@ v16 新增，v17 加上系统历史的两列。按天汇总访问记录，用途
 
 ### day_coverage
 
-v17 新增，v18 加 `calls_gap_ms`，按本地日期记录观测覆盖，和 `daily_agg` 一样保留 180 天，用来在 30 天明细窗口之后仍能区分“那天应用变安静了”与“那天没监测/没采到”。不存具体缺口时刻，只存调用追踪中断的时长合计；`proc` 缺口与未知时长的 `trace` 缺口仍只有次数。
+v17 新增，v18 加 `calls_gap_ms`，v20 加 `rule_version`，按本地日期记录观测覆盖，和 `daily_agg` 一样保留 180 天，用来在 30 天明细窗口之后仍能区分“那天应用变安静了”与“那天没监测/没采到”。不存具体缺口时刻，只存调用追踪中断的时长合计；`proc` 缺口与未知时长的 `trace` 缺口仍只有次数。
 
 | 字段 | 含义 |
 |---|---|
@@ -147,12 +147,13 @@ v17 新增，v18 加 `calls_gap_ms`，按本地日期记录观测覆盖，和 `d
 | `proc_gaps` | 当天记下的 `proc` 通知条数：进程启动监听断过几次；只有次数 |
 | `lost_events` | 当天记下的 `lost` 通知里丢失的条数之和；通知时间在中间缺口时是缺口后首条事件的时间，尾部丢失/解密失败时是发现时刻，所以按“发现日”归日 |
 | `computed_at` | 这一行最近一次由汇总写入的时间 |
+| `rule_version` | v20 新增；计算这一行时的口径版本：已有/旧库行默认 1，当前 `DayCoverage.RULE_VERSION = 2`；用于在算法变化后区分冻结旧行与新口径行 |
 
 - 计算：`DayCoverage.compute` 是纯函数，输入为保留的 `session`、一次读出的 `monitor_event`（自最早会话开始前 7.5 分钟至 `now` 或最晚结束）与该窗口前最近一条 `profile` 通知，对整段作一次 `ObservationQuality` 观测质量推导（数据源 × 时间段 × 状态，不落表；`UNKNOWN` 的未知档位时段不计入 `calls_ms`/`bytes_ms`，带起止的缺口在那段里让 `CALLS`/`BYTES`/`PROCESS_STARTS` 成为 `GAP`），再按本地日界切分三源 `OK` 时段得 `covered_ms`/`calls_ms`/`bytes_ms`、切分 `traceGapSpans` 得 `calls_gap_ms`，`trace`/`proc`/`lost` 通知按通知时刻本地日计数，输出各天一行；`MonitorReportFlow.summariseCoverage` 在每小时清理里调用。旧行（v17 或旧探针数据）`calls_gap_ms` 为 0，`calls_ms`/`bytes_ms` 在旧缺口所在时段按原口径计为 `OK`。
 - 写入规则（`DayCoverage.dueRows` + `MingjiStore.saveDayCoverage`）：`cutoffDay = dayOf(daysEndingToday(now, 30))`，即 30 天清理保留的最早一天（本地零点）。**晚于 `cutoffDay` 的日期**（明细仍在）每次都重算并覆盖（`INSERT OR REPLACE`），从第一个算出活动的日子到今天逐日写，没监测的日子写 0 行（表示“监测了 0 时长”，不是未知）；**不晚于 `cutoffDay` 的日期**已冻结：已有行不重算、不覆盖，没有行但现存记录还能算出活动的补插一次（`INSERT OR IGNORE`，长期没开 App、事件滞留探针缓冲而偏少），两者都没有的日期不写行（表示未知，不是 0）。`prune` 删的是 `t < cutoffDay 零点`，所以 `cutoffDay` 当天的通知其实完整，只有跨零点会话开始前最多 7.5 分钟的衔接通知可能已删，冻结它是保守做法。
 - 时机：在 `MonitorReportFlow.rebuild` 的每小时清理块里**先汇总、再 `prune` / `pruneDaily`**；汇总抛异常时本轮不删任何明细，只经 `note` 写进诊断日志（`diagnostics/monitor.txt`），`prunedAt` 照常推进，下小时重试（避免每几秒一次的重建都重复失败）。
 - 保留：与 `daily_agg` 同界（180 天），由 `pruneDaily` 一起按 `day < beforeDay` 删除。
-- 导出：完整归档与可分享版都含 `raw/day_coverage.csv`（`day,covered_ms,calls_ms,bytes_ms,calls_gap_ms,trace_gaps,proc_gaps,lost_events,computed_at`，整机级，不按用户/应用过滤，按导出窗口对应的 180 天范围取行）；`raw/monitor_events.csv` 列为 `time,time_ms,until,until_ms,state,reason`（`until` 为空表示该行没有起止）；`summary.md` 说明各列含义、带起止的缺口不计入已记录时长，以及未知时长的缺口只计次数。
+- 导出：完整归档与可分享版都含 `raw/day_coverage.csv`（`day,covered_ms,calls_ms,bytes_ms,calls_gap_ms,trace_gaps,proc_gaps,lost_events,computed_at,rule_version`，整机级，不按用户/应用过滤，单应用导出时也仍为整机覆盖，按导出窗口对应的 180 天范围取行）；`raw/monitor_events.csv` 列为 `time,time_ms,until,until_ms,state,reason`（`until` 为空表示该行没有起止）；`summary.md` 与 `export_readme` 说明各列含义、`rule_version`、单应用导出时 `day_coverage` 仍为整机覆盖、带起止的缺口不计入已记录时长，以及未知时长的缺口只计次数。首页「更早趋势」卡读同范围的 `day_coverage`：有覆盖记为「访问 N 次 · 覆盖时长」，无覆盖（无行或 `covered_ms=0`）且监测次数为 0 的日子标「未监测」。
 
 ### hour_summary
 

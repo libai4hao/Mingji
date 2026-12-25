@@ -142,6 +142,12 @@ class MingjiStore(
         if (oldVersion < 17) createDayCoverage(db)
         if (oldVersion < 18) addGapStretches(db)
         if (oldVersion < 19) createHourSummaryTables(db)
+        if (oldVersion < 20) addCoverageRuleVersion(db)
+    }
+
+    /** v20: which calculation version worked out a `day_coverage` row (earlier rows read as 1). */
+    private fun addCoverageRuleVersion(db: SQLiteDatabase) {
+        addColumn(db, "day_coverage", "rule_version", "INTEGER NOT NULL DEFAULT 1")
     }
 
     /**
@@ -341,13 +347,13 @@ class MingjiStore(
 
     override fun dayCoverage(fromDay: String, toDay: String): List<DayCoverage.Row> =
         readableDatabase.rawQuery(
-            "SELECT day, covered_ms, calls_ms, bytes_ms, calls_gap_ms, trace_gaps, proc_gaps, lost_events, computed_at " +
+            "SELECT day, covered_ms, calls_ms, bytes_ms, calls_gap_ms, trace_gaps, proc_gaps, lost_events, computed_at, rule_version " +
                 "FROM day_coverage WHERE day >= ? AND day <= ? ORDER BY day", arrayOf(fromDay, toDay)
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
                     add(DayCoverage.Row(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getLong(4), c.getInt(5),
-                        c.getInt(6), c.getLong(7), c.getLong(8)))
+                        c.getInt(6), c.getLong(7), c.getLong(8), c.getInt(9)))
                 }
             }
         }
@@ -370,9 +376,9 @@ class MingjiStore(
                 val verb = if (r.day > frozenThrough) "INSERT OR REPLACE" else "INSERT OR IGNORE"
                 execSQL(
                     "$verb INTO day_coverage (day, covered_ms, calls_ms, bytes_ms, calls_gap_ms, trace_gaps, proc_gaps, lost_events, " +
-                        "computed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "computed_at, rule_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     arrayOf<Any>(r.day, r.coveredMs, r.callsMs, r.bytesMs, r.callsGapMs, r.traceGaps, r.procGaps, r.lostEvents,
-                        r.computedAt)
+                        r.computedAt, r.ruleVersion)
                 )
             }
         }
@@ -1396,7 +1402,7 @@ class MingjiStore(
     private companion object {
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
-        const val VERSION = 19
+        const val VERSION = 20
         const val KEY_KEPT_DATABASE = "kept_database_notice"
         const val KEY_HOUR_SUMMARY_VERSION = "hour_summary_version"
         /** Held while checking for, setting aside and opening the database: two helpers must not race. */

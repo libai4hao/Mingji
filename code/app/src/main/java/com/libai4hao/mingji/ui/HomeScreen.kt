@@ -197,7 +197,7 @@ internal fun HomeScreen(
         }
 
         if (summary.earlier.isNotEmpty()) item(key = "earlier-trend") {
-            Box(Modifier.padding(top = RANGE_GAP)) { EarlierTrendCard(summary.earlier) }
+            Box(Modifier.padding(top = RANGE_GAP)) { EarlierTrendCard(summary.earlier, summary.earlierCoverage) }
         }
 
         if (summary.collection.leftOut) item(key = "collection-note") {
