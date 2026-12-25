@@ -79,21 +79,23 @@ fun AppDetailScreen(
     val detail by produceState<AppDetail?>(null, key, state.range, state.ledger) {
         value = controller.detail(key)
     }
-    val summary = state.ledger?.apps?.firstOrNull { it.key == key }
+    val summary = (state.summary ?: state.ledger)?.apps?.firstOrNull { it.key == key }
+    // Cards and the chart read the hourly summary; the record list below comes from controller.detail.
+    val ledger = state.summary ?: state.ledger
+    val chartEntries = ledger?.let { l -> l.summaryEntries.ifEmpty { l.timeline } }.orEmpty()
     var manageRevision by remember(key.pkg) { mutableStateOf(0) }
-    val managed by produceState<MonitorController.Managed?>(null, key.pkg, state.ledger, manageRevision,
+    val managed by produceState<MonitorController.Managed?>(null, key.pkg, ledger, manageRevision,
         state.allowRemovePreinstalled) {
         value = key.pkg?.let { controller.managed(it) }
     }
     val name = managed?.backup?.takeIf { managed?.facts == null }?.label
         ?: key.pkg?.takeIf { key.uid < 0 } ?: labels.label(key)
-    val changes by produceState<List<com.libai4hao.mingji.data.AfterAction.Effect>>(emptyList(), key, state.ledger, manageRevision) {
+    val changes by produceState<List<com.libai4hao.mingji.data.AfterAction.Effect>>(emptyList(), key, ledger, manageRevision) {
         value = controller.effects(key)
     }
-    val updates by produceState<List<MonitorController.AppUpdate>>(emptyList(), key, state.ledger, manageRevision) {
+    val updates by produceState<List<MonitorController.AppUpdate>>(emptyList(), key, ledger, manageRevision) {
         value = controller.updateChanges(key)
     }
-    val ledger = state.ledger
     val attentionItems = ledger?.let { l ->
         l.attention.filter { key in it.apps }.map { it.id to true } + l.expected.filter { key in it.apps }.map { it.id to false }
     }.orEmpty()
@@ -103,10 +105,10 @@ fun AppDetailScreen(
     var allDestinations by rememberSaveable(key) { mutableStateOf(false) }
     val list = rememberLazyListState()
     // Worked out away from the main thread: a month of records takes a moment.
-    val activity by produceState<com.libai4hao.mingji.data.Activity?>(null, ledger, state.spans, key, category) {
+    val activity by produceState<com.libai4hao.mingji.data.Activity?>(null, ledger, chartEntries, state.spans, key, category) {
         value = ledger?.let { l ->
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                com.libai4hao.mingji.data.Activity.of(l.timeline.filter { it.key == key }, l.attention, l.apps,
+                com.libai4hao.mingji.data.Activity.of(chartEntries.filter { it.key == key }, l.attention, l.apps,
                     state.window.first, state.window.second, state.spans, l.systemSlots.filter { it.key == key }, category,
                     routineKinds = l.routineKinds)
             }

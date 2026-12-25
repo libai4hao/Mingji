@@ -177,7 +177,7 @@ fun SpoolScreen(controller: MonitorController, onBack: () -> Unit) {
 @Composable
 fun SessionsScreen(controller: MonitorController, onBack: () -> Unit, onChosen: () -> Unit) {
     val state by controller.state.collectAsStateWithLifecycle()
-    val sessions by androidx.compose.runtime.produceState<List<MonitorController.SessionView>?>(null, state.ledger) {
+    val sessions by androidx.compose.runtime.produceState<List<MonitorController.SessionView>?>(null, state.summary ?: state.ledger) {
         value = controller.sessions()
     }
     SubScreen(stringResource(R.string.settings_sessions), onBack) { padding ->

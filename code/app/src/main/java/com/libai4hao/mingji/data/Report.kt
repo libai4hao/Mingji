@@ -125,12 +125,16 @@ class Report(
      */
     val earlier: List<DailyAgg.Total> = emptyList(),
     /** Notice totals when the summary path built the report without a timeline; null on full reports. */
-    val notice: NoticeSummary? = null
+    val notice: NoticeSummary? = null,
+    /** Synthetic records from the hourly summary, enough for the overview curve without detail records. */
+    val summaryEntries: List<LogEntry> = emptyList(),
+    /** Latest network record when the summary path did not build a timeline. */
+    private val networkLatest: Long? = null
 ) {
     /** Raised with its expected part left out: what every reminder and count uses. */
     val raised: List<Attention> get() = attention
     internal val timelineSource = TimelineSource(timeline, LogEntry::item)
-    internal val latestNetwork = timeline.firstOrNull { it.item is TimelineItem.NetItem ||
+    internal val latestNetwork = networkLatest ?: timeline.firstOrNull { it.item is TimelineItem.NetItem ||
         (it.item as? TimelineItem.Segment)?.head is TimelineItem.NetItem }?.item?.t
 
     val networkApps: List<AppSummary> get() = apps.filter { it.traffic != null || it.destinations > 0 }
@@ -389,7 +393,7 @@ class ReportBuilder(
      */
     fun report(
         from: Long, to: Long, reuseGroups: Boolean = false, summaryOnly: Boolean = false,
-        coverage: List<LongRange>? = null
+        coverage: List<LongRange>? = null, overview: Boolean = false
     ): Report {
         // Interactive ranges may overlap. Two snapshots cover the selected range and the running session.
         // Exports and notification-only reports do not need to retain their raw grouping inputs.
@@ -413,7 +417,7 @@ class ReportBuilder(
         val opCounts = store.opCounts(from, to).filter { it.uid != excludedUid }.groupBy { AppKey(it.uid, it.pkg) }
         val systemByKey = opCounts.mapValues { systemCounts(it.value, from, to) }.filterValues { it.isNotEmpty() }
         if (summaryOnly && store.supportsHourSummary) {
-            return summaryReport(from, to, names, connections, trafficByKey, opCounts, systemByKey)
+            return summaryReport(from, to, names, connections, trafficByKey, opCounts, systemByKey, coverage, overview)
         }
         val categories = CategoryTotals()
         val timeline = ArrayList<LogEntry>()
@@ -610,15 +614,17 @@ class ReportBuilder(
     private fun summaryReport(
         from: Long, to: Long, names: DomainNames, connections: Map<AppKey, MutableList<MingjiStore.Connection>>,
         trafficByKey: Map<AppKey, NetworkUsage.Traffic>, opCounts: Map<AppKey, List<MingjiStore.OpCount>>,
-        systemByKey: Map<AppKey, List<SystemCount>>
+        systemByKey: Map<AppKey, List<SystemCount>>, coverage: List<LongRange>?, overview: Boolean
     ): Report {
         val buckets = summaryBuckets(from, to)
         val apps = ArrayList<AppSummary>()
         val seen = HashSet<AppKey>()
+        val netsByKey = HashMap<AppKey, List<TimelineItem.NetItem>>()
         fun addApp(key: AppKey, bucket: SummaryBucket?) {
             seen += key
             val contacts = connections[key].orEmpty()
             val nets = conversations(contacts, names)
+            netsByKey[key] = nets
             val weights = bucket?.cats.orEmpty().mapValues { (_, c) -> c.accesses + c.denied + c.calls }
             val categories = weights.entries.sortedWith(
                 compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }
@@ -667,22 +673,55 @@ class ReportBuilder(
         val routine = attentionRules?.routineKinds.orEmpty()
         val routineKeys = sorted.filter { it.kind.id in routine }.map { it.key }.toSet()
         val split = SplitAttention.of(attention(sorted), expectedOf())
+        val synthetic = buckets.flatMap { (key, bucket) -> bucket.entries(key) }
         // The notice adds what the system's own counts hold beyond the records in each slot, by the
         // same rule the chart uses; the synthetic entries come from the hourly summary's events.
-        val extras = SystemShare.extras(
-            buckets.flatMap { (key, bucket) -> bucket.entries(key) },
-            systemSlots, from, to, routineKeys
-        )
+        val extras = SystemShare.extras(synthetic, systemSlots, from, to, routineKeys)
         val notice = NoticeSummary(
             (sorted.sumOf { it.accesses + it.calls } + extras.sumOf { it.count }).toInt(),
             (sorted.filter { it.kind.id !in routine }.sumOf { it.background } + extras.sumOf { it.background }).toInt()
         )
+        val entries = if (overview) synthetic + netsByKey.flatMap { (key, nets) ->
+            nets.map { LogEntry(key, it) }
+        } else emptyList()
+        val totals = if (overview) {
+            val counts = HashMap<String, Int>()
+            val backgrounds = HashMap<String, Int>()
+            val lasts = HashMap<String, Long>()
+            val byApp = HashMap<String, HashMap<AppKey, Int>>()
+            for ((key, bucket) in buckets) for ((category, c) in bucket.cats) {
+                val count = c.accesses + c.calls
+                if (count == 0) continue
+                counts.merge(category, count, Int::plus)
+                backgrounds.merge(category, c.background, Int::plus)
+                byApp.getOrPut(category) { HashMap() }.merge(key, count, Int::plus)
+                val last = maxOf(c.lastT, c.events.maxOfOrNull { it.t } ?: 0L)
+                if (last > lasts[category].orZero()) lasts[category] = last
+            }
+            counts.mapValues { (id, count) ->
+                CategorySummary(id, count, byApp[id]!!.map { it.key to it.value }.sortedWith(
+                    compareByDescending<Pair<AppKey, Int>> { it.second }.thenBy { it.first.uid }.thenBy { it.first.pkg ?: "" }),
+                    backgrounds[id] ?: 0, lasts[id] ?: 0L)
+            }
+        } else emptyMap()
+        val groups = if (overview) rules.groups.mapNotNull { g ->
+            g.categories.mapNotNull { totals[it] }.sortedByDescending { it.count }.takeIf { it.isNotEmpty() }
+                ?.let { GroupSummary(g.id, it, g.icon) }
+        } else emptyList()
+        val collection = if (overview) ObservationQuality.over(
+            from, to, coverage ?: watchedWithin(from, to),
+            store.lastMonitorEvent(com.libai4hao.mingji.probe.ProbeProtocol.COLLECTION_CHANGED, from),
+            store.monitorEvents(from, to)
+        ) else ObservationQuality.NONE
         return Report(
-            from, emptyList(), sorted, split.raised, emptyList(), categoryGroups(),
+            from, groups, sorted, split.raised, emptyList(), categoryGroups(),
             rules.groups.associate { it.id to it.icon }, routine, systemSlots,
-            ObservationQuality.NONE, split.expected, emptyList(), notice
+            collection, split.expected, if (overview) earlier(from) else emptyList(), notice, entries,
+            netsByKey.values.flatten().maxOfOrNull { it.t }
         )
     }
+
+    private fun Long?.orZero(): Long = this ?: 0L
 
     private fun summaryBuckets(from: Long, to: Long): Map<AppKey, SummaryBucket> {
         val hourMs = HourSummaryRow.HOUR_MS

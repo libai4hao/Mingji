@@ -4,6 +4,7 @@
 package com.libai4hao.mingji
 
 import com.libai4hao.mingji.data.AccessRules
+import com.libai4hao.mingji.data.Activity
 import com.libai4hao.mingji.data.AttentionRules
 import com.libai4hao.mingji.data.HourSummaryRow
 import com.libai4hao.mingji.data.MingjiStore
@@ -114,6 +115,36 @@ class HourSummaryTest {
         assertTrue(summary.earlier.isEmpty())
         assertEquals(setOf(firstFull, firstFull + hour), store.hourSummaryBuiltHours(firstFull, lastFullEnd))
         assertTrue(store.hourSummaryRows(firstFull, lastFullEnd).isNotEmpty())
+    }
+
+    @Test
+    fun `overview summary matches full report cards and overview curve`() {
+        seed()
+        val id = store.startSession(from)
+        store.endSession(id, to)
+        val builder = builder()
+        val full = builder.report(from, to)
+        val summary = builder.report(from, to, summaryOnly = true, overview = true)
+
+        assertEquals(full.apps, summary.apps)
+        assertEquals(full.attention, summary.attention)
+        assertEquals(full.expected, summary.expected)
+        assertEquals(full.systemSlots, summary.systemSlots)
+        assertEquals(full.groups, summary.groups)
+        assertEquals(full.collection, summary.collection)
+        assertEquals(full.earlier, summary.earlier)
+        assertEquals(full.latestNetwork, summary.latestNetwork)
+        val fullActivity = Activity.of(full.timeline, full.attention, full.apps, from, to, emptyList(),
+            full.systemSlots, routineKinds = full.routineKinds)
+        val summaryActivity = Activity.of(summary.summaryEntries, summary.attention, summary.apps, from, to,
+            emptyList(), summary.systemSlots, routineKinds = summary.routineKinds)
+        assertEquals(fullActivity.values, summaryActivity.values)
+        assertEquals(fullActivity.background.toList(), summaryActivity.background.toList())
+        assertEquals(fullActivity.hits, summaryActivity.hits)
+        assertEquals(fullActivity.total, summaryActivity.total)
+        assertEquals(fullActivity.backgroundTotal, summaryActivity.backgroundTotal)
+        assertTrue(summary.timeline.isEmpty())
+        assertTrue(summary.summaryEntries.isNotEmpty())
     }
 
     @Test

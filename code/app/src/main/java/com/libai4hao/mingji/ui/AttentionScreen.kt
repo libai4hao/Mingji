@@ -29,7 +29,7 @@ import com.libai4hao.mingji.ui.theme.Ink
 @Composable
 fun AttentionScreen(controller: MonitorController, labels: AppLabels, id: String, onBack: () -> Unit, onOpenApp: (AppKey) -> Unit) {
     val state by controller.state.collectAsStateWithLifecycle()
-    val ledger = state.ledger
+    val ledger = state.summary ?: state.ledger
     val byKey = ledger?.apps.orEmpty().associateBy { it.key }
     val apps = ledger?.attention?.firstOrNull { it.id == id }?.apps.orEmpty().mapNotNull { byKey[it] }
     val expected = ledger?.expected?.firstOrNull { it.id == id }?.apps.orEmpty().mapNotNull { byKey[it] }

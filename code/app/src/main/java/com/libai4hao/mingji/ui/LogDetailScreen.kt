@@ -71,6 +71,8 @@ fun LogDetailScreen(
     onOpenLog: (LogEntry) -> Unit
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(Unit) { controller.setDetailWanted(true) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { controller.setDetailWanted(false) } }
     val ledger = state.ledger
     val summary = ledger?.apps?.firstOrNull { it.key == entry.key }
     val routine = summary?.kind?.id in ledger?.routineKinds.orEmpty()

@@ -173,7 +173,7 @@ v19 新增，供 `ReportBuilder.report(..., summaryOnly = true)` 的摘要读取
 
 - 计算：`ReportBuilder` 对某个小时读两侧各 65 秒的上下文（`PAD_MS`）一起分类后只保留起点落在该小时的记录，保证跨小时的调用配对、吸收与 `recordedAs` 判定和全量报告一致。写入 `insertAccess`、`insertCall` 或 `closeSession` 改动某小时时往 `hour_dirty` 记一行，下次摘要只重建脏小时与缺失小时。
 - 失效与重建：`HourSummaryRow.version` 对规则类别/操作/调用/`recordedAs`、`checkedOps`、`activeOnlyOps`、`callConfirmedOps`、白名单 JSON 与定位提供方清单做 SHA-256；版本与 `meta_text` 不一致时清空全部小时并整体重建。白名单本身也在读取明细时过滤，因此缓存只保存过滤后的结果；"符合预期"标记仍在读取时由 `SplitAttention` 过滤，不需要重建。
-- 清理：`prune(before)` 删除起点早于 `before` 的小时及其 built/dirty 标记（包含含被裁记录的整点）。首页、时间线、应用详情与导出仍读明细记录；首页卡片等摘要读取路径的后续迁移见 [PRD](PRD.md) 4-D。
+- 清理：`prune(before)` 删除起点早于 `before` 的小时及其 built/dirty 标记（包含含被裁记录的整点）。首页卡片与总览曲线、关注项、应用页摘要、`By app` / `By type` 与关注详情读小时摘要；时间线、分组页、记录详情、应用页明细列表与导出仍读明细记录，详见 [PRD](PRD.md) 4-D。
 
 ## 3. 事件缓冲格式
 

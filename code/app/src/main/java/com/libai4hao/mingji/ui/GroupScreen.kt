@@ -51,6 +51,8 @@ internal fun GroupScreen(
     val network = groupId == NETWORK_GROUP
     var byApp by rememberSaveable(groupId) { mutableStateOf(network) }
     val state by controller.state.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(Unit) { controller.setDetailWanted(true) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { controller.setDetailWanted(false) } }
     val ledger = state.ledger
     val title = if (groupId == NETWORK_GROUP) stringResource(R.string.section_network) else groupName(groupId)
     val routineKinds = ledger?.routineKinds.orEmpty()

@@ -78,7 +78,10 @@ internal class MonitorReportFlow(
         summarySalt = { locationProviders.sorted().joinToString(",") }
     )
 
-    private class Built(val report: Report, val window: Pair<Long, Long>, val spans: List<LongRange>, val activity: Activity)
+    private class Built(
+        val report: Report, val detail: Report?, val window: Pair<Long, Long>, val spans: List<LongRange>,
+        val activity: Activity
+    )
 
     /**
      * The open session's report as the running monitor's card last needed it: [openId] is the
@@ -109,7 +112,7 @@ internal class MonitorReportFlow(
     fun invalidateCache() {
         builder.clearGroupCache()
         liveCache = null
-        local.update { it.copy(ledger = null) }
+        local.update { it.copy(ledger = null, summary = null) }
     }
 
     /**
@@ -124,7 +127,7 @@ internal class MonitorReportFlow(
         local.update {
             when {
                 // The opened session's range, empty until its first report: it is shown as running.
-                opened -> it.copy(range = Range.SESSION, selected = null, session = latest, ledger = null,
+                opened -> it.copy(range = Range.SESSION, selected = null, session = latest, ledger = null, summary = null,
                     window = now to now, spans = emptyList(), live = null, liveApps = 0, activity = null,
                     shownRange = Range.SESSION)
                 it.selected == null -> it.copy(session = latest)
@@ -135,16 +138,23 @@ internal class MonitorReportFlow(
     }
 
     private fun build(
-        range: Range, session: SessionView?, now: Long, sessions: List<MingjiStore.Session>, covers: Map<Long, Coverage.Result>
+        range: Range, session: SessionView?, now: Long, sessions: List<MingjiStore.Session>,
+        covers: Map<Long, Coverage.Result>, withDetail: Boolean = local.value.detailWanted
     ): Built {
         val window = window(session, now, range)
         val spans = sessions.filter { it.start < window.second && (it.end ?: now) > window.first }
             .flatMap { covers.getValue(it.id).spans }.sortedBy { it.first }
-        // The coverage is already worked out here for the chart: the report's observation quality reuses it.
-        val report = builder.report(window.first, window.second, reuseGroups = true, coverage = spans)
-        val activity = Activity.of(report.timeline, report.attention, report.apps, window.first, window.second, spans,
-            report.systemSlots, routineKinds = report.routineKinds)
-        return Built(report, window, spans, activity)
+        // Cards, alerts and the overview curve read the hourly summary; the detailed timeline is
+        // built only when a screen showing records asks for it.
+        val report = builder.report(window.first, window.second, summaryOnly = true, coverage = spans, overview = true)
+        // A store without hourly summary falls back to raw records in the report's timeline.
+        val chartEntries = report.summaryEntries.ifEmpty { report.timeline }
+        val activity = Activity.of(chartEntries, report.attention, report.apps, window.first, window.second,
+            spans, report.systemSlots, routineKinds = report.routineKinds)
+        val detail = if (withDetail) {
+            builder.report(window.first, window.second, reuseGroups = true, coverage = spans)
+        } else null
+        return Built(report, detail, window, spans, activity)
     }
 
     /** Rebuilds the report for the range on screen; the caller holds the sync lock. */
@@ -203,7 +213,8 @@ internal class MonitorReportFlow(
                     MonitorRefreshRules.liveCacheReusable(sameSession = cached.openId == open.id, ageMs = now - cached.builtAt)) cached
                 else {
                     val startedAt = System.currentTimeMillis()
-                    val built = build(Range.SESSION, SessionView(open, covers.getValue(open.id), now, latest = true), now, sessions, covers)
+                    val built = build(Range.SESSION, SessionView(open, covers.getValue(open.id), now, latest = true),
+                        now, sessions, covers, withDetail = false)
                     syncState.liveCostMs = System.currentTimeMillis() - startedAt
                     Live(open.id, built.activity, appsWithRecords(built.report), now).also { liveCache = it }
                 }
@@ -216,8 +227,8 @@ internal class MonitorReportFlow(
                 )) {
                 it
             } else {
-                it.copy(ledger = current.report, session = session, window = window, spans = current.spans,
-                    live = live?.activity, liveApps = live?.apps ?: 0,
+                it.copy(ledger = current.detail, summary = current.report, session = session, window = window,
+                    spans = current.spans, live = live?.activity, liveApps = live?.apps ?: 0,
                     activity = current.activity, shownRange = range)
             }
         }
@@ -260,8 +271,10 @@ internal class MonitorReportFlow(
         val l = local.value
         val now = System.currentTimeMillis()
         val ledger = l.ledger
-        if (ledger != null && l.range == Range.SESSION && l.session?.session?.start == since && l.session.latest == true &&
-            now - syncState.rebuiltAt < NOTICE_INTERVAL_MS) return ledger
+        if (l.range == Range.SESSION && l.session?.session?.start == since && l.session.latest == true &&
+            now - syncState.rebuiltAt < NOTICE_INTERVAL_MS) {
+            if (summaryOnly) (l.summary ?: ledger)?.let { return it } else ledger?.let { return it }
+        }
         return builder.report(since, now, summaryOnly = summaryOnly)
     }
 

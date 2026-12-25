@@ -169,7 +169,9 @@ class MonitorController(
         /** What this phone and the current configuration let the monitor see, as last checked. */
         val capability: Capability.Report? = null,
         /** The capability panel is open (the first check opens it once, the home line opens it again). */
-        val capabilityPanel: Boolean = false
+        val capabilityPanel: Boolean = false,
+        /** Cards and alerts from the hourly summary; [ledger] is the detailed report, built on demand. */
+        val summary: Report? = null
     ) {
         /** Freezing, removing and restoring apps run as root: the Root way, or Shizuku started with root, once ready. */
         val manageAsRoot: Boolean get() = ready && (method == com.libai4hao.mingji.access.AccessMethod.ROOT ||
@@ -208,7 +210,10 @@ class MonitorController(
         val autoRefreeze: Boolean = false,
         val notices: Notices = Notices(),
         val capability: Capability.Report? = null,
-        val capabilityPanel: Boolean = false
+        val capabilityPanel: Boolean = false,
+        val summary: Report? = null,
+        /** Whether a screen showing detail records currently wants [ledger] rebuilt. */
+        val detailWanted: Boolean = true
     )
 
     private val settings = context.getSharedPreferences("mingji_settings", Context.MODE_PRIVATE)
@@ -793,7 +798,7 @@ class MonitorController(
         UiState(pairingState, e.trust, failure, service != null, lifecycleState.busy,
             lifecycleState.awaiting > 0 && service == null, problem, l.footprint, l.range,
             l.ledger, l.profile, l.session, l.spoolLimitMb, l.window, l.spans, l.live, l.liveApps, l.activity, l.shownRange, l.allowRemovePreinstalled, l.expertMode,
-            l.autoRefreeze, l.notices, e.method, ready, e.shizuku, e.root, l.capability, l.capabilityPanel)
+            l.autoRefreeze, l.notices, e.method, ready, e.shizuku, e.root, l.capability, l.capabilityPanel, l.summary)
     }.stateIn(scope, SharingStarted.Eagerly, UiState())
 
     /**
@@ -1319,6 +1324,13 @@ class MonitorController(
     fun setRange(range: Range) {
         local.update { it.copy(range = range, selected = if (range == Range.SESSION) it.selected else null) }
         refresh()
+    }
+
+    /** A timeline, group or record page wants detailed records; summary-only screens release the build. */
+    fun setDetailWanted(wanted: Boolean) {
+        if (local.value.detailWanted == wanted) return
+        local.update { it.copy(detailWanted = wanted) }
+        if (wanted) scope.launch(Dispatchers.IO) { syncState.withLock { reportFlow.rebuild() } }
     }
 
     suspend fun detail(key: AppKey): AppDetail = withContext(Dispatchers.IO) { reportFlow.detail(key) }

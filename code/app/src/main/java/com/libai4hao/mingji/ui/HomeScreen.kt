@@ -85,14 +85,18 @@ internal fun HomeScreen(
     // Ready to start by the chosen way: paired, root granted, or Shizuku allowed.
     val paired = state.ready
     val ledger = state.ledger
+    // Cards, tabs and the overview read the hourly summary; only the timeline needs detail records.
+    val summary = state.summary ?: ledger
     var view by rememberSaveable { mutableStateOf(HomeView.TIMELINE.name) }
     // A view saved by a build that named it differently shows the timeline rather than crashing.
     val shownView = HomeView.entries.firstOrNull { it.name == view } ?: HomeView.TIMELINE
+    LaunchedEffect(shownView) { controller.setDetailWanted(shownView == HomeView.TIMELINE) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { controller.setDetailWanted(false) } }
     val list = rememberLazyListState()
     val restoringScroll = remember { list.firstVisibleItemIndex > 0 }
     // Routine system work is listed like everything else; it is only never marked as needing a look.
-    val routineKeys = remember(ledger) {
-        ledger?.apps.orEmpty().filter { it.kind.id in ledger?.routineKinds.orEmpty() }.map { it.key }.toSet()
+    val routineKeys = remember(summary) {
+        summary?.apps.orEmpty().filter { it.kind.id in summary?.routineKinds.orEmpty() }.map { it.key }.toSet()
     }
     var filter by rememberSaveable { mutableStateOf(TimelineFilter.ALL.name) }
     var rankName by rememberSaveable { mutableStateOf(AppRank.ALL.name) }
@@ -170,7 +174,7 @@ internal fun HomeScreen(
             )
         }
 
-        if (ledger == null || ledger.apps.isEmpty()) {
+        if (summary == null || summary.apps.isEmpty()) {
             // Nothing recorded yet: the status above already says what to do, so only a running
             // monitor adds a word here.
             if (state.running) {
@@ -188,16 +192,16 @@ internal fun HomeScreen(
 
         item {
             Box(Modifier.padding(top = RANGE_GAP)) {
-                AttentionCard(ledger.attention, onOpenAttention, activity, expectedCount = ledger.expected.sumOf { it.apps.size })
+                AttentionCard(summary.attention, onOpenAttention, activity, expectedCount = summary.expected.sumOf { it.apps.size })
             }
         }
 
-        if (ledger.earlier.isNotEmpty()) item(key = "earlier-trend") {
-            Box(Modifier.padding(top = RANGE_GAP)) { EarlierTrendCard(ledger.earlier) }
+        if (summary.earlier.isNotEmpty()) item(key = "earlier-trend") {
+            Box(Modifier.padding(top = RANGE_GAP)) { EarlierTrendCard(summary.earlier) }
         }
 
-        if (ledger.collection.leftOut) item(key = "collection-note") {
-            CollectionNotice(ledger.collection, Modifier.padding(top = RANGE_GAP))
+        if (summary.collection.leftOut) item(key = "collection-note") {
+            CollectionNotice(summary.collection, Modifier.padding(top = RANGE_GAP))
         }
 
         item {
@@ -229,7 +233,7 @@ internal fun HomeScreen(
                 timelineItems(days, timeline?.records, "log", toggled::toggle) { entry, first, last ->
                     LogRow(
                         entry.item, routine = entry.key in routineKeys,
-                        icon = recordIcon(entry.item, ledger.groupOf, ledger.groupIcons),
+                        icon = recordIcon(entry.item, ledger?.groupOf ?: summary.groupOf, ledger?.groupIcons ?: summary.groupIcons),
                         app = entry.key to labels, first = first, last = last,
                         onClick = { onOpenLog(entry) }
                     )
@@ -246,8 +250,8 @@ internal fun HomeScreen(
                 }
                 item {
                     // Ranked by what was measured; routine system work is kept apart, below, folded.
-                    val ranked = rank.rank(ledger.apps.filter { it.key !in routineKeys })
-                    val routine = rank.rank(ledger.apps.filter { it.key in routineKeys })
+                    val ranked = rank.rank(summary.apps.filter { it.key !in routineKeys })
+                    val routine = rank.rank(summary.apps.filter { it.key in routineKeys })
                     Column(Modifier.padding(top = 12.dp)) {
                         if (ranked.isEmpty()) EmptyCard(stringResource(rank.empty))
                         else Card {
@@ -286,11 +290,11 @@ internal fun HomeScreen(
                 item { Spacer(Modifier.height(12.dp)) }
                 item {
                     // Kinds of data and the network, the one used last first.
-                    val top = ledger.groups.maxOfOrNull { it.count } ?: 1
-                    val network = ledger.networkApps
-                    val networkLast = ledger.latestNetwork
+                    val top = summary.groups.maxOfOrNull { it.count } ?: 1
+                    val network = summary.networkApps
+                    val networkLast = summary.latestNetwork
                         ?: network.maxOfOrNull { it.last } ?: 0L
-                    val rows: List<Pair<Long, @Composable () -> Unit>> = ledger.groups.map { group ->
+                    val rows: List<Pair<Long, @Composable () -> Unit>> = summary.groups.map { group ->
                         group.last to @Composable { GroupRow(group, top, onClick = { onOpenGroup(group.id) }) }
                     } + if (network.isEmpty()) emptyList() else listOf(networkLast to @Composable {
                         val bytes = network.sumOf { it.traffic?.total ?: 0L }
