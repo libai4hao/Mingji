@@ -25,8 +25,8 @@ android {
         minSdk = 30
         targetSdk = 36
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 47
-        versionName = "0.17.5"
+        versionCode = 48
+        versionName = "0.17.6"
         buildConfigField("String", "REPOSITORY", "\"$repository\"")
         externalNativeBuild { cmake { targets += "mingji_shell" } }
     }

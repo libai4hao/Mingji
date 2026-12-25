@@ -4,7 +4,7 @@ Notable changes to Mingji, newest first. The English in-app update notes come fr
 Chinese in-app notes are supplied when preparing the release.
 Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.17.6] - 2026-12-25
 
 - The earlier-days trend now marks days with no monitoring as "not monitored" and shows how long monitoring covered each earlier day, using the daily coverage table, instead of showing 0 accesses for a day without monitoring. The exported `raw/day_coverage.csv` gains `rule_version` so frozen rows worked out under different coverage formulas can be told apart (1 for existing rows, 2 for the current one), and the export's README and `summary.md` now note that this table stays device-wide when one app's records are exported.
 - The probe's collectors now share one contract (`ProbeCollector`: configure, health, finish recording, dismiss and restart-needed; gaps go through `CollectorGaps` with both ends when known). `ProbeService` configures them all from one parsed config, merges their capabilities sections, stops them in order, and replaces the monitor when any collector can no longer record; the app-facing AIDL and capabilities JSON shape are unchanged.
