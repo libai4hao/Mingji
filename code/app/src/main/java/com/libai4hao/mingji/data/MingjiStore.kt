@@ -38,6 +38,11 @@ class MingjiStore(
     private val preferences: android.content.SharedPreferences
         get() = appContext.getSharedPreferences("mingji_store", Context.MODE_PRIVATE)
 
+    /** Dirty hours held until a write batch commits, so a page of rows writes hour_dirty once. */
+    private val dirtyBatchLock = Any()
+    private var dirtyBatchActive = false
+    private val dirtyBatchHours = HashSet<Long>()
+
     override fun database(): SQLiteDatabase = writableDatabase
 
     /**
@@ -1183,10 +1188,49 @@ class MingjiStore(
         val pad = HourSummaryRow.PAD_MS
         var hour = HourSummaryRow.hourOf(t - pad)
         val last = HourSummaryRow.hourOf(maxOf(t, end) + pad)
+        val held = synchronized(dirtyBatchLock) {
+            if (!dirtyBatchActive) false
+            else {
+                while (hour <= last) {
+                    dirtyBatchHours += hour
+                    hour += HourSummaryRow.HOUR_MS
+                }
+                true
+            }
+        }
+        if (held) return
         while (hour <= last) {
             db.insertWithOnConflict("hour_dirty", null, ContentValues().apply { put("hour", hour) },
                 SQLiteDatabase.CONFLICT_IGNORE)
             hour += HourSummaryRow.HOUR_MS
+        }
+    }
+
+    override fun beginHourDirtyBatch() {
+        synchronized(dirtyBatchLock) {
+            dirtyBatchHours.clear()
+            dirtyBatchActive = true
+        }
+    }
+
+    override fun flushHourDirtyBatch(db: SQLiteDatabase) {
+        val hours = synchronized(dirtyBatchLock) {
+            dirtyBatchActive = false
+            val held = dirtyBatchHours.sorted()
+            dirtyBatchHours.clear()
+            held
+        }
+        // SQLite's oldest supported builds cap bound arguments at 999; 200 fits with room to spare.
+        for (chunk in hours.chunked(200)) {
+            val placeholders = chunk.joinToString(",") { "(?)" }
+            db.execSQL("INSERT OR IGNORE INTO hour_dirty (hour) VALUES $placeholders", chunk.map { it as Any }.toTypedArray())
+        }
+    }
+
+    override fun discardHourDirtyBatch() {
+        synchronized(dirtyBatchLock) {
+            dirtyBatchActive = false
+            dirtyBatchHours.clear()
         }
     }
 

@@ -396,7 +396,9 @@ class ReportBuilder(
      * [Report.timeline] of the unmerged records. Category totals, groups, user actions, collection
      * gaps, the trend and the group cache are left out, and the timeline is not sorted: the notice
      * figures and alerts are identical to a full report's, but the result is not for display as a
-     * report. [coverage] are the stretches the monitor ran inside the window, when the caller has
+     * report. Without [overview], the figures the notice reads never use domain names, so lookups
+     * are not read at all and [AppSummary.destinations] counts raw addresses instead of domains.
+     * [coverage] are the stretches the monitor ran inside the window, when the caller has
      * already worked them out from the sessions on record; null reads them here.
      */
     fun report(
@@ -411,8 +413,10 @@ class ReportBuilder(
         // the call it was paired with all belong to one uid, so nothing is decided across batches.
         // Lookups and connections are read one row at a time and only what can be named or shown is
         // kept: the positive answers per address, and the connections of each app. Lookup traffic is
-        // left out as it never names a destination conversation.
-        val names = DomainNames.Collector().also { names -> store.forEachLookup(from - DomainNames.LOOKBACK_MS, to) { names.add(it) } }.build()
+        // left out as it never names a destination conversation. A notice-only report needs neither
+        // names nor the connection labels built from them, so it skips reading lookups altogether.
+        val names = if (summaryOnly && !overview) DomainNames(emptyList()) else
+            DomainNames.Collector().also { names -> store.forEachLookup(from - DomainNames.LOOKBACK_MS, to) { names.add(it) } }.build()
         val connections = HashMap<AppKey, MutableList<MingjiStore.Connection>>()
         store.forEachConnection(from, to) { connection ->
             if (connection.uid == excludedUid || isLookupTraffic(connection)) return@forEachConnection
@@ -954,16 +958,16 @@ class ReportBuilder(
 
     /**
      * One app's connections as conversations, each labeled with a prior lookup or its address and marked when the app sent at
-     * least the threshold while in the background. Only what was measured is told: nothing is
-     * guessed about what was sent or why.
+     * least the threshold while in the background. Conversations are related by address first and
+     * labeled afterwards, so skipping lookups only changes labels (and the destinations count), not
+     * which contacts merge or how many conversations sent in the background. Only what was measured
+     * is told: nothing is guessed about what was sent or why.
      */
     private fun conversations(contacts: List<MingjiStore.Connection>, names: DomainNames): List<TimelineItem.NetItem> {
         val threshold = attentionRules?.sentInBackgroundBytes ?: AttentionRules.DEFAULT_SENT_IN_BACKGROUND_BYTES
-        val byDestination = contacts.groupBy { names.domainOf(it.uid, it.addr, it.t) ?: it.addr }
-        return byDestination.flatMap { (label, records) ->
-            NetCorrelation.conversations(records).map { c ->
-                TimelineItem.NetItem(c, label, sentInBackground = (c.sentUnattended ?: 0L) >= threshold)
-            }
+        return NetCorrelation.conversations(contacts).map { c ->
+            val label = names.domainOf(c.uid, c.addr, c.t) ?: c.addr
+            TimelineItem.NetItem(c, label, sentInBackground = (c.sentUnattended ?: 0L) >= threshold)
         }.sortedBy { it.t }
     }
 

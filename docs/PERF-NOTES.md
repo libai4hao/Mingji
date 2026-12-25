@@ -17,15 +17,16 @@
 - `uids()` 只按窗口内的访问/调用列出调用方，不再从窗口前 24 小时起读；`forEachAccess` 只从窗口开始处经 v21 部分索引 `access_span (uid, end_t) WHERE end_t > t` 回看仍跨入窗口的长记录（`INDEXED BY access_span`）。通知每次刷新首尾两个小段不再各回看 24 小时；整批建缓存时每行不再被重读约 25 次。
 - 小时摘要上下文与全量报告都把起点更早、仍跨入窗口的长会话作为只匹配不计数上下文（`forEachAccessSpanningBefore`）；脏标记覆盖记录起点/终点两侧各 65 秒与 `closeSession` 的整段跨度；被 `INSERT OR IGNORE` 忽略的重复调用不标脏；每小时的读明细、算摘要、写缓存与清脏标记放在 `rebuildHourSummary` 同一事务内；缓存口径版本升到 `v20`，旧缓存整批重建。
 - `MonitorReportFlow.build` 在 `detailWanted` 为真时只建一次完整报告（`Report.withNotice` 附上通知数字），卡片、总览曲线与通知数字都从同一份时间线派生；`detailWanted` 默认值保持 `true`。
+- 通知路径（`summaryOnly = true` 且 `overview = false`）不再读取 `lookups`：连接会话先按地址归并再贴域名标签（`Report.conversations`），跳过后只有 `AppSummary.destinations` 变成按原始地址计数，`sentInBackground`、`uploaded`、提醒与通知数字保持一致；首页总览（`overview = true`）与全量报告仍读域名。`HourSummaryRow` 的事件串与拒绝事件串改为单次扫描解析，不再产生 `split` 的中间字符串列表；`decodeEvents` 仍容忍第三字段后的多余字段与空段。同步写入页（`pullDiscrete` 与 `pullEvents` 每页事务）先收集脏小时，提交前用一条多值 `INSERT OR IGNORE`（每 200 小时一段）写入 `hour_dirty`，未提交则丢弃；单条写入路径仍立即标脏。
 
-新增单测：`HourSummaryTest` 覆盖整点后迟到行、跨两小时 active 会话关闭、窗口前开始的长会话、计算期间写入保持脏标记、重复调用不标脏、`uids` 只看窗口、回看查询执行计划使用 `access_span`、v20→v21 迁移；`MonitorReportFlowTest` 断言 `detailWanted` 时 `forEachLookup` 只读一次且摘要通知数字与完整报告一致。
+新增单测：`HourSummaryTest` 覆盖整点后迟到行、跨两小时 active 会话关闭、窗口前开始的长会话、计算期间写入保持脏标记、重复调用不标脏、`uids` 只看窗口、回看查询执行计划使用 `access_span`、v20→v21 迁移、事件串编解码与容错、批量脏标记提交/丢弃；`MonitorReportFlowTest` 断言 `detailWanted` 时 `forEachLookup` 只读一次且摘要通知数字与完整报告一致；`NoticeReportParityTest` 断言通知摘要跳过 `forEachLookup`、同一域名多地址时 `destinations` 口径变化而通知数字与提醒不变。
 
 待真机量测（改前/改后各一次，建议用 24 小时以上会话）：
 
 - 通知单次刷新耗时与读出的 `access` 行数（重点看会话首尾两个不满整点的小段）。
 - 首次建缓存耗时与读出的 `access` 行数（整批小时重建）。
 - 每小时重建持写事务对探针写入/同步的阻塞时间，以及 Android 自带 SQLite 是否与实际 `INDEXED BY access_span` 的查询计划一致（Robolectric 执行计划单测只作参考）。
-- 未纳入本轮：通知路径跳过 DNS/连接域名读取（P2-1，`conversations()` 需先按地址归并再贴标签以免改变 `SENT_IN_BACKGROUND`）、事件串单次扫描解码与未变脏小时的内存缓存（P2-2）、`hour_dirty` 批量写（P2-3）。
+- 未纳入本轮：在内存里缓存未变脏小时的解码结果（P2-2 后半，等上面的量测确认解码是否仍是热点后再决定）。
 
 ## 阶段 B3 真机四态短时基线（2026-12-22）
 

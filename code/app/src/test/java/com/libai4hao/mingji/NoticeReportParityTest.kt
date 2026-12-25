@@ -5,6 +5,7 @@ package com.libai4hao.mingji
 
 import com.libai4hao.mingji.data.AccessRules
 import com.libai4hao.mingji.data.AttentionRules
+import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.NoticeSummary
 import com.libai4hao.mingji.data.ObservationQuality
@@ -80,7 +81,15 @@ class NoticeReportParityTest {
         return store
     }
 
-    private fun builder(store: FakeMingjiStorage, expected: Set<Pair<String, String>>) = ReportBuilder(
+    private class CountingStore(private val real: MingjiStorage) : MingjiStorage by real {
+        var lookups = 0
+        override fun forEachLookup(from: Long, to: Long, uid: Int?, each: (MingjiStore.Lookup) -> Unit) {
+            lookups++
+            real.forEachLookup(from, to, uid, each)
+        }
+    }
+
+    private fun builder(store: MingjiStorage, expected: Set<Pair<String, String>>) = ReportBuilder(
         store, rules, excludedUid = 10999,
         ownerOf = { uid, _ -> when (uid) { appUid -> appPkg; otherUid -> otherPkg; else -> null } },
         attentionRules = attentionRules,
@@ -111,7 +120,8 @@ class NoticeReportParityTest {
         assertEquals(full.attention, summary.attention)
         assertEquals(full.expected, summary.expected)
         assertEquals(full.systemSlots, summary.systemSlots)
-        assertEquals(full.apps, summary.apps)
+        // A notice-only report skips DNS, so destinations count raw addresses; every other app field matches.
+        assertEquals(full.apps.map { it.copy(destinations = 0) }, summary.apps.map { it.copy(destinations = 0) })
         assertEquals(full.routineKinds, summary.routineKinds)
         assertEquals(full.from, summary.from)
 
@@ -135,5 +145,34 @@ class NoticeReportParityTest {
         assertEquals(full.attention, summary.attention)
         assertEquals(full.expected, summary.expected)
         assertEquals(NoticeSummary.of(full, to), NoticeSummary.of(summary, to))
+    }
+
+    @Test
+    fun `a notice only summary skips DNS lookups and keeps the notice figures`() {
+        val fixture = fixture()
+        // A second address for the same domain: with names the app has one destination, without names two.
+        fixture.connectionRows += connection(
+            from + 46_000, sent = 500, sentUnattended = 0, state = "fg", screen = true, addr = "198.51.100.7"
+        )
+        fixture.lookupRows += MingjiStore.Lookup(
+            from + 39_000, from + 39_500, appUid, "example.com", 1, listOf("198.51.100.7"), 0, 1
+        )
+        val store = CountingStore(fixture)
+        val expected = setOf(appPkg to AttentionRules.BACKGROUND)
+        val builder = builder(store, expected)
+
+        val full = builder.report(from, to)
+        val readsAfterFull = store.lookups
+        assertTrue(readsAfterFull > 0)
+        val summary = builder.report(from, to, summaryOnly = true)
+
+        assertEquals(readsAfterFull, store.lookups)
+        assertEquals(NoticeSummary.of(full, to), NoticeSummary.of(summary, to))
+        assertEquals(full.attention, summary.attention)
+        assertEquals(full.expected, summary.expected)
+        assertEquals(full.systemSlots, summary.systemSlots)
+        assertEquals(full.apps.map { it.copy(destinations = 0) }, summary.apps.map { it.copy(destinations = 0) })
+        assertEquals(1, full.apps.single { it.key.uid == appUid }.destinations)
+        assertEquals(2, summary.apps.single { it.key.uid == appUid }.destinations)
     }
 }

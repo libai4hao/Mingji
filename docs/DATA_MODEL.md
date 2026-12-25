@@ -34,7 +34,7 @@
 | `day_coverage` | 某本地日期的观测覆盖：监测覆盖时长、开启调用追踪与逐包字节的时长、调用追踪中断时长、当天记下的缺口次数（保留 180 天） | 主键 `day` |
 | `hour_summary` | 某自然小时、应用与类别的分类汇总（摘要读取路径用：放行/拒绝/后台次数、调用次数、最近结束时刻、精确事件时间与计数/后台/调用标记，规则或白名单变化即整批重建） | 主键 `(hour, uid, pkg, category)` |
 | `hour_summary_built` | 已构建（含显式空）的小时，避免空小时反复重算 | 主键 `hour` |
-| `hour_dirty` | 写入或关闭会话后待重建的小时（写入按记录起点与终点两侧各 65 秒覆盖的小时标脏，关闭会话覆盖整段会话跨度；重复写入被忽略的调用不标） | 主键 `hour` |
+| `hour_dirty` | 写入或关闭会话后待重建的小时（写入按记录起点与终点两侧各 65 秒覆盖的小时标脏，关闭会话覆盖整段会话跨度；重复写入被忽略的调用不标；同步分页在事务内先收集，提交前批量写入一次，未提交则丢弃） | 主键 `hour` |
 | `meta_text` | 文本型内部状态；当前只存 `hour_summary_version`（规则、白名单与定位提供方派生的缓存版本） | 主键 `key` |
 | `meta` | 同步游标、已读时间等内部状态 | 主键 `key` |
 
@@ -174,7 +174,7 @@ v19 新增，供 `ReportBuilder.report(..., summaryOnly = true)` 的摘要读取
 | `events` | 非拒绝记录的事件串 `t:count:flags;...`：`flags` 位 1 表示后台/息屏，位 2 表示调用；用于重算峰值 60 分钟与 `SystemShare` 槽位规则 |
 | `denied_events` | 被拒绝访问的事件串 `t:count;...`，用于重算拒绝频次 |
 
-- 计算：`ReportBuilder` 对某个小时读两侧各 65 秒的上下文（`PAD_MS`）一起分类后只保留起点落在该小时的记录，保证跨小时的调用配对、吸收与 `recordedAs` 判定和全量报告一致；起点早于上下文、但仍跨入上下文的长会话经 `forEachAccessSpanningBefore`（走 `access_span`）作为只参与匹配、不参与计数的上下文加入（全量报告对起点早于窗口 `from`、仍跨入 `from - PAD_MS` 之后的会话按同一口径补上下文）。写入 `insertAccess`、`insertCall` 或 `closeSession` 改动某小时时往 `hour_dirty` 记范围：`insertAccess` 标 `t - PAD_MS` 到 `max(t, end_t) + PAD_MS` 覆盖的小时，`insertCall` 只在真正插入一行（未被 `INSERT OR IGNORE` 忽略）后标同样范围，`closeSession` 从会话起点标到新结束时刻（含两侧余量）；下次摘要只重建脏小时与缺失小时。每个小时的“读明细、算摘要、写缓存并清脏标记”在 `MingjiStore.rebuildHourSummary` 的同一数据库事务内完成，计算期间新写入的记录不会在提交后被清掉脏标记。`uids()` 只问窗口内的调用方（`forEachAccess` 只输出起点落在窗口内的行，窗口前的行仅作系统记录去重上下文），摘要按 uid 读取时只在窗口开始处回看一次仍跨入窗口的长记录。
+- 计算：`ReportBuilder` 对某个小时读两侧各 65 秒的上下文（`PAD_MS`）一起分类后只保留起点落在该小时的记录，保证跨小时的调用配对、吸收与 `recordedAs` 判定和全量报告一致；起点早于上下文、但仍跨入上下文的长会话经 `forEachAccessSpanningBefore`（走 `access_span`）作为只参与匹配、不参与计数的上下文加入（全量报告对起点早于窗口 `from`、仍跨入 `from - PAD_MS` 之后的会话按同一口径补上下文）。写入 `insertAccess`、`insertCall` 或 `closeSession` 改动某小时时往 `hour_dirty` 记范围：`insertAccess` 标 `t - PAD_MS` 到 `max(t, end_t) + PAD_MS` 覆盖的小时，`insertCall` 只在真正插入一行（未被 `INSERT OR IGNORE` 忽略）后标同样范围，`closeSession` 从会话起点标到新结束时刻（含两侧余量）；同步的离散历史页与事件页在各自事务内先由 `beginHourDirtyBatch` 收集小时，提交前 `flushHourDirtyBatch` 用多值 `INSERT OR IGNORE` 一次写入（每 200 小时一段），事务未提交则 `discardHourDirtyBatch` 丢弃，单条写入仍立即标脏。下次摘要只重建脏小时与缺失小时。每个小时的“读明细、算摘要、写缓存并清脏标记”在 `MingjiStore.rebuildHourSummary` 的同一数据库事务内完成，计算期间新写入的记录不会在提交后被清掉脏标记。`uids()` 只问窗口内的调用方（`forEachAccess` 只输出起点落在窗口内的行，窗口前的行仅作系统记录去重上下文），摘要按 uid 读取时只在窗口开始处回看一次仍跨入窗口的长记录。
 - 失效与重建：`HourSummaryRow.version` 对规则类别/操作/调用/`recordedAs`、`checkedOps`、`activeOnlyOps`、`callConfirmedOps`、白名单 JSON 与定位提供方清单做 SHA-256（v21 起摘要计算口径版本升为 `v20`，旧缓存版本不一致时整批清空重建）；版本与 `meta_text` 不一致时清空全部小时并整体重建。白名单本身也在读取明细时过滤，因此缓存只保存过滤后的结果；"符合预期"标记仍在读取时由 `SplitAttention` 过滤，不需要重建。
 - 清理：`prune(before)` 删除起点早于 `before` 的小时及其 built/dirty 标记（包含含被裁记录的整点）。首页卡片与总览曲线、关注项、应用页摘要、`By app` / `By type` 与关注详情读小时摘要；时间线、分组页、记录详情、应用页明细列表与导出仍读明细记录，详见 [PRD](PRD.md) 4-D。
 

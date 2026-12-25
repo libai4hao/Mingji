@@ -120,6 +120,8 @@ class MingjiSync(
             if (events.length() == 0) break
             val db = store.database()
             db.beginTransaction()
+            store.beginHourDirtyBatch()
+            var committed = false
             try {
                 for (i in 0 until events.length()) {
                     val e = events.getJSONObject(i)
@@ -135,8 +137,11 @@ class MingjiSync(
                     changed = changed || inserted
                 }
                 if (!more) store.setMeta(db, KEY_DISCRETE_FROM, events.getJSONObject(events.length() - 1).getLong("t"))
+                store.flushHourDirtyBatch(db)
                 db.setTransactionSuccessful()
+                committed = true
             } finally {
+                if (!committed) store.discardHourDirtyBatch()
                 db.endTransaction()
             }
             if (!more) break
@@ -225,6 +230,8 @@ class MingjiSync(
                 check(!more || events.length() > 0) { "Empty event page with more rows" }
                 val db = store.database()
                 db.beginTransaction()
+                store.beginHourDirtyBatch()
+                var committed = false
                 try {
                     val pageAfter = after
                     var lost = 0L
@@ -307,8 +314,11 @@ class MingjiSync(
                     epoch = pageEpoch
                     store.setMeta(db, KEY_EVENT_EPOCH, epoch)
                     store.setMeta(db, KEY_EVENT_SEQ, after)
+                    store.flushHourDirtyBatch(db)
                     db.setTransactionSuccessful()
+                    committed = true
                 } finally {
+                    if (!committed) store.discardHourDirtyBatch()
                     db.endTransaction()
                 }
                 if (!more) break

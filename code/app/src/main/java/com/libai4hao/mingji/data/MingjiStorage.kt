@@ -108,6 +108,12 @@ interface MingjiStorage {
     fun hourSummaryBuiltHours(fromHour: Long, toHour: Long): Set<Long> = emptySet()
     /** Hours inside [fromHour]..[toHour) whose raw rows changed since their cached rows were built. */
     fun hourSummaryDirtyHours(fromHour: Long, toHour: Long): Set<Long> = emptySet()
+    /** Holds hour dirty marks from writes on [db] until [flushHourDirtyBatch] writes them together. */
+    fun beginHourDirtyBatch() {}
+    /** Writes the held dirty marks on [db] in one statement per chunk; a no-op when nothing is held. */
+    fun flushHourDirtyBatch(db: SQLiteDatabase) {}
+    /** Drops the held dirty marks after a write batch did not commit. */
+    fun discardHourDirtyBatch() {}
     /** Cached rows for hours in [fromHour]..[toHour). */
     fun hourSummaryRows(fromHour: Long, toHour: Long): List<HourSummaryRow> = emptyList()
     /** Replaces one hour's rows and marks the hour built and clean. */

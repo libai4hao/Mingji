@@ -6,6 +6,7 @@ package com.libai4hao.mingji
 import com.libai4hao.mingji.data.AccessRules
 import com.libai4hao.mingji.data.Activity
 import com.libai4hao.mingji.data.AttentionRules
+import com.libai4hao.mingji.data.HourSummaryEvent
 import com.libai4hao.mingji.data.HourSummaryRow
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.NoticeSummary
@@ -109,7 +110,8 @@ class HourSummaryTest {
         assertEquals(full.attention, summary.attention)
         assertEquals(full.expected, summary.expected)
         assertEquals(full.systemSlots, summary.systemSlots)
-        assertEquals(full.apps, summary.apps)
+        // Notice-only summaries skip DNS names, so destinations may count raw addresses; every other app field matches.
+        assertEquals(full.apps.map { it.copy(destinations = 0) }, summary.apps.map { it.copy(destinations = 0) })
         assertEquals(full.routineKinds, summary.routineKinds)
         assertEquals(full.from, summary.from)
         assertTrue(full.apps.any { it.frequent != null && it.frequent.from < firstFull + hour && it.frequent.to >= firstFull + hour })
@@ -386,5 +388,57 @@ class HourSummaryTest {
         assertEquals(1, spanning.size)
         assertEquals(h0 + 120_000L, spanning.single().t)
         assertEquals(h0 + 2 * hour, spanning.single().end)
+    }
+
+    @Test
+    fun `hour event codes keep their values and skip malformed parts`() {
+        val events = listOf(
+            HourSummaryEvent(1_700_000_123_456L, 2, background = true),
+            HourSummaryEvent(1_700_000_124_000L, 1, call = true),
+            HourSummaryEvent(1_700_000_125_000L, 5, background = true, call = true)
+        )
+        assertEquals(events, HourSummaryRow.decodeEvents(HourSummaryRow.encodeEvents(events)))
+        assertEquals(events, HourSummaryRow.decodeEvents(
+            "${events[0].t}:2:1;bad;${events[1].t}:1:2;${events[2].t}:5:3"
+        ))
+        // Extra fields after the flags and empty segments are tolerated as before.
+        assertEquals(listOf(HourSummaryEvent(10, 4, call = true)), HourSummaryRow.decodeEvents(";10:4:2:extra;;"))
+        val pairs = listOf(10L to 2, 20L to 3)
+        assertEquals(pairs, HourSummaryRow.decode(HourSummaryRow.encode(pairs)))
+        assertEquals(pairs, HourSummaryRow.decode("10:2;bad;20:3"))
+        assertEquals(emptyList<HourSummaryEvent>(), HourSummaryRow.decodeEvents(""))
+        assertEquals(emptyList<Pair<Long, Int>>(), HourSummaryRow.decode(""))
+    }
+
+    @Test
+    fun `a write batch holds dirty hours until it flushes once`() {
+        val db = store.writableDatabase
+        val t = firstFull - 5_000L
+        val end = firstFull + 5_000L
+        db.beginTransaction()
+        store.beginHourDirtyBatch()
+        var committed = false
+        try {
+            assertTrue(store.insertAccess(db, access(t, "android:fine_location", end = end)))
+            assertFalse(store.insertAccess(db, access(t, "android:fine_location", end = end)))
+            assertTrue(store.hourSummaryDirtyHours(h0, firstFull + hour).isEmpty())
+            store.flushHourDirtyBatch(db)
+            assertEquals(setOf(h0, firstFull), store.hourSummaryDirtyHours(h0, firstFull + hour))
+            db.setTransactionSuccessful()
+            committed = true
+        } finally {
+            if (!committed) store.discardHourDirtyBatch()
+            db.endTransaction()
+        }
+        assertEquals(setOf(h0, firstFull), store.hourSummaryDirtyHours(h0, firstFull + hour))
+    }
+
+    @Test
+    fun `discarding a write batch leaves no dirty hours`() {
+        val db = store.writableDatabase
+        store.beginHourDirtyBatch()
+        assertTrue(store.insertAccess(db, access(firstFull - 5_000L, "android:fine_location", end = firstFull + 5_000L)))
+        store.discardHourDirtyBatch()
+        assertTrue(store.hourSummaryDirtyHours(h0, firstFull + hour).isEmpty())
     }
 }
