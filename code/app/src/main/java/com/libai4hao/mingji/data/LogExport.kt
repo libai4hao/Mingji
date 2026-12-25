@@ -302,8 +302,8 @@ class LogExport(
                         "listed, but sent_bytes and received_bytes are empty for that stretch.")
                 }
                 appendLine("- Which profile was in effect when is in raw/monitor_events.csv (rows with state `profile`, " +
-                    "reason = saver, standard or full); rows with state `trace` or `proc` whose reason is not `trace lost` carry " +
-                    "`until`, the end of the stretch without records.")
+                    "reason = saver, standard or full); rows with state `trace` or `proc` that carry `until` end the stretch " +
+                    "without records, and rows without it (trace lost, a failed write or stop, old probes) only mark the moment.")
                 appendLine()
             }
             appendLine("Counts are what Mingji recorded on this phone. `accesses` went through; `refused` were denied by the")
