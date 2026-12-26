@@ -680,7 +680,6 @@ class MingjiStore(
             for (table in listOf("hour_summary", "hour_summary_built", "hour_dirty")) {
                 db.delete(table, "hour < CAST(? AS INTEGER)", args)
             }
-            clearHourSummaryRowsCache()
             db.delete("op_history", "span_to <= CAST(? AS INTEGER)", args)
             db.delete("session", "end_t IS NOT NULL AND end_t < CAST(? AS INTEGER)", args)
             db.setTransactionSuccessful()
@@ -688,6 +687,8 @@ class MingjiStore(
         } finally {
             db.endTransaction()
         }
+        // Cleared after the commit so a read between the delete and commit cannot cache pruned rows.
+        clearHourSummaryRowsCache()
     }
 
     /** The system's long-term access counts, one row per app, operation and time slot (see [OpCount]). */
