@@ -475,5 +475,14 @@ class HourSummaryTest {
         assertEquals(rebuilt, store.hourSummaryRows(secondStart, secondStart + hour))
         store.resetHourSummaries("test-reset")
         assertTrue(store.hourSummaryRows(secondStart, secondStart + hour).isEmpty())
+
+        // A prune after a rebuild clears the cache as well.
+        builder.report(from, to, summaryOnly = true)
+        val rebuiltAgain = store.hourSummaryRows(secondStart, secondStart + hour)
+        assertTrue(rebuiltAgain.isNotEmpty())
+        db.execSQL("DELETE FROM hour_summary WHERE hour = ?", arrayOf(secondStart))
+        assertEquals(rebuiltAgain, store.hourSummaryRows(secondStart, secondStart + hour))
+        store.prune(secondStart + hour)
+        assertTrue(store.hourSummaryRows(secondStart, secondStart + hour).isEmpty())
     }
 }

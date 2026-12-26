@@ -19,7 +19,7 @@
 - `MonitorReportFlow.build` 在 `detailWanted` 为真时只建一次完整报告（`Report.withNotice` 附上通知数字），卡片、总览曲线与通知数字都从同一份时间线派生；`detailWanted` 默认值保持 `true`。
 - 通知路径（`summaryOnly = true` 且 `overview = false`）不再读取 `lookups`：连接会话先按地址归并再贴域名标签（`Report.conversations`），跳过后只有 `AppSummary.destinations` 变成按原始地址计数，`sentInBackground`、`uploaded`、提醒与通知数字保持一致；首页总览（`overview = true`）与全量报告仍读域名。`HourSummaryRow` 的事件串与拒绝事件串改为单次扫描解析，不再产生 `split` 的中间字符串列表；`decodeEvents` 仍容忍第三字段后的多余字段与空段。同步写入页（`pullDiscrete` 与 `pullEvents` 每页事务）先收集脏小时，提交前用一条多值 `INSERT OR IGNORE`（每 200 小时一段）写入 `hour_dirty`，未提交则丢弃；单条写入路径仍立即标脏。`MingjiStore.hourSummaryRows` 在内存中按小时缓存未变脏小时的已解码行，连续摘要读取同一小时不再查库与解码；标脏（写入或关闭会话）、`replaceHourSummary`/`rebuildHourSummary`、`resetHourSummaries` 丢弃对应缓存，`prune` 清空缓存，并用 epoch 防止并发读把旧结果写回缓存。
 
-新增单测：`HourSummaryTest` 覆盖整点后迟到行、跨两小时 active 会话关闭、窗口前开始的长会话、计算期间写入保持脏标记、重复调用不标脏、`uids` 只看窗口、回看查询执行计划使用 `access_span`、v20→v21 迁移、事件串编解码与容错、批量脏标记提交/丢弃、未变脏小时的解码缓存及替换/标脏/重置失效；`MonitorReportFlowTest` 断言 `detailWanted` 时 `forEachLookup` 只读一次且摘要通知数字与完整报告一致；`NoticeReportParityTest` 断言通知摘要跳过 `forEachLookup`、同一域名多地址时 `destinations` 口径变化而通知数字与提醒不变。
+新增单测：`HourSummaryTest` 覆盖整点后迟到行、跨两小时 active 会话关闭、窗口前开始的长会话、计算期间写入保持脏标记、重复调用不标脏、`uids` 只看窗口、回看查询执行计划使用 `access_span`、v20→v21 迁移、事件串编解码与容错、批量脏标记提交/丢弃、未变脏小时的解码缓存及替换/标脏/重置/清理失效；`MonitorReportFlowTest` 断言 `detailWanted` 时 `forEachLookup` 只读一次且摘要通知数字与完整报告一致；`NoticeReportParityTest` 断言通知摘要跳过 `forEachLookup`、同一域名多地址时 `destinations` 口径变化而通知数字与提醒不变。
 
 待真机量测（改前/改后各一次，建议用 24 小时以上会话）：
 
