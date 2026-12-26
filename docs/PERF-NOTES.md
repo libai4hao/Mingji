@@ -12,7 +12,7 @@
 
 ## 0.17.6 小时摘要复核修复（2026-12-26）
 
-改动（仅单测与桌面 SQLite 执行计划验证，尚未真机量测）：
+改动（单测与桌面 SQLite 执行计划验证；真机量测见下）：
 
 - `uids()` 只按窗口内的访问/调用列出调用方，不再从窗口前 24 小时起读；`forEachAccess` 只从窗口开始处经 v21 部分索引 `access_span (uid, end_t) WHERE end_t > t` 回看仍跨入窗口的长记录（`INDEXED BY access_span`）。通知每次刷新首尾两个小段不再各回看 24 小时；整批建缓存时每行不再被重读约 25 次。
 - 小时摘要上下文与全量报告都把起点更早、仍跨入窗口的长会话作为只匹配不计数上下文（`forEachAccessSpanningBefore`）；脏标记覆盖记录起点/终点两侧各 65 秒与 `closeSession` 的整段跨度；被 `INSERT OR IGNORE` 忽略的重复调用不标脏；每小时的读明细、算摘要、写缓存与清脏标记放在 `rebuildHourSummary` 同一事务内；缓存口径版本升到 `v20`，旧缓存整批重建。
@@ -21,12 +21,35 @@
 
 新增单测：`HourSummaryTest` 覆盖整点后迟到行、跨两小时 active 会话关闭、窗口前开始的长会话、计算期间写入保持脏标记、重复调用不标脏、`uids` 只看窗口、回看查询执行计划使用 `access_span`、v20→v21 迁移、事件串编解码与容错、批量脏标记提交/丢弃、未变脏小时的解码缓存及替换/标脏/重置/清理失效；`MonitorReportFlowTest` 断言 `detailWanted` 时 `forEachLookup` 只读一次且摘要通知数字与完整报告一致；`NoticeReportParityTest` 断言通知摘要跳过 `forEachLookup`、同一域名多地址时 `destinations` 口径变化而通知数字与提醒不变。
 
-待真机量测（改前/改后各一次，建议用 24 小时以上会话）：
+### 真机量测结果（2026-12-26 23:51 – 2026-12-27 00:06）
 
-- 通知单次刷新耗时与读出的 `access` 行数（重点看会话首尾两个不满整点的小段）。
-- 首次建缓存耗时与读出的 `access` 行数（整批小时重建）。
-- 每小时重建持写事务对探针写入/同步的阻塞时间，以及 Android 自带 SQLite 是否与实际 `INDEXED BY access_span` 的查询计划一致（Robolectric 执行计划单测只作参考）。
-- 内存缓存的容量与命中率在 24 小时以上会话、频繁刷新时的实际收益与内存占用（缓存随 `prune` 清空，上限约 30 天整点行）。
+设备与包：OnePlus PKG110，ColorOS Android 17（API 37，`PKG110_17.0.0.105(CN01)`），USB 连接；基线为官方 0.17.6 代码 `0053bb3`（versionCode 48，数据库 v20，小时摘要版本串 v19），当前为 `main` `de8a8f4`（versionCode 48，数据库 v21，小时摘要版本串 v20）。两个临时 worktree 只加 `MingjiMeasure` 埋点与临时版本串来强制首次重建，均用同一 release 证书 `45e78766…d25a8` 签名，`adb install -r` 覆盖安装并保留原有 25 小时以上会话（开始量测时界面「1 天 2 小时」、访问 25,994 次 / 74 应用；结束时 1 天 3 小时、26,322 次 / 75 应用）。埋点代码未合入 `main`。
+
+设备自带 SQLite 版本为 3.50.6，实测执行计划：
+
+- 旧的 `access-window`（`t >= lo - 24h`）：`SEARCH access USING INDEX access_uid (uid=? AND t>? AND t<?)`；当前窗口查询仍走同一索引。
+- `access-span`（`INDEXED BY access_span`，`uid=? AND end_t > ? AND ...`）：`SEARCH access USING INDEX access_span (uid=? AND end_t>?) | USE TEMP B-TREE FOR ORDER BY`，确认 Android SQLite 命中 v21 部分索引；临时 B-TREE 只用于把回看到的少量跨段行按 `t` 排序。
+
+| 指标 | 基线 0.17.6（`0053bb3`） | 当前 main（`de8a8f4`） |
+| --- | --- | --- |
+| 会话整点小时数 | 25 | 26（跨 0 点后多 00:00 这一小时） |
+| 首次整批建缓存：小时循环合计 / `ENSURE` | 25 小时 347 ms / 349 ms；单小时平均 13.9 ms（7–41 ms） | 26 小时 230 ms / 241 ms；单小时平均 8.8 ms（5–19 ms） |
+| 首次建缓存逐小时读出的 `access` 行数 | 单小时 781–3,830 行（平均 2,566），25 小时合计 64,155 行 | 单小时 39–530 行（平均 152），26 小时合计 3,958 行；另 `spanRows` 合计 78 行（每时 0–12） |
+| 首次摘要 `REPORT`（含建缓存 + 首尾小段 + 读缓存） | 748 ms（另一轮 655 ms）；`windowRows` 67,921；`uids` 查询 27 次 | 381 ms；`windowRows` 4,356（含 `spanRows` 82）；`uids` 查询 28 次 |
+| 稳态摘要 `REPORT`（`summaryOnly=true`、`overview=true`，前台摘要视图） | 干净缓冲 3 个样本 54–95 ms（合并此前 5 个样本共 8 个：54–166 ms，中位约 89 ms）；`windowRows` 3,766–3,767；`uids` 2 次；每次读 `hour_summary` 630 行 | 10 个样本 114–166 ms（中位约 148 ms）；`windowRows` 407–642；`spanRows` 4–5；`uids` 2–3 次；每次读 `hour_summary` 0–36 行 |
+| 有明细时一次刷新读取量 | 摘要 + 完整两套报告：3,766 + 4,098 ≈ 7,864 行；配对耗时 86+156、95+118、54+123 ms | 只建一次完整报告：4,086–4,101 行；9 个样本 133–292 ms（中位约 223 ms） |
+| 每小时重建持写事务 | 旧 `replaceHourSummary` 写 0–3 ms（计算在事务外） | `rebuildHourSummary` 单事务包含读明细、计算、写回与清脏：26 次 4–18 ms，平均 7.8 ms，最大 18 ms |
+| 同步页事务 `pullEvents` 观察 | 9 次 3–46 ms / 1–36 条 | 20 次 8–20 ms / 2–19 条；`pullDiscrete` 未观察到阻塞 |
+| 小时摘要行解码缓存 | 无（每次读 630 行并解码） | 首次 26 小时全 miss、读 666 行；稳态命中 25–26/26 小时，每次只读 0–36 行；脏小时失效后仅重读该小时 36 行 |
+| 进程内存 | 本轮未采基线 PSS | `dumpsys meminfo` TOTAL PSS 59,745 KB（无 Activity 时）；前台界面显示内存约 63 MB（随后新记录增长到 79 MB） |
+
+结果说明：
+
+- 读行数按预期大幅下降：首次建缓存 `windowRows` 67,921 → 4,356（约 −93.6%），逐小时合计 64,155 → 3,958 行（约 −93.8%）；首次 `ENSURE` 349 → 241 ms（约 −31%，且当前多重建 1 个小时）；稳态每次读 `hour_summary` 630 → 0–36 行，解码缓存命中 25–26/26 小时。写事务最长为 18 ms，`pullEvents` 同步耗时的观测范围与基线重叠，没有看到明显阻塞。
+- 但稳态摘要的端到端耗时没有随读行数下降：基线 54–95 ms（8 个样本中位约 89 ms）→ 当前 114–166 ms（中位约 148 ms）；完整报告路径也从 118–187 ms 变为 133–292 ms。一个可能来源是当前每个 `uid` 除窗口查询外还会执行一次 `access_span` 查询（部分窗口活跃 uid 多而回看行只有 4–5 行）并走临时 B-TREE 排序；样本量小且未做 trace 分段，暂不能判定为回归，但这说明「少读行」没有直接转化为稳态提速，建议把按 `uid` 的 span 查询开销列入后续复测或合并查询优化，不把本次结果当作提速结论。
+- 通知专用路径（`summaryOnly=true`、`overview=false`，跳过 `lookups`）未单独计时：设备上「显示监测摘要」默认关闭，临时打开后前台 15 秒级 UI 重建使 `sessionReport` 在 60 秒内命中缓存，未产生独立的 `overview=false` 构建；切到后台后进程被 ColorOS 冻结，75 秒内没有摘要/通知 tick。上表稳态数字来自前台 `overview=true` 摘要路径（仍读 `lookups`，工作量多于通知专用路径），只能作为通知路径的上限参考。设置已恢复为「常驻通知开、摘要关、提醒关」。
+- 跨两小时 active 会话在第二小时的对账断言未在真机构造定向样本，仍由 `HourSummaryTest` 单测覆盖。
+- 量测结束后设备已换回从当前 `main`（`de8a8f4`）干净构建、同一 release 证书签名的 0.17.6 包，数据和 v21 数据库保留，监测恢复运行（`mingji_probe` 在运行）。
 
 ## 阶段 B3 真机四态短时基线（2026-12-22）
 
