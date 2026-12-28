@@ -10,6 +10,20 @@
 | 30 天窗口报告构建耗时 | — | 慢约 0.15 秒 | 30 天窗口有 134 个 uid；原先整窗读两次，现在每个 uid 各读两次 |
 | 30 天窗口的数据量 | — | 约 2.7 万行访问记录、6.6 万行调用记录（计数合计约 42 万次） | 汇总在读取记录时累加，不再为每条记录建中间对象 |
 
+## 0.17.2 性能评审残留项真机验证（2026-12-28）
+
+上一轮留下的两项「没有独立日志、无法直接读出」的验证项，用临时埋点包（基于 `main` `94385e0`、同 release 证书签名，`adb install -r` 覆盖安装并保留原会话；埋点只加日志，未合入 `main`）在 OnePlus PKG110（ColorOS Android 17）上直接读出：
+
+- **屏幕监听漏报兜底**（埋点在 `UidStates.onDisplayChanged` 丢弃每次显示回调，探针日志写 `MEASURE screen start/tick/listener released`）：
+  - 探针启动 `MEASURE screen start registered=true screenOn=true`；此后 30 秒一次的慢轮询持续 `state=true record=false nextMs=30000 reliable=true listening=true`。
+  - 某次熄屏后，下一个 30 秒 tick（`1798314395`，距前一 tick 30.015 秒）读到 `state=false record=true nextMs=1000 reliable=false listening=true`，紧接着 `listener released`（注销被系统接受却从未回调的 `DisplayListener`），之后 tick 间隔为 1.000–1.005 秒（`record=false`）。
+  - 约 11.3 小时后亮屏：1 秒轮询在相邻两次 tick 间检出 `state=false → state=true record=true`（`1798354952 → 1798354953`，约 1.0 秒）；后续亮/灭屏同样在 1 秒内记录（如 `1798358420` 灭、`1798358440` 亮）。结论：慢轮询能发现漏报并把漏掉的状态变化补记进历史（`record=true`），随即注销失效监听并降到每秒轮询；每秒轮询期间亮/灭屏约 1 秒内记录。证据摘录在 `code/build/0172-screen-fallback-94385e0.log`（构建目录，未提交）。
+- **域名 VPN 兜底复查间隔**（埋点在 `DomainVpnService.scheduleNetworkRecheck` 以 `Mingji0172Measure` 写 `RECHECK schedule/run`）：打开「记录访问的域名」并建立 `tun0` 后：
+  - 亮屏前台：`delayMs=5000 interactive=true`，连续 4 次 `run` 相隔 5.00–5.01 秒，每次重排 5000。
+  - `KEYCODE_SLEEP` 熄屏（`mWakefulness=Dozing`）：已在途的 5 秒定时器在 `16:32:31.097` 运行读到 `interactiveNow=false`，改排 `delayMs=30000`；下一次 `16:33:01.106` 运行（间隔 30.004 秒）仍为 `interactiveNow=false`，再排 30000。
+  - `KEYCODE_WAKEUP` 亮屏后 `16:33:31.117` 运行读到 `interactiveNow=true`，重排 `delayMs=5000`；`16:33:36.129` 再运行时屏幕已回到非交互（`interactiveNow=false`），又改排 30000。结论：亮屏 5 秒 / 息屏 30 秒生效，且每次运行后按当时的 `isInteractive` 重新选择间隔。证据摘录在 `code/build/0172-domain-recheck-94385e0.log`（构建目录，未提交）。
+- **收尾与仍未验证**：关闭「记录访问的域名」（开关恢复关闭，`tun0` 不存在）；`adb install -r` 换回从 `main` `94385e0` 干净构建的同证书签名包（`versionCode 48`），数据保留、监测会话延续（界面「监测中 2 天 19 小时」，访问 66,779 次 / 96 应用），探针重启后不再有 `MEASURE` 日志。跟踪丢事件 note 的实际触发仍未上机验证：需要注入丢事件，会污染真实监测记录，未做。
+
 ## 0.17.6 小时摘要复核修复（2026-12-26）
 
 改动（单测与桌面 SQLite 执行计划验证；真机量测见下）：
