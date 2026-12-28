@@ -61,9 +61,42 @@
 
 - 读行数按预期大幅下降：首次建缓存 `windowRows` 67,921 → 4,356（约 −93.6%），逐小时合计 64,155 → 3,958 行（约 −93.8%）；首次 `ENSURE` 349 → 241 ms（约 −31%，且当前多重建 1 个小时）；稳态每次读 `hour_summary` 630 → 0–36 行，解码缓存命中 25–26/26 小时。写事务最长为 18 ms，`pullEvents` 同步耗时的观测范围与基线重叠，没有看到明显阻塞。
 - 但稳态摘要的端到端耗时没有随读行数下降：基线 54–95 ms（8 个样本中位约 89 ms）→ 当前 114–166 ms（中位约 148 ms）；完整报告路径也从 118–187 ms 变为 133–292 ms。一个可能来源是当前每个 `uid` 除窗口查询外还会执行一次 `access_span` 查询（部分窗口活跃 uid 多而回看行只有 4–5 行）并走临时 B-TREE 排序；样本量小且未做 trace 分段，暂不能判定为回归，但这说明「少读行」没有直接转化为稳态提速，建议把按 `uid` 的 span 查询开销列入后续复测或合并查询优化，不把本次结果当作提速结论。
-- 通知专用路径（`summaryOnly=true`、`overview=false`，跳过 `lookups`）未单独计时：设备上「显示监测摘要」默认关闭，临时打开后前台 15 秒级 UI 重建使 `sessionReport` 在 60 秒内命中缓存，未产生独立的 `overview=false` 构建；切到后台后进程被 ColorOS 冻结，75 秒内没有摘要/通知 tick。上表稳态数字来自前台 `overview=true` 摘要路径（仍读 `lookups`，工作量多于通知专用路径），只能作为通知路径的上限参考。设置已恢复为「常驻通知开、摘要关、提醒关」。
-- 跨两小时 active 会话在第二小时的对账断言未在真机构造定向样本，仍由 `HourSummaryTest` 单测覆盖。
+- 通知专用路径（`summaryOnly=true`、`overview=false`，跳过 `lookups`）未单独计时：设备上「显示监测摘要」默认关闭，临时打开后前台 15 秒级 UI 重建使 `sessionReport` 在 60 秒内命中缓存，未产生独立的 `overview=false` 构建；切到后台后进程被 ColorOS 冻结，75 秒内没有摘要/通知 tick。上表稳态数字来自前台 `overview=true` 摘要路径（仍读 `lookups`，工作量多于通知专用路径），只能作为通知路径的上限参考。设置已恢复为「常驻通知开、摘要关、提醒关」。（2026-12-28 已补测 `overview=false`，见下节）
+- 跨两小时 active 会话在第二小时的对账断言未在真机构造定向样本，仍由 `HourSummaryTest` 单测覆盖。（2026-12-28 已在真机构造并补测，见下节）
 - 量测结束后设备已换回从当前 `main`（`de8a8f4`）干净构建、同一 release 证书签名的 0.17.6 包，数据和 v21 数据库保留，监测恢复运行（`mingji_probe` 在运行）。
+
+### 0.17.6 小时摘要复核补测（2026-12-28）
+
+承接上节留下的四项：稳态耗时未降的定位、通知专用 `summaryOnly=true, overview=false` 路径补测、真机构造跨两小时 active 会话、基线 PSS/缓存占用。在同一台 OnePlus PKG110（ColorOS Android 17，USB）上完成；临时埋点包基于 `main` `e9e2130`（代码同 `de8a8f4`，versionCode 48、v21 库），用同一 release 证书 `45e78766…d25a8` 签名，`adb install -r` 覆盖安装并保留原会话（测量时界面「监测中 2 天 20 小时」，访问 66,779 → 67,022 次 / 96 应用）。埋点只在 `Report.report` / `summaryReport` / `ensureHourSummaries` 加 `MingjiMeasure` 分段与总计日志，未合入 `main`；证据摘录在 `code/build/0176-summary-probe-2026-12-28.log`（构建目录，未提交）。
+
+分段计时（同一 build、同一会话数据；单位 ms）：
+
+| 路径 | 样本 total | 主要分段 |
+| --- | --- | --- |
+| 「本次」（会话起点）摘要 `overview=true`，稳态 5 个样本 | 233.1 / 286.0 / 291.4 / 321.7 / 344.7 | `pConn` 93.9–132.8、`pTraffic` 8.0–106.8、`pOps` 11.7–24.0、`sumApps` 61.5–77.5；小时摘要与内存缓存 `ensure` 0.6–0.8 + `hourRows` 0.8–1.7；首尾零头小时 `edgeFrom`+`edgeTo` 约 30–35（含 168 次 span 查询、`spanRows=7`） |
+| 「今天」摘要 `overview=true`，稳态 | 132.9–155.9 | `pConn` 85–105、`pTraffic` 4–83、`pOps` 12–17；`ensure` 0.7–1.2、`hourRows` 0.4–0.7；`hourHit=16`、`spanQueries=72`、`spanRows=7`、`windowRows≈248` |
+| 通知专用 `overview=false`（`from`=会话起点，跳过 lookups），6 个样本 | 166.3–221.0（含关闭跨小时会话后首个 175.2） | `pLookup=0`；`pConn` 87.8–148.3、`pTraffic` 3.9–7.7、`pOps` 11.1–31.6、`sumApps` 12.5–19.8（明显低于同范围 `overview=true` 的 61.5–82.9）；`ensure` 0.5–0.6、`hourRows` 0.7–0.8；`hourHit=67` |
+
+总计对账（同包加总计日志后，`AppSummary` 汇总）：
+
+| 报告 | `to` 时刻 | 应用 | 访问 | 调用 | 拒绝 | 后台 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 「本次」全量明细（冷启动，`summaryOnly=false`） | 17:04:02 | 110 | 42,983 | 22,702 | 7 | 40,911 | total 1715.1 ms；`windowRows=10726` |
+| 「本次」摘要 `overview=true` | 17:04:52 | 110 | 42,983 | 22,702 | 7 | 40,911 | 与上一行逐项一致；`noticeTotal=66,975`、`noticeBg=40,838` |
+| 「本次」摘要 `overview=true` | 17:07:57 | 110 | 42,985 | 22,744 | 7 | 40,946 | `noticeTotal=67,019`、`noticeBg=40,873`；界面监测卡「访问 67,009 次」与当时通知口径一致 |
+| 「本次」通知摘要 `overview=false` | 17:08:01 | 110 | 42,985 | 22,744 | 7 | 40,946 | 与上一行逐项一致（跳过 lookups 不改变总计） |
+| 「今天」全量明细 | 17:07:28 | 83 | 7,514 | 3,993 | 0 | 8,891 | total 164.8 ms |
+| 「今天」摘要 `overview=true` | 17:07:41 | 83 | 7,514 | 3,995 | 0 | 8,893 | 晚 13 秒，差值为期间新增 2 次调用及其后台计数 |
+
+跨两小时 active 会话的真机构造：16:58:18 用 `am start -a android.media.action.STILL_IMAGE_CAMERA` 打开系统相机预览（临时 `svc power stayon ac` 保持亮屏），16:58:23 相机在前台；保持预览跨过 17:00 整点，17:01:47 `am force-stop com.oplus.camera` 结束会话，随即恢复 `svc power stayon false`。会话关闭并同步后的首个报告（17:01:48，`overview=false`）计得 `hourMiss=1`、`hourDbRows=35`；17:01:50「今天」摘要 `hourHit=16`、`hourMiss=1`、`hourDbRows=35`（重建刚成为完整小时的 16:00 这一小时），「本次」`hourHit=67`、`hourMiss=0`。此后「今天」全量明细（83 应用 / 7,514 访问）与摘要（83 应用 / 7,514 访问、3,995 调用，较全量晚 13 秒）逐项吻合，说明会话关闭后跨边界重建的小时摘要与全量报告一致（对应 `HourSummaryTest` 的跨两小时 active 会话断言；设备侧无法直接注入第二小时的定向调用，只构造了跨整点的相机 active 会话）。
+
+结论与限制：
+
+- 稳态耗时的大头在既有分段：连接读取 `forEachConnection`（`pConn` 约 85–133 ms）、按 uid 流量读取（`pTraffic` 同 build 波动 4–107 ms）、`opCounts`（`pOps` 约 12–24 ms）与摘要路径 `addApp`/连接会话标签（`sumApps` 约 62–83 ms，通知 `overview=false` 约 13–20 ms）。小时摘要表读取与内存缓存只占约 0.5–2 ms；首尾零头小时 raw 段合计约 20–35 ms，其中每 uid 两次的 span 查询命中行数很少（`spanRows=7`），不足以解释上次「基线 54–95 ms vs 当前 114–166 ms」的差异。同 build 同一范围连续 5 个样本的 total 为 233–345 ms（`pTraffic` 8→107 ms），跨时段对比噪声很大，上次的跨时段数字不应当作回归信号；若要继续优化，应针对 `pConn`/`pTraffic`/`pOps`/`sumApps` 的既有查询与 `pTraffic` 的波动来源，而不是 span 回看。
+- 基线（官方 0.17.6 `0053bb3`，v20）不宜在同一台设备上降级安装：v21→v20 会触发库隔离并保留旧库，有丢失当前会话的风险，因此本轮未采基线 PSS/缓存占用，也不做 A/B 内存对比；设备包保持干净 `main` 包（代码同 `de8a8f4`/`e9e2130`）。
+- 当前 `main` 干净包的进程内存：换回干净包后 `dumpsys meminfo` 无 Activity 时 TOTAL PSS 67,187 KB（Java Heap 17,840 / Native Heap 12,412 / Graphics 3,324 / Private Other 8,512），热启动前台界面 76,579 KB，刚安装后冷启动到监测页 114,302 KB（界面监测卡自报内存 48 MB）。与上次 59,745 KB（无 Activity）的差异未做归因，仅作记录。
+- 小时摘要缓存：重装后首次摘要（17:04:52）内存缓存 67 小时全部 miss，从库读回 1,897 行用 19.0 ms（`hourRows` 分段）；随后「本次」`hourHit=67 hourMiss=0`、「今天」`hourHit=17 hourMiss=0`，稳态不再读 `hour_summary`（`hourDbRows=0`）。
+- 收尾：关闭「显示监测摘要」并确认「常驻通知开、摘要关、关注提醒关」、域名记录关；`adb install -r` 换回干净 `main` 包，数据保留、监测会话延续（「监测中 2 天 20 小时」，访问 67,022 次 / 96 应用），探针与应用进程在运行、无 `MingjiMeasure` 日志。临时 worktree 已移入回收站并 `git worktree prune`。
 
 ## 阶段 B3 真机四态短时基线（2026-12-22）
 
