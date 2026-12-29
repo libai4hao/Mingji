@@ -35,6 +35,30 @@
 - `TrafficCache` 对每 uid 流量读取按窗口缓存 60 秒（最多 4 个窗口，`invalidateCache()` 清除）：活跃窗口结束时间取整到分钟，已结束固定窗口保留精确结束时间（修正固定窗口末尾不足 60 秒被截掉的问题）；`PackageOwners.packagesOf` 在可见列表与目录列表对象未变时复用合并结果。
 - 以上均为桌面 JVM/模拟器数字，**未在真机复测**；真机体验证项：30 天真实数据的首次摘要、后台重建期间的刷新耗时、解码小时缓存 PSS 占用与 20000 预算调参、流量固定窗口末尾数据，以及后台重建线程在真机 SQLite 事务/日志模式下的写阻塞情况。基准测试默认跳过（`Assume`），不会拖慢 CI。
 
+## 2026-12-30 架构收尾、写批与连接会话缓存（仅桌面验证）
+
+按 0.17.6 复核建议落地不依赖真机的架构与缓存项：`MingjiStore` 的小时解码缓存与脏批次拆到 `HourSummaryCache.kt`（`HourSummaryCache` 持锁、epoch、权重预算；`HourDirtyBatch` 仅由 `writeBatch` 启停/刷写）；同步离散历史与事件页改走 `MingjiStorage.writeBatch(db) { ... }`，事务、脏小时 flush 与失败回滚丢弃绑定在一个入口；全量与摘要报告各自只产出 `AppFacts`，由同一个 `assemble()` 统一生成并稳定排序 `AppSummary`；`ReportBuilder.reportConnections` 按窗口与 `MingjiStorage.connectionsRevision()` 缓存按 uid 合并后的连接会话（最多 4 个窗口，修订号变化或 `clearGroupCache()` 清空；store 在 `insertConnection`/`prune` 后递增修订号，假实现默认不缓存）。`MonitorController` 维持 `ARCHITECTURE.md` §8 的“组合根、按状态所有权放对象、不按行数拆”方向，暂不再拆。
+
+同机桌面 JVM（Robolectric SDK 34，Windows）复跑 `MINGJI_BENCH=1` 的 30 天合成基准，并新增流式查询计数（`ReportBenchmarkTest`）：
+
+| 场景（30 天合成，桌面 JVM） | 耗时 | 分配量 | 说明 |
+| --- | ---: | ---: | --- |
+| 全量报告（冷） | 279.7 ms | 40.7 MB | `summaryOnly=false` |
+| `forEachAccess` 30 天流式读 | 82.5 ms | 8.6 MB | 24,000 行访问 |
+| `forEachCall` 30 天流式读 | 2.5 ms | 0.1 MB | 275 行调用 |
+| `forEachConnection` 30 天流式读 | 3.1 ms | 0.3 MB | 960 行连接（仅首次读合并，之后同窗口同修订号命中缓存） |
+| `hoursWithRows` 一次查询 | 6.5 ms | 0.1 MB | 719 个完整小时中 480 个非空 |
+| 摘要报告冷启动 | 916.3 ms | 37.2 MB | 首次摘要含同步建最新小时与未建小时原始回退 |
+| 整批建满 30 天小时缓存 | 4794.3 ms 总墙钟 | — | 后台按新到旧逐小时重建，空小时不建 |
+| 摘要报告稳态（缓存已建满） | 53.4 ms | 6.6 MB | 比上轮同机 63.9 ms 少约 10 ms，部分来自连接会话缓存 |
+| 摘要总览稳态 | 24.4 ms | 11.8 MB | `overview=true` |
+| `Overlap.absorb` 8000×8000 | 旧 109.4 → 新 5.0 ms | 旧 1.7 → 新 2.3 MB | 结果与旧逐行扫描一致 |
+
+说明：
+
+- 连接缓存按 `(from, to)` 最多保留 4 个窗口，每个窗口按 uid 保存 `NetCorrelation.conversations` 合并后的结果；域名标签和 `persistentOf` 状态仍每次按当前域名与规则重贴，因此标签规则或排除规则变化不依赖连接修订号（`clearGroupCache()` 清空缓存）。
+- 连接修订号在含 `insertConnection` 的 `writeBatch` 提交后（批外单独插入时立即）与 `prune` 提交后递增，事务回滚不改变修订号；`MingjiStorage` 默认返回 `Long.MIN_VALUE`，内存假实现不标明修订号时每次重读，避免测试夹具直接改列表造成脏缓存。
+- 以上均为桌面 JVM/模拟器数字，**未在真机复测**；真机项沿用 COMPATIBILITY §11 的 0.17.6 性能复核后续提交复测清单。
 ## 0.17.2 性能评审残留项真机验证（2026-12-28）
 
 上一轮留下的两项「没有独立日志、无法直接读出」的验证项，用临时埋点包（基于 `main` `94385e0`、同 release 证书签名，`adb install -r` 覆盖安装并保留原会话；埋点只加日志，未合入 `main`）在 OnePlus PKG110（ColorOS Android 17）上直接读出：

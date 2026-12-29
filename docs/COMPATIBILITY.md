@@ -257,3 +257,6 @@
 基于 `3078481` 之后的性能复核处理与一致性修正（lint、detekt、四模块单测、`assembleDebug`/`assembleRelease` 与 `MINGJI_BENCH=1` 合成基准均在桌面 JVM/模拟器通过）尚未上真机，以下未验证项保持 `[ ]`：
 
 - [ ] **0.17.6 性能复核后续提交真机复测**：30 天真实数据的首次摘要（同步建最新小时 + 原始回退分片）耗时与内存、后台 `mingji-hour-summary` 按新到旧重建期间的刷新耗时与 SQLite 事务/日志模式下的读写阻塞、解码小时缓存 PSS 与 `hourSummaryCacheBudget=20000` 调参、后台重建失败诊断与 60 秒退避的实际触发、流量读取对已结束固定窗口末尾不足一分钟流量的保留（与系统 `NetworkStats` 逐窗对账）。
+### 2026-12-30 架构收尾（仅桌面验证，无新增真机项）
+
+拆出 `HourSummaryCache.kt`（解码行缓存 + `HourDirtyBatch`）、统一 `writeBatch(db) { ... }` 写批事务入口、报告两路径统一 `AppFacts` + `assemble()`、连接会话按修订号缓存，并补 `writeBatch` 失败回滚、连接缓存与 30 天流式基准；`MonitorController` 按 `ARCHITECTURE.md` §8 组合根方针暂不再拆。桌面验证：四模块单测、detekt、lint、`assembleDebug`/`assembleRelease`、`check_repository.py` 与 `MINGJI_BENCH=1` 合成基准通过；上述 2026-12-29 `[ ]` 真机复测项保持不变，本轮未触及真机或外部凭证。

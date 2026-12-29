@@ -90,8 +90,25 @@ class ReportBenchmarkTest {
 
             val firstFull = HourSummaryRow.hourOf(from) + hour
             val lastFullEnd = HourSummaryRow.hourOf(to)
-            val nonEmpty = measure("hoursWithRows 30d query") { store.hoursWithRows(firstFull, lastFullEnd)?.size ?: -1 }
+            val nonEmpty = measure("hoursWithRows 30d query") { store.hoursWithRows(firstFull, lastFullEnd).size }
             lines += "whole hours=${(lastFullEnd - firstFull) / hour}, non-empty=$nonEmpty"
+            val streamEnd = day0 + 30 * 24 * hour
+            val accessCount = measure("forEachAccess 30d stream") {
+                var n = 0
+                store.forEachAccess(day0, streamEnd, null) { n++ }
+                n
+            }
+            val callCount = measure("forEachCall 30d stream") {
+                var n = 0
+                store.forEachCall(day0, streamEnd, null) { n++ }
+                n
+            }
+            val connectionCount = measure("forEachConnection 30d stream") {
+                var n = 0
+                store.forEachConnection(day0, streamEnd) { n++ }
+                n
+            }
+            lines += "streamed rows: accesses=$accessCount calls=$callCount connections=$connectionCount"
 
             val coldStarted = System.nanoTime()
             val firstSummary = measure("summary report 30d (cold start)") {
@@ -127,10 +144,7 @@ class ReportBenchmarkTest {
         val random = Random(20261229)
         val db = store.writableDatabase
         val opCounts = ArrayList<MingjiStore.OpCount>()
-        db.beginTransaction()
-        store.beginHourDirtyBatch()
-        var committed = false
-        try {
+        store.writeBatch(db) {
             for (day in 0 until 30) {
                 for (hourOfDay in 7 until 23) {
                     val hourStart = day0 + day * 24 * hour + hourOfDay * hour
@@ -179,12 +193,6 @@ class ReportBenchmarkTest {
                     }
                 }
             }
-            store.flushHourDirtyBatch(db)
-            db.setTransactionSuccessful()
-            committed = true
-        } finally {
-            if (!committed) store.discardHourDirtyBatch()
-            db.endTransaction()
         }
         store.replaceOpCounts(opCounts, day0, listOf(day0..(day0 + 30 * 24 * hour)))
     }

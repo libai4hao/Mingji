@@ -454,31 +454,29 @@ class HourSummaryTest {
         val db = store.writableDatabase
         val t = firstFull - 5_000L
         val end = firstFull + 5_000L
-        db.beginTransaction()
-        store.beginHourDirtyBatch()
-        var committed = false
-        try {
+        store.writeBatch(db) {
             assertTrue(store.insertAccess(db, access(t, "android:fine_location", end = end)))
             assertFalse(store.insertAccess(db, access(t, "android:fine_location", end = end)))
             assertTrue(store.hourSummaryDirtyHours(h0, firstFull + hour).isEmpty())
-            store.flushHourDirtyBatch(db)
-            assertEquals(setOf(h0, firstFull), store.hourSummaryDirtyHours(h0, firstFull + hour))
-            db.setTransactionSuccessful()
-            committed = true
-        } finally {
-            if (!committed) store.discardHourDirtyBatch()
-            db.endTransaction()
         }
         assertEquals(setOf(h0, firstFull), store.hourSummaryDirtyHours(h0, firstFull + hour))
     }
 
     @Test
-    fun `discarding a write batch leaves no dirty hours`() {
+    fun `a failed write batch drops its rows and dirty hours`() {
         val db = store.writableDatabase
-        store.beginHourDirtyBatch()
-        assertTrue(store.insertAccess(db, access(firstFull - 5_000L, "android:fine_location", end = firstFull + 5_000L)))
-        store.discardHourDirtyBatch()
+        val t = firstFull - 5_000L
+        val end = firstFull + 5_000L
+        val failed = runCatching {
+            store.writeBatch(db) {
+                assertTrue(store.insertAccess(db, access(t, "android:fine_location", end = end)))
+                throw IllegalStateException("stop before commit")
+            }
+        }.isFailure
+        assertTrue(failed)
         assertTrue(store.hourSummaryDirtyHours(h0, firstFull + hour).isEmpty())
+        assertTrue(store.accesses(h0, h0 + hour, appUid).isEmpty())
+        assertTrue(store.accesses(firstFull, firstFull + hour, appUid).isEmpty())
     }
 
     @Test

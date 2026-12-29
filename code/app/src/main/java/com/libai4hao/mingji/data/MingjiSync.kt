@@ -119,10 +119,8 @@ class MingjiSync(
             check(next == offset + events.length() && (!more || next > offset)) { "Invalid discrete history page" }
             if (events.length() == 0) break
             val db = store.database()
-            db.beginTransaction()
-            store.beginHourDirtyBatch()
-            var committed = false
-            try {
+            val insertedInPage = store.writeBatch(db) {
+                var insertedAny = false
                 for (i in 0 until events.length()) {
                     val e = events.getJSONObject(i)
                     val uid = e.getInt("uid")
@@ -134,16 +132,12 @@ class MingjiSync(
                         pkg = pkg, attr = e.str("attr"), count = e.optInt("count", 1), state = e.str("state"), screen = null,
                         result = 0, proxied = e.optString("via").endsWith("d"), source = "system"
                     ))
-                    changed = changed || inserted
+                    insertedAny = insertedAny || inserted
                 }
                 if (!more) store.setMeta(db, KEY_DISCRETE_FROM, events.getJSONObject(events.length() - 1).getLong("t"))
-                store.flushHourDirtyBatch(db)
-                db.setTransactionSuccessful()
-                committed = true
-            } finally {
-                if (!committed) store.discardHourDirtyBatch()
-                db.endTransaction()
+                insertedAny
             }
+            changed = changed || insertedInPage
             if (!more) break
             offset = next
         }
@@ -229,10 +223,7 @@ class MingjiSync(
                 if (events.length() == 0 && after == last && cursorValid) break
                 check(!more || events.length() > 0) { "Empty event page with more rows" }
                 val db = store.database()
-                db.beginTransaction()
-                store.beginHourDirtyBatch()
-                var committed = false
-                try {
+                store.writeBatch(db) {
                     val pageAfter = after
                     var lost = 0L
                     var lossTime = 0L
@@ -314,12 +305,6 @@ class MingjiSync(
                     epoch = pageEpoch
                     store.setMeta(db, KEY_EVENT_EPOCH, epoch)
                     store.setMeta(db, KEY_EVENT_SEQ, after)
-                    store.flushHourDirtyBatch(db)
-                    db.setTransactionSuccessful()
-                    committed = true
-                } finally {
-                    if (!committed) store.discardHourDirtyBatch()
-                    db.endTransaction()
                 }
                 if (!more) break
             } catch (error: Exception) {

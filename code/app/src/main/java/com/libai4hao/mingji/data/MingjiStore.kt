@@ -38,27 +38,26 @@ class MingjiStore(
     private val preferences: android.content.SharedPreferences
         get() = appContext.getSharedPreferences("mingji_store", Context.MODE_PRIVATE)
 
-    /** Dirty hours held until a write batch commits, so a page of rows writes hour_dirty once. */
-    private val dirtyBatchLock = Any()
-    private var dirtyBatchActive = false
-    private val dirtyBatchHours = HashSet<Long>()
+    /** Dirty hours held until [writeBatch] commits, so a page of rows writes hour_dirty once. */
+    private val dirtyBatch = HourDirtyBatch()
 
-    /**
-     * Decoded rows of clean hours, one entry per hour, so repeated summary reads of an unchanged
-     * hour do not query and decode its event strings again. Writes that mark an hour dirty, a
-     * replaced hour, a reset and a prune drop the affected entries. Kept within [hourSummaryCacheBudget]
-     * by weight (rows plus their events); the oldest hours go first, so a long ascending scan keeps
-     * the most recent hours in memory instead of thrashing every hour out on the next scan.
-     */
-    private class CachedHour(val rows: List<HourSummaryRow>, val weight: Int)
-
-    private val hourSummaryCacheLock = Any()
-    private val hourSummaryCache = java.util.TreeMap<Long, CachedHour>()
-    private var hourSummaryCacheWeight = 0
-    private var hourSummaryCacheEpoch = 0L
+    /** Decoded rows of clean hours, bounded by [hourSummaryCacheBudget] (see [HourSummaryCache]). */
+    private val hourSummaryCache = HourSummaryCache()
 
     /** Weight budget of the decoded hour cache: one per row plus one per event it carries. */
-    internal var hourSummaryCacheBudget = 20_000
+    internal var hourSummaryCacheBudget: Int
+        get() = hourSummaryCache.budget
+        set(value) { hourSummaryCache.budget = value }
+
+    /** Bumped after connections change; the report builder caches merged conversations by this value. */
+    @Volatile
+    private var connectionRevision = 0L
+
+    /** Set by [insertConnection] inside [writeBatch]; the revision moves after that transaction commits. */
+    @Volatile
+    private var batchConnectionsChanged = false
+
+    override fun connectionsRevision(): Long = connectionRevision
 
     override fun database(): SQLiteDatabase = writableDatabase
 
@@ -696,7 +695,8 @@ class MingjiStore(
             db.endTransaction()
         }
         // Cleared after the commit so a read between the delete and commit cannot cache pruned rows.
-        clearHourSummaryRowsCache()
+        hourSummaryCache.clear()
+        connectionRevision++
     }
 
     /** The system's long-term access counts, one row per app, operation and time slot (see [OpCount]). */
@@ -1123,6 +1123,7 @@ class MingjiStore(
             put("sent", c.sent); put("received", c.received); put("sent_unattended", c.sentUnattended)
             // The monitor writes a connection again as it goes on, with the same start: the latest stands.
         }, SQLiteDatabase.CONFLICT_REPLACE)
+        if (dirtyBatch.isActive()) batchConnectionsChanged = true else connectionRevision++
     }
 
     override fun connections(from: Long, to: Long, uid: Int?): List<Connection> =
@@ -1207,19 +1208,9 @@ class MingjiStore(
         val pad = HourSummaryRow.PAD_MS
         val first = HourSummaryRow.hourOf(t - pad)
         val last = HourSummaryRow.hourOf(maxOf(t, end) + pad)
-        invalidateHourSummaryRows(first, last)
+        hourSummaryCache.invalidate(first, last)
+        if (dirtyBatch.hold(first, last)) return
         var hour = first
-        val held = synchronized(dirtyBatchLock) {
-            if (!dirtyBatchActive) false
-            else {
-                while (hour <= last) {
-                    dirtyBatchHours += hour
-                    hour += HourSummaryRow.HOUR_MS
-                }
-                true
-            }
-        }
-        if (held) return
         while (hour <= last) {
             db.insertWithOnConflict("hour_dirty", null, ContentValues().apply { put("hour", hour) },
                 SQLiteDatabase.CONFLICT_IGNORE)
@@ -1227,54 +1218,25 @@ class MingjiStore(
         }
     }
 
-    /** Drops cached rows of hours in [first]..[last] and stops a concurrent read from filling them back. */
-    private fun invalidateHourSummaryRows(first: Long, last: Long) {
-        synchronized(hourSummaryCacheLock) {
-            hourSummaryCacheEpoch++
-            if (hourSummaryCache.isEmpty()) return
-            var hour = first
-            while (hour <= last) {
-                hourSummaryCache.remove(hour)?.let { hourSummaryCacheWeight -= it.weight }
-                hour += HourSummaryRow.HOUR_MS
+    override fun <T> writeBatch(db: SQLiteDatabase, block: () -> T): T {
+        db.beginTransaction()
+        dirtyBatch.begin()
+        batchConnectionsChanged = false
+        var committed = false
+        try {
+            val result = block()
+            dirtyBatch.flush(db)
+            db.setTransactionSuccessful()
+            db.endTransaction()
+            committed = true
+            // Bumped only after commit: a reader that sees the new revision must also see the new rows.
+            if (batchConnectionsChanged) connectionRevision++
+            return result
+        } finally {
+            if (!committed) {
+                dirtyBatch.discard()
+                if (db.inTransaction()) db.endTransaction()
             }
-        }
-    }
-
-    private fun invalidateHourSummaryRow(hour: Long) = invalidateHourSummaryRows(hour, hour)
-
-    private fun clearHourSummaryRowsCache() {
-        synchronized(hourSummaryCacheLock) {
-            hourSummaryCache.clear()
-            hourSummaryCacheWeight = 0
-            hourSummaryCacheEpoch++
-        }
-    }
-
-    override fun beginHourDirtyBatch() {
-        synchronized(dirtyBatchLock) {
-            dirtyBatchHours.clear()
-            dirtyBatchActive = true
-        }
-    }
-
-    override fun flushHourDirtyBatch(db: SQLiteDatabase) {
-        val hours = synchronized(dirtyBatchLock) {
-            dirtyBatchActive = false
-            val held = dirtyBatchHours.sorted()
-            dirtyBatchHours.clear()
-            held
-        }
-        // SQLite's oldest supported builds cap bound arguments at 999; 200 fits with room to spare.
-        for (chunk in hours.chunked(200)) {
-            val placeholders = chunk.joinToString(",") { "(?)" }
-            db.execSQL("INSERT OR IGNORE INTO hour_dirty (hour) VALUES $placeholders", chunk.map { it as Any }.toTypedArray())
-        }
-    }
-
-    override fun discardHourDirtyBatch() {
-        synchronized(dirtyBatchLock) {
-            dirtyBatchActive = false
-            dirtyBatchHours.clear()
         }
     }
 
@@ -1464,7 +1426,7 @@ class MingjiStore(
         } finally {
             db.endTransaction()
         }
-        clearHourSummaryRowsCache()
+        hourSummaryCache.clear()
     }
 
     override fun hourSummaryBuiltHours(fromHour: Long, toHour: Long): Set<Long> =
@@ -1513,65 +1475,12 @@ class MingjiStore(
             }
             empty
         }
-        synchronized(hourSummaryCacheLock) {
-            hourSummaryCacheEpoch++
-            for (hour in emptied) hourSummaryCache.remove(hour)?.let { hourSummaryCacheWeight -= it.weight }
-        }
+        hourSummaryCache.invalidateAll(emptied)
         return emptied.toSet()
     }
 
-    override fun hourSummaryRows(fromHour: Long, toHour: Long): List<HourSummaryRow> {
-        if (fromHour >= toHour) return emptyList()
-        val hourMs = HourSummaryRow.HOUR_MS
-        // Callers ask by whole hours; anything else keeps the old uncached query.
-        if (fromHour % hourMs != 0L || toHour % hourMs != 0L) return readHourSummaryRows(fromHour, toHour)
-        val found = HashMap<Long, List<HourSummaryRow>>()
-        val missing = ArrayList<Long>()
-        val epoch = synchronized(hourSummaryCacheLock) {
-            var hour = fromHour
-            while (hour < toHour) {
-                val cached = hourSummaryCache[hour]?.rows
-                if (cached != null) found[hour] = cached else missing += hour
-                hour += hourMs
-            }
-            hourSummaryCacheEpoch
-        }
-        if (missing.isNotEmpty()) {
-            val read = HashMap<Long, MutableList<HourSummaryRow>>()
-            var i = 0
-            while (i < missing.size) {
-                var j = i + 1
-                while (j < missing.size && missing[j] == missing[j - 1] + hourMs) j++
-                val rows = readHourSummaryRows(missing[i], missing[j - 1] + hourMs)
-                for (k in i until j) read[missing[k]] = ArrayList()
-                for (row in rows) read[row.hour]?.add(row)
-                i = j
-            }
-            synchronized(hourSummaryCacheLock) {
-                if (epoch == hourSummaryCacheEpoch) {
-                    for (hour in missing) {
-                        val rows = read[hour] ?: emptyList()
-                        hourSummaryCache.remove(hour)?.let { hourSummaryCacheWeight -= it.weight }
-                        val weight = rows.sumOf { 1 + it.events.size + it.deniedEvents.size }
-                        hourSummaryCache[hour] = CachedHour(rows, weight)
-                        hourSummaryCacheWeight += weight
-                    }
-                    // Only the most recent hours stay cached: drop the oldest until back within budget.
-                    while (hourSummaryCacheWeight > hourSummaryCacheBudget && hourSummaryCache.isNotEmpty()) {
-                        hourSummaryCacheWeight -= hourSummaryCache.pollFirstEntry().value.weight
-                    }
-                }
-            }
-            for (hour in missing) found[hour] = read[hour] ?: emptyList()
-        }
-        val result = ArrayList<HourSummaryRow>()
-        var hour = fromHour
-        while (hour < toHour) {
-            found[hour]?.let { result += it }
-            hour += hourMs
-        }
-        return result
-    }
+    override fun hourSummaryRows(fromHour: Long, toHour: Long): List<HourSummaryRow> =
+        hourSummaryCache.rows(fromHour, toHour, ::readHourSummaryRows)
 
     private fun readHourSummaryRows(fromHour: Long, toHour: Long): List<HourSummaryRow> =
         readableDatabase.rawQuery(
@@ -1599,7 +1508,7 @@ class MingjiStore(
         } finally {
             db.endTransaction()
         }
-        invalidateHourSummaryRow(hour)
+        hourSummaryCache.invalidate(hour)
     }
 
     override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>) {
@@ -1610,7 +1519,7 @@ class MingjiStore(
         db.transaction {
             replaceHourSummary(this, hour, compute())
         }
-        invalidateHourSummaryRow(hour)
+        hourSummaryCache.invalidate(hour)
     }
 
     private fun replaceHourSummary(db: SQLiteDatabase, hour: Long, rows: List<HourSummaryRow>) {

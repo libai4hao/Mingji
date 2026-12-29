@@ -76,6 +76,11 @@ interface MingjiStorage {
     fun insertConnection(db: SQLiteDatabase, c: MingjiStore.Connection)
     fun connections(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.Connection>
     fun forEachConnection(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.Connection) -> Unit)
+    /**
+     * Changes whenever stored connections change (an insert, a prune); a constant unknown value
+     * (the default) tells the report builder the store cannot say, so it never caches conversations.
+     */
+    fun connectionsRevision(): Long = Long.MIN_VALUE
 
     fun meta(key: String): Long
     fun recordedPackages(query: String, user: Int): List<AppKey>
@@ -119,12 +124,12 @@ interface MingjiStorage {
      * meanwhile stays out and is rebuilt like any other missing hour.
      */
     fun markHoursBuiltEmpty(hours: Collection<Long>): Set<Long> = hours.toSet()
-    /** Holds hour dirty marks from writes on [db] until [flushHourDirtyBatch] writes them together. */
-    fun beginHourDirtyBatch() {}
-    /** Writes the held dirty marks on [db] in one statement per chunk; a no-op when nothing is held. */
-    fun flushHourDirtyBatch(db: SQLiteDatabase) {}
-    /** Drops the held dirty marks after a write batch did not commit. */
-    fun discardHourDirtyBatch() {}
+    /**
+     * Runs [block] and the hour dirty marks its writes produced on [db] as one transaction: the marks
+     * are flushed together before commit and dropped on failure, so a caller cannot commit data
+     * without its dirty hours or leave marks behind after a rollback. The default runs [block] as is.
+     */
+    fun <T> writeBatch(db: SQLiteDatabase, block: () -> T): T = block()
     /** Cached rows for hours in [fromHour]..[toHour). */
     fun hourSummaryRows(fromHour: Long, toHour: Long): List<HourSummaryRow> = emptyList()
     /** Replaces one hour's rows and marks the hour built and clean. */

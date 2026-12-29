@@ -303,12 +303,46 @@ class ReportBuilder(
     private val groupedByWindow = LinkedHashMap<Long, Map<AppKey, GroupedRecords>>()
     private val earlierCache = HashMap<String, Earlier>()
 
+    /** Merged conversations of one report window, as of the store's connection revision they were read at. */
+    private class ConnectionCacheEntry(val revision: Long, val byUid: Map<Int, List<MingjiStore.Connection>>)
+    private data class ConnectionWindow(val from: Long, val to: Long)
+    private val connectionCacheLock = Any()
+    private val connectionCache = object : LinkedHashMap<ConnectionWindow, ConnectionCacheEntry>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ConnectionWindow, ConnectionCacheEntry>?) = size > 4
+    }
+
     /** The trend before a window, as of the store's daily revision it was read at. */
     private class Earlier(val revision: Long, val totals: List<DailyAgg.Total>)
 
     internal fun clearGroupCache() {
         synchronized(groupedByWindow) { groupedByWindow.clear() }
         synchronized(earlierCache) { earlierCache.clear() }
+        synchronized(connectionCacheLock) { connectionCache.clear() }
+    }
+
+    /**
+     * Connections of [from]..[to], lookup traffic left out, merged into conversations per uid.
+     * A store that can name a connection revision (one that changes on every insert and prune)
+     * lets a warm rebuild reuse the merge; a store that cannot (the default) reads them every time.
+     * Labels are not part of the cache: domain lookups and rules are applied by the caller, and
+     * exclusions invalidate the builder's caches through [clearGroupCache].
+     */
+    private fun reportConnections(from: Long, to: Long): Map<Int, List<MingjiStore.Connection>> {
+        val revision = store.connectionsRevision()
+        if (revision != Long.MIN_VALUE) {
+            val cached = synchronized(connectionCacheLock) { connectionCache[ConnectionWindow(from, to)] }
+            if (cached != null && cached.revision == revision) return cached.byUid
+        }
+        val raw = HashMap<Int, MutableList<MingjiStore.Connection>>()
+        store.forEachConnection(from, to) { connection ->
+            if (connection.uid == excludedUid || isLookupTraffic(connection)) return@forEachConnection
+            raw.getOrPut(connection.uid) { ArrayList() } += connection
+        }
+        val merged = raw.mapValues { (_, list) -> NetCorrelation.conversations(list) }
+        if (revision != Long.MIN_VALUE) synchronized(connectionCacheLock) {
+            connectionCache[ConnectionWindow(from, to)] = ConnectionCacheEntry(revision, merged)
+        }
+        return merged
     }
 
     /**
@@ -420,9 +454,9 @@ class ReportBuilder(
         val names = if (summaryOnly && !overview) DomainNames(emptyList()) else
             DomainNames.Collector().also { names -> store.forEachLookup(from - DomainNames.LOOKBACK_MS, to) { names.add(it) } }.build()
         val connections = HashMap<AppKey, MutableList<MingjiStore.Connection>>()
-        store.forEachConnection(from, to) { connection ->
-            if (connection.uid == excludedUid || isLookupTraffic(connection)) return@forEachConnection
-            connections.getOrPut(AppKey(connection.uid, ownerOf(connection.uid, null))) { ArrayList() } += persistent(connection)
+        for ((uid, merged) in reportConnections(from, to)) {
+            val into = connections.getOrPut(AppKey(uid, ownerOf(uid, null))) { ArrayList() }
+            for (connection in merged) into += persistent(connection)
         }
         val trafficByKey = traffic(from, to).filterKeys { it >= 0 && it != excludedUid }.entries
             .groupBy({ AppKey(it.key, ownerOf(it.key, null)) }, { it.value })
@@ -435,12 +469,12 @@ class ReportBuilder(
         }
         val categories = CategoryTotals()
         val timeline = ArrayList<LogEntry>()
-        val apps = ArrayList<AppSummary>()
+        val facts = HashMap<AppKey, AppFacts>()
         val seen = HashSet<AppKey>()
         fun addApp(data: Classified, key: AppKey, accesses: List<Pair<MingjiStore.Access, String>>, calls: List<Pair<MingjiStore.Call, String>>) {
             seen += key
             val contacts = connections[key].orEmpty()
-            val nets = conversations(contacts, names)
+            val nets = labelConversations(contacts, names)
             val inputs = records(accesses, calls, nets, emptyList(), data)
             // The notice flow unpacks segments again (Activity.of, SystemShare.extras), so merging
             // them there was work thrown away: summaryOnly keeps the records as they are.
@@ -462,7 +496,7 @@ class ReportBuilder(
                     frequentDenied = peak(accesses, calls, denied = true, rules = r)
                 )
             }
-            apps += appSummary(key, bucket, nets, systemByKey, opCounts, trafficByKey, to, peaks)
+            facts[key] = AppFacts(key, bucket, nets, peaks)
         }
         for (uid in store.uids(from, to)) {
             val rows = ArrayList<MingjiStore.Access>()
@@ -486,7 +520,7 @@ class ReportBuilder(
         for (key in connections.keys + trafficByKey.keys + systemByKey.keys) {
             if (key !in seen) addApp(Classified(emptyList(), emptyList()), key, emptyList(), emptyList())
         }
-        val sorted = apps.sortedWith(APP_ORDER)
+        val sorted = assemble(facts, systemByKey, opCounts, trafficByKey, to)
         val totals = if (summaryOnly) emptyMap() else categories.summaries()
         val groups = if (summaryOnly) emptyList() else rules.groups.mapNotNull { g ->
             g.categories.mapNotNull { totals[it] }.sortedByDescending { it.count }.takeIf { it.isNotEmpty() }
@@ -512,6 +546,27 @@ class ReportBuilder(
     }
 
     private class PeakSet(val frequent: Peak?, val frequentLow: Peak?, val frequentDenied: Peak?)
+
+    /** One app's facts, the same whether read from a full classification or from hourly summary rows. */
+    private class AppFacts(
+        val key: AppKey,
+        val bucket: SummaryBucket?,
+        val nets: List<TimelineItem.NetItem>,
+        val peaks: PeakSet?
+    )
+
+    /** Builds and orders every app summary from the facts, shared by the full and the summary report. */
+    private fun assemble(
+        facts: Map<AppKey, AppFacts>,
+        systemByKey: Map<AppKey, List<SystemCount>>,
+        opCounts: Map<AppKey, List<MingjiStore.OpCount>>,
+        trafficByKey: Map<AppKey, NetworkUsage.Traffic>,
+        to: Long
+    ): List<AppSummary> = facts.values
+        // Ties keep a stable order whichever path built the facts, independent of map iteration.
+        .sortedWith(compareBy<AppFacts> { it.key.uid }.thenBy { it.key.pkg ?: "" })
+        .map { appSummary(it.key, it.bucket, it.nets, systemByKey, opCounts, trafficByKey, to, it.peaks) }
+        .sortedWith(APP_ORDER)
 
     /** Every app's summary from its facts, shared by the full and the summary report. */
     private fun appSummary(
@@ -703,13 +758,13 @@ class ReportBuilder(
         systemByKey: Map<AppKey, List<SystemCount>>, coverage: List<LongRange>?, overview: Boolean
     ): Report {
         val buckets = summaryBuckets(from, to)
-        val apps = ArrayList<AppSummary>()
+        val facts = HashMap<AppKey, AppFacts>()
         val seen = HashSet<AppKey>()
         val netsByKey = HashMap<AppKey, List<TimelineItem.NetItem>>()
         fun addApp(key: AppKey, bucket: SummaryBucket?) {
             seen += key
             val contacts = connections[key].orEmpty()
-            val nets = conversations(contacts, names)
+            val nets = labelConversations(contacts, names)
             netsByKey[key] = nets
             val peaks = bucket?.let { b ->
                 attentionRules?.let { r ->
@@ -720,11 +775,11 @@ class ReportBuilder(
                     )
                 }
             }
-            apps += appSummary(key, bucket, nets, systemByKey, opCounts, trafficByKey, to, peaks)
+            facts[key] = AppFacts(key, bucket, nets, peaks)
         }
         for ((key, bucket) in buckets) addApp(key, bucket)
         for (key in connections.keys + trafficByKey.keys + systemByKey.keys) if (key !in seen) addApp(key, null)
-        val sorted = apps.sortedWith(APP_ORDER)
+        val sorted = assemble(facts, systemByKey, opCounts, trafficByKey, to)
         val systemSlots = systemSlotsOf(opCounts)
         val routine = attentionRules?.routineKinds.orEmpty()
         val routineKeys = sorted.filter { it.kind.id in routine }.map { it.key }.toSet()
@@ -1155,9 +1210,13 @@ class ReportBuilder(
      * which contacts merge or how many conversations sent in the background. Only what was measured
      * is told: nothing is guessed about what was sent or why.
      */
-    private fun conversations(contacts: List<MingjiStore.Connection>, names: DomainNames): List<TimelineItem.NetItem> {
+    private fun conversations(contacts: List<MingjiStore.Connection>, names: DomainNames): List<TimelineItem.NetItem> =
+        labelConversations(NetCorrelation.conversations(contacts), names)
+
+    /** Labels conversations that are already merged by [NetCorrelation], keeping their time order. */
+    private fun labelConversations(merged: List<MingjiStore.Connection>, names: DomainNames): List<TimelineItem.NetItem> {
         val threshold = attentionRules?.sentInBackgroundBytes ?: AttentionRules.DEFAULT_SENT_IN_BACKGROUND_BYTES
-        return NetCorrelation.conversations(contacts).map { c ->
+        return merged.map { c ->
             val label = names.domainOf(c.uid, c.addr, c.t) ?: c.addr
             TimelineItem.NetItem(c, label, sentInBackground = (c.sentUnattended ?: 0L) >= threshold)
         }.sortedBy { it.t }
