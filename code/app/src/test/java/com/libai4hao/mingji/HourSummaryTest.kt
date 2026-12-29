@@ -8,6 +8,7 @@ import com.libai4hao.mingji.data.Activity
 import com.libai4hao.mingji.data.AttentionRules
 import com.libai4hao.mingji.data.HourSummaryEvent
 import com.libai4hao.mingji.data.HourSummaryRow
+import com.libai4hao.mingji.data.MingjiStorage
 import com.libai4hao.mingji.data.MingjiStore
 import com.libai4hao.mingji.data.NoticeSummary
 import com.libai4hao.mingji.data.ReportBuilder
@@ -23,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -91,12 +93,49 @@ class HourSummaryTest {
         store.insertUserAction(MingjiStore.UserAction(h0 + 45 * 60_000L, appUid, appPkg, "disable"))
     }
 
-    private fun builder(rules: AccessRules = this.rules, expected: Set<Pair<String, String>> = emptySet()) = ReportBuilder(
-        store, rules, excludedUid = 10999,
+    private fun builder(
+        rules: AccessRules = this.rules,
+        expected: Set<Pair<String, String>> = emptySet(),
+        storage: MingjiStorage = store
+    ) = ReportBuilder(
+        storage, rules, excludedUid = 10999,
         ownerOf = { uid, _ -> when (uid) { appUid -> appPkg; otherUid -> otherPkg; else -> null } },
         attentionRules = attentionRules,
         expectedOf = { expected }
     )
+
+    private class Counting(private val real: MingjiStorage) : MingjiStorage by real {
+        val rebuilt = CopyOnWriteArrayList<Long>()
+        val emptied = CopyOnWriteArrayList<Long>()
+        override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>) {
+            rebuilt += hour
+            real.rebuildHourSummary(hour, compute)
+        }
+        override fun markHoursBuiltEmpty(hours: Collection<Long>): Set<Long> {
+            emptied += hours
+            return real.markHoursBuiltEmpty(hours)
+        }
+    }
+
+    /** Holds the background hour builder inside its rebuild until the test opens the gate. */
+    private class Gated(private val real: MingjiStorage, private val gate: CountDownLatch) : MingjiStorage by real {
+        override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>) {
+            if (Thread.currentThread().name == "mingji-hour-summary") gate.await(5, TimeUnit.SECONDS)
+            real.rebuildHourSummary(hour, compute)
+        }
+    }
+
+    /** Writes a row after the caller found an hour empty, before the store marks it built. */
+    private class LateWriter(private val real: MingjiStorage, private val write: () -> Unit) : MingjiStorage by real {
+        private var done = false
+        override fun markHoursBuiltEmpty(hours: Collection<Long>): Set<Long> {
+            if (!done) {
+                done = true
+                write()
+            }
+            return real.markHoursBuiltEmpty(hours)
+        }
+    }
 
     @Test
     fun `summary path reads cached hours and matches a full report`() {
@@ -484,5 +523,96 @@ class HourSummaryTest {
         assertEquals(rebuiltAgain, store.hourSummaryRows(secondStart, secondStart + hour))
         store.prune(secondStart + hour)
         assertTrue(store.hourSummaryRows(secondStart, secondStart + hour).isEmpty())
+    }
+
+    @Test
+    fun `empty hours are marked built in one query instead of being classified`() {
+        val lone = h0 + 3 * hour + 10 * 60_000L
+        store.insertAccess(store.writableDatabase, access(lone, "android:fine_location"))
+        val windowFrom = h0 + 10 * 60_000L
+        val windowTo = h0 + 5 * hour + 20 * 60_000L
+        val counting = Counting(store)
+        val b = builder(storage = counting)
+        val full = b.report(windowFrom, windowTo)
+        val summary = b.report(windowFrom, windowTo, summaryOnly = true)
+        assertEquals(full.apps, summary.apps)
+        assertEquals(NoticeSummary.of(full, windowTo), NoticeSummary.of(summary, windowTo))
+
+        val first = h0 + hour
+        val end = h0 + 5 * hour
+        assertEquals(setOf(h0 + 3 * hour), counting.rebuilt.toSet())
+        assertEquals(setOf(h0 + hour, h0 + 2 * hour, h0 + 4 * hour), counting.emptied.toSet())
+        assertEquals(setOf(first, first + hour, first + 2 * hour, first + 3 * hour),
+            store.hourSummaryBuiltHours(first, end))
+        assertEquals(setOf(h0 + 3 * hour), store.hourSummaryRows(first, end).map { it.hour }.toSet())
+    }
+
+    @Test
+    fun `a long rebuild runs in the background and unbuilt hours fall back to raw records`() {
+        val db = store.writableDatabase
+        for (i in 1..7) store.insertAccess(db, access(h0 + i * hour + 10 * 60_000L, "android:fine_location"))
+        val windowFrom = h0 + 10 * 60_000L
+        val windowTo = h0 + 8 * hour + 20 * 60_000L
+        val gate = CountDownLatch(1)
+        val b = builder(storage = Gated(store, gate))
+        val full = b.report(windowFrom, windowTo)
+        // The background worker is held; the report must still be exact from raw records.
+        val first = b.report(windowFrom, windowTo, summaryOnly = true)
+        assertEquals(full.apps, first.apps)
+        assertEquals(NoticeSummary.of(full, windowTo), NoticeSummary.of(first, windowTo))
+
+        gate.countDown()
+        val firstHour = h0 + hour
+        val end = h0 + 8 * hour
+        val deadline = System.currentTimeMillis() + 15_000
+        while (store.hourSummaryBuiltHours(firstHour, end).size < 7 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+        }
+        assertEquals(7, store.hourSummaryBuiltHours(firstHour, end).size)
+        assertTrue(store.hourSummaryDirtyHours(firstHour, end).isEmpty())
+        val second = b.report(windowFrom, windowTo, summaryOnly = true)
+        assertEquals(full.apps, second.apps)
+        assertEquals(NoticeSummary.of(full, windowTo), NoticeSummary.of(second, windowTo))
+    }
+
+    @Test
+    fun `a row written while empty hours are marked is not lost from the summary`() {
+        val existing = h0 + 3 * hour + 10 * 60_000L
+        store.insertAccess(store.writableDatabase, access(existing, "android:fine_location"))
+        val raceHour = h0 + 2 * hour + 60_000L
+        val late = LateWriter(store) {
+            store.insertAccess(store.writableDatabase, access(raceHour, "android:read_clipboard"))
+        }
+        val windowFrom = h0 + 10 * 60_000L
+        val windowTo = h0 + 5 * hour + 20 * 60_000L
+        val b = builder(storage = late)
+        val summary = b.report(windowFrom, windowTo, summaryOnly = true)
+        val full = b.report(windowFrom, windowTo)
+        assertEquals(full.apps, summary.apps)
+        assertEquals(NoticeSummary.of(full, windowTo), NoticeSummary.of(summary, windowTo))
+        assertTrue(store.hourSummaryBuiltHours(h0 + hour, h0 + 5 * hour).contains(h0 + 2 * hour))
+        assertEquals(setOf(h0 + 2 * hour, h0 + 3 * hour),
+            store.hourSummaryRows(h0 + hour, h0 + 5 * hour).map { it.hour }.toSet())
+    }
+
+    @Test
+    fun `decoded hour cache keeps the most recent hours within its event budget`() {
+        val first = h0 + 10 * hour
+        fun rows(hourStart: Long): List<HourSummaryRow> = listOf(
+            HourSummaryRow(hourStart, appUid, appPkg, "location", accesses = 10, denied = 0, background = 0, calls = 0,
+                lastT = hourStart + 10_000, events = (0 until 10).map { HourSummaryEvent(hourStart + it * 1_000L, 1) },
+                deniedEvents = emptyList())
+        )
+        for (i in 0 until 3) store.replaceHourSummary(first + i * hour, rows(first + i * hour))
+        store.hourSummaryCacheBudget = 25
+        assertEquals(3, store.hourSummaryRows(first, first + 3 * hour).size)
+
+        // Delete the stored rows behind the store's back: what still reads back came from the cache.
+        store.writableDatabase.execSQL(
+            "DELETE FROM hour_summary WHERE hour >= ? AND hour < ?", arrayOf(first, first + 3 * hour)
+        )
+        assertTrue(store.hourSummaryRows(first, first + hour).isEmpty())
+        assertEquals(rows(first + hour), store.hourSummaryRows(first + hour, first + 2 * hour))
+        assertEquals(rows(first + 2 * hour), store.hourSummaryRows(first + 2 * hour, first + 3 * hour))
     }
 }

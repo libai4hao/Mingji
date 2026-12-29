@@ -108,6 +108,17 @@ interface MingjiStorage {
     fun hourSummaryBuiltHours(fromHour: Long, toHour: Long): Set<Long> = emptySet()
     /** Hours inside [fromHour]..[toHour) whose raw rows changed since their cached rows were built. */
     fun hourSummaryDirtyHours(fromHour: Long, toHour: Long): Set<Long> = emptySet()
+    /**
+     * Hours inside [fromHour]..[toHour) with at least one access or call row starting inside them,
+     * from one query over the raw tables; null when the store cannot answer it in one query.
+     */
+    fun hoursWithRows(fromHour: Long, toHour: Long): Set<Long>? = null
+    /**
+     * Records as built with no cached rows the hours in [hours] that still hold no raw row, clearing
+     * their dirty mark, and answers which hours were marked: an hour a concurrent write filled
+     * meanwhile stays out and is rebuilt like any other missing hour.
+     */
+    fun markHoursBuiltEmpty(hours: Collection<Long>): Set<Long> = hours.toSet()
     /** Holds hour dirty marks from writes on [db] until [flushHourDirtyBatch] writes them together. */
     fun beginHourDirtyBatch() {}
     /** Writes the held dirty marks on [db] in one statement per chunk; a no-op when nothing is held. */

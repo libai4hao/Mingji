@@ -73,3 +73,64 @@ internal class AccessIndex(
         return false
     }
 }
+
+/**
+ * Answers whether any traced call of an app and kind of data sits around an access, for the
+ * call-confirmed kinds (a permission note that counts only beside a traced call): per app and kind
+ * the calls in start order with the furthest end so far, and the candidates found by binary search
+ * over starts. The answer equals the row-by-row check: some call starts no later than the access's
+ * end (plus the slack) and ends no earlier than the access's start (minus it).
+ */
+internal class CallIndex(
+    calls: List<Pair<MingjiStore.Call, String>>,
+    private val slack: Long,
+    keyOf: (MingjiStore.Call) -> AppKey
+) {
+    private class Slots(val starts: LongArray, val ends: LongArray)
+
+    private val slots = HashMap<AppKey, HashMap<String, Slots>>()
+
+    init {
+        val byKind = HashMap<AppKey, HashMap<String, ArrayList<MingjiStore.Call>>>()
+        for ((call, category) in calls) {
+            val key = keyOf(call)
+            if (key.pkg == null) continue
+            byKind.getOrPut(key) { HashMap() }.getOrPut(category) { ArrayList() } += call
+        }
+        for ((key, kinds) in byKind) {
+            val perKind = HashMap<String, Slots>(kinds.size)
+            for ((category, list) in kinds) {
+                list.sortBy { it.t }
+                val starts = LongArray(list.size)
+                val ends = LongArray(list.size)
+                var furthest = Long.MIN_VALUE
+                list.forEachIndexed { i, call ->
+                    if (call.end > furthest) furthest = call.end
+                    starts[i] = call.t
+                    ends[i] = furthest
+                }
+                perKind[category] = Slots(starts, ends)
+            }
+            slots[key] = perKind
+        }
+    }
+
+    /** Some call of [category] of [key] runs from around [accessStart] to around [accessEnd]. */
+    fun any(key: AppKey, category: String, accessStart: Long, accessEnd: Long): Boolean {
+        val slots = slots[key]?.get(category) ?: return false
+        var low = 0
+        var high = slots.starts.size - 1
+        var at = -1
+        val lastStart = accessEnd + slack
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (slots.starts[mid] <= lastStart) {
+                at = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return at >= 0 && slots.ends[at] >= accessStart - slack
+    }
+}

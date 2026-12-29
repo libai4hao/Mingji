@@ -107,11 +107,22 @@ object SystemShare {
     }
 
     private fun sortByTime(r: Records) {
+        // Summary entries are merged in time order, so this usually returns without allocating.
+        var sorted = true
+        for (i in 1 until r.size) if (r.t[i] < r.t[i - 1]) { sorted = false; break }
+        if (sorted) return
         val order = (0 until r.size).sortedBy { r.t[it] }
-        val t = order.map { r.t[it] }
-        val count = order.map { r.count[it] }
-        val background = order.map { r.background[it] }
-        val call = order.map { r.call[it] }
-        for (i in order.indices) { r.t[i] = t[i]; r.count[i] = count[i]; r.background[i] = background[i]; r.call[i] = call[i] }
+        val t = LongArray(r.size)
+        val count = LongArray(r.size)
+        val background = LongArray(r.size)
+        val call = BooleanArray(r.size)
+        for (k in order.indices) {
+            val i = order[k]
+            t[k] = r.t[i]; count[k] = r.count[i]; background[k] = r.background[i]; call[k] = r.call[i]
+        }
+        System.arraycopy(t, 0, r.t, 0, r.size)
+        System.arraycopy(count, 0, r.count, 0, r.size)
+        System.arraycopy(background, 0, r.background, 0, r.size)
+        System.arraycopy(call, 0, r.call, 0, r.size)
     }
 }

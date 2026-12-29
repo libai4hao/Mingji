@@ -67,7 +67,12 @@ internal class MonitorReportFlow(
         store, rules, Process.myUid(), owners::ownerOf,
         traffic = { from, to ->
             val exclusions = monitoringExclusions.value
-            usage.byUid(from, to) { uid -> !exclusions.hides(uid) && !exclusions.blocks(uid, null, from, to) }
+            // The system buckets traffic by about two hours; reading up to a minute-stamped end and
+            // reusing that read for a minute changes no bucket and saves re-reading on each refresh.
+            val toKey = to - Math.floorMod(to, TRAFFIC_CACHE_MS)
+            trafficByUid(from, toKey).filterKeys { uid ->
+                !exclusions.hides(uid) && !exclusions.blocks(uid, null, from, to)
+            }
         },
         kindOf = appKinds::kindOf,
         attentionRules = attentionRules,
@@ -93,6 +98,23 @@ internal class MonitorReportFlow(
     private class Live(val openId: Long, val activity: Activity, val apps: Int, val builtAt: Long)
     private var liveCache: Live? = null
 
+    private class TrafficRead(val from: Long, val to: Long, val at: Long, val byUid: Map<Int, NetworkUsage.Traffic>)
+    private val trafficLock = Any()
+    private var trafficRead: TrafficRead? = null
+
+    /** Per-uid traffic for a window, reused for a minute; a read at nearly the same end answers the same buckets. */
+    private fun trafficByUid(from: Long, to: Long): Map<Int, NetworkUsage.Traffic> {
+        val now = System.currentTimeMillis()
+        synchronized(trafficLock) {
+            trafficRead?.let {
+                if (it.from == from && it.to == to && now - it.at in 0 until TRAFFIC_CACHE_MS) return it.byUid
+            }
+            val read = usage.byUid(from, to) { true }
+            trafficRead = TrafficRead(from, to, now, read)
+            return read
+        }
+    }
+
     /** What the last run left of the location providers; does not replace a read the monitor already answered. */
     fun loadSavedProviders() {
         runCatching { File(filesDir, LOCATION_PROVIDERS_FILE).readText() }.getOrNull()
@@ -113,6 +135,7 @@ internal class MonitorReportFlow(
     fun invalidateCache() {
         builder.clearGroupCache()
         liveCache = null
+        synchronized(trafficLock) { trafficRead = null }
         local.update { it.copy(ledger = null, summary = null) }
     }
 
@@ -334,6 +357,7 @@ internal class MonitorReportFlow(
         const val KEPT_DAYS = 30
         const val LOCATION_PROVIDERS_FILE = "location_providers.json"
         const val PROVIDERS_MAX_AGE_MS = 10 * 60_000L
+        const val TRAFFIC_CACHE_MS = 60_000L
 
         /** The packages of a monitor's location-provider list; empty for none or anything unreadable. */
         fun readLocationProviders(json: String?): Set<String> = runCatching {

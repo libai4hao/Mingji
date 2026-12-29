@@ -46,11 +46,19 @@ class MingjiStore(
     /**
      * Decoded rows of clean hours, one entry per hour, so repeated summary reads of an unchanged
      * hour do not query and decode its event strings again. Writes that mark an hour dirty, a
-     * replaced hour, a reset and a prune drop the affected entries.
+     * replaced hour, a reset and a prune drop the affected entries. Kept within [hourSummaryCacheBudget]
+     * by weight (rows plus their events); the oldest hours go first, so a long ascending scan keeps
+     * the most recent hours in memory instead of thrashing every hour out on the next scan.
      */
+    private class CachedHour(val rows: List<HourSummaryRow>, val weight: Int)
+
     private val hourSummaryCacheLock = Any()
-    private val hourSummaryCache = HashMap<Long, List<HourSummaryRow>>()
+    private val hourSummaryCache = java.util.TreeMap<Long, CachedHour>()
+    private var hourSummaryCacheWeight = 0
     private var hourSummaryCacheEpoch = 0L
+
+    /** Weight budget of the decoded hour cache: one per row plus one per event it carries. */
+    internal var hourSummaryCacheBudget = 20_000
 
     override fun database(): SQLiteDatabase = writableDatabase
 
@@ -1226,7 +1234,7 @@ class MingjiStore(
             if (hourSummaryCache.isEmpty()) return
             var hour = first
             while (hour <= last) {
-                hourSummaryCache.remove(hour)
+                hourSummaryCache.remove(hour)?.let { hourSummaryCacheWeight -= it.weight }
                 hour += HourSummaryRow.HOUR_MS
             }
         }
@@ -1237,6 +1245,7 @@ class MingjiStore(
     private fun clearHourSummaryRowsCache() {
         synchronized(hourSummaryCacheLock) {
             hourSummaryCache.clear()
+            hourSummaryCacheWeight = 0
             hourSummaryCacheEpoch++
         }
     }
@@ -1468,6 +1477,53 @@ class MingjiStore(
             "SELECT hour FROM hour_dirty WHERE hour >= ? AND hour < ?", arrayOf(fromHour.toString(), toHour.toString())
         ).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
 
+    override fun hoursWithRows(fromHour: Long, toHour: Long): Set<Long> {
+        if (fromHour >= toHour) return emptySet()
+        return hoursWithRows(readableDatabase, fromHour, toHour)
+    }
+
+    private fun hoursWithRows(db: SQLiteDatabase, fromHour: Long, toHour: Long): Set<Long> {
+        val hourMs = HourSummaryRow.HOUR_MS
+        val hours = HashSet<Long>()
+        db.rawQuery(
+            "SELECT DISTINCT t / $hourMs FROM access WHERE t >= ? AND t < ? AND source != 'history' " +
+                "UNION SELECT DISTINCT t / $hourMs FROM call WHERE t >= ? AND t < ?",
+            arrayOf(fromHour.toString(), toHour.toString(), fromHour.toString(), toHour.toString())
+        ).use { c -> while (c.moveToNext()) hours += c.getLong(0) * hourMs }
+        return hours
+    }
+
+    override fun markHoursBuiltEmpty(hours: Collection<Long>): Set<Long> {
+        if (hours.isEmpty()) return emptySet()
+        val db = writableDatabase
+        var emptied: List<Long> = emptyList()
+        db.beginTransaction()
+        try {
+            // Re-check inside the write transaction: a row written after the caller's emptiness query
+            // must not be marked built with nothing in it. The transaction holds the write lock, so
+            // a later writer either waits (and marks the hour dirty after this commit) or was seen here.
+            val nonEmpty = hoursWithRows(db, hours.minOrNull()!!, hours.maxOrNull()!! + HourSummaryRow.HOUR_MS)
+            emptied = hours.filter { it !in nonEmpty }
+            for (chunk in emptied.chunked(200)) {
+                if (chunk.isEmpty()) continue
+                val marks = chunk.joinToString(",") { "(?)" }
+                val args = chunk.map { it as Any }.toTypedArray()
+                db.execSQL("INSERT OR IGNORE INTO hour_summary_built (hour) VALUES $marks", args)
+                val placeholders = chunk.joinToString(",") { "?" }
+                db.delete("hour_summary", "hour IN ($placeholders)", chunk.map { it.toString() }.toTypedArray())
+                db.delete("hour_dirty", "hour IN ($placeholders)", chunk.map { it.toString() }.toTypedArray())
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        synchronized(hourSummaryCacheLock) {
+            hourSummaryCacheEpoch++
+            for (hour in emptied) hourSummaryCache.remove(hour)?.let { hourSummaryCacheWeight -= it.weight }
+        }
+        return emptied.toSet()
+    }
+
     override fun hourSummaryRows(fromHour: Long, toHour: Long): List<HourSummaryRow> {
         if (fromHour >= toHour) return emptyList()
         val hourMs = HourSummaryRow.HOUR_MS
@@ -1478,7 +1534,7 @@ class MingjiStore(
         val epoch = synchronized(hourSummaryCacheLock) {
             var hour = fromHour
             while (hour < toHour) {
-                val cached = hourSummaryCache[hour]
+                val cached = hourSummaryCache[hour]?.rows
                 if (cached != null) found[hour] = cached else missing += hour
                 hour += hourMs
             }
@@ -1497,7 +1553,17 @@ class MingjiStore(
             }
             synchronized(hourSummaryCacheLock) {
                 if (epoch == hourSummaryCacheEpoch) {
-                    for (hour in missing) hourSummaryCache[hour] = read[hour] ?: emptyList()
+                    for (hour in missing) {
+                        val rows = read[hour] ?: emptyList()
+                        hourSummaryCache.remove(hour)?.let { hourSummaryCacheWeight -= it.weight }
+                        val weight = rows.sumOf { 1 + it.events.size + it.deniedEvents.size }
+                        hourSummaryCache[hour] = CachedHour(rows, weight)
+                        hourSummaryCacheWeight += weight
+                    }
+                    // Only the most recent hours stay cached: drop the oldest until back within budget.
+                    while (hourSummaryCacheWeight > hourSummaryCacheBudget && hourSummaryCache.isNotEmpty()) {
+                        hourSummaryCacheWeight -= hourSummaryCache.pollFirstEntry().value.weight
+                    }
                 }
             }
             for (hour in missing) found[hour] = read[hour] ?: emptyList()

@@ -13,7 +13,9 @@ class PackageOwners(
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private data class Snapshot(val packages: List<String>, val readAt: Long)
+    private data class Combined(val visible: List<String>, val catalog: List<String>, val all: List<String>)
     private val cache = ConcurrentHashMap<Int, Snapshot>()
+    private val combined = ConcurrentHashMap<Int, Combined>()
 
     fun ownerOf(uid: Int, process: String?): String? {
         val system = uid % PER_USER_RANGE == SYSTEM_UID
@@ -25,7 +27,14 @@ class PackageOwners(
 
     fun packagesOf(uid: Int): List<String> {
         if (uid < 0) return emptyList()
-        return (visiblePackages(uid) + catalogPackages(uid)).distinct()
+        // Called for every record of a report; reuse the combined answer while both inputs are the
+        // same lists (the visible list until its cache expires, the catalog list until reindexed).
+        val visible = visiblePackages(uid)
+        val catalog = catalogPackages(uid)
+        combined[uid]?.let { if (it.visible === visible && it.catalog === catalog) return it.all }
+        val all = if (catalog.isEmpty()) visible else (visible + catalog).distinct()
+        combined[uid] = Combined(visible, catalog, all)
+        return all
     }
 
     private fun visiblePackages(uid: Int): List<String> {
