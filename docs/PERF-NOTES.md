@@ -71,7 +71,7 @@
   - 亮屏前台：`delayMs=5000 interactive=true`，连续 4 次 `run` 相隔 5.00–5.01 秒，每次重排 5000。
   - `KEYCODE_SLEEP` 熄屏（`mWakefulness=Dozing`）：已在途的 5 秒定时器在 `16:32:31.097` 运行读到 `interactiveNow=false`，改排 `delayMs=30000`；下一次 `16:33:01.106` 运行（间隔 30.004 秒）仍为 `interactiveNow=false`，再排 30000。
   - `KEYCODE_WAKEUP` 亮屏后 `16:33:31.117` 运行读到 `interactiveNow=true`，重排 `delayMs=5000`；`16:33:36.129` 再运行时屏幕已回到非交互（`interactiveNow=false`），又改排 30000。结论：亮屏 5 秒 / 息屏 30 秒生效，且每次运行后按当时的 `isInteractive` 重新选择间隔。证据摘录在 `code/build/0172-domain-recheck-94385e0.log`（构建目录，未提交）。
-- **收尾与仍未验证**：关闭「记录访问的域名」（开关恢复关闭，`tun0` 不存在）；`adb install -r` 换回从 `main` `94385e0` 干净构建的同证书签名包（`versionCode 48`），数据保留、监测会话延续（界面「监测中 2 天 19 小时」，访问 66,779 次 / 96 应用），探针重启后不再有 `MEASURE` 日志。跟踪丢事件 note 的实际触发仍未上机验证：需要注入丢事件，会污染真实监测记录，未做。
+- **收尾与仍未验证**：关闭「记录访问的域名」（开关恢复关闭，`tun0` 不存在）；`adb install -r` 换回从 `main` `94385e0` 干净构建的同证书签名包（`versionCode 48`），数据保留、监测会话延续（界面「监测中 2 天 19 小时」，访问 66,779 次 / 96 应用），探针重启后不再有 `MEASURE` 日志。跟踪丢事件 note 的实际触发于 2026-12-30 用隔离测试包真实触发，见文末“探针分配热点、完整 hprof 与 trace lost 真机复核”。
 
 ## 0.17.6 小时摘要复核修复（2026-12-26）
 
@@ -299,7 +299,7 @@
 | Private Other | 5.75 MB | 5.92 MB | 0.18 MB | 5.9 MB | 0.32 |
 | `art mmap` / `other mmap` / `Unknown` | — | — | ≤ 0.05 MB | — | ≤ 0.04 |
 
-- 结论：探针 PSS 波动与 Java Heap、Native Heap 同步（r = 0.97），属分配驱动的堆增长与回收，而不是 trace 读入缓冲常驻（缓冲已跨段复用）；继续压探针内存应针对解析阶段的临时对象（`BinderCalls` 的 transactions map、allSlices 列表与逐条切片 String 等），完整 hprof 堆分析仍未做。本轮详细档 PSS 跨度 47.8 MB，与第一轮的 42 MB 接近。
+- 结论：探针 PSS 波动与 Java Heap、Native Heap 同步（r = 0.97），属分配驱动的堆增长与回收，而不是 trace 读入缓冲常驻（缓冲已跨段复用）；继续压探针内存应针对解析阶段的临时对象（`BinderCalls` 的 transactions map、allSlices 列表与逐条切片 String 等），完整 hprof 堆分析于 2026-12-30 用隔离测试包完成，见文末。本轮详细档 PSS 跨度 47.8 MB，与第一轮的 42 MB 接近。
 - 测试结束后恢复省电档与未监测状态，设备回到桌面。
 
 ### 第三轮：运行中卡片 60 秒缓存命中与过期重建（23:50–23:53）
@@ -319,7 +319,7 @@
 - 相邻会话日志的墙上时间平均间隔约 46 秒（对应 28 秒的 uptime 调度间隔），说明 `uptimeMillis` 排期不随休眠时钟漂移：会话时长和下一段排期用同一个时钟，段内与段间比例保持一致。采样本身每 30 秒经 adb 唤醒一次设备，且只覆盖 12.5 分钟，不代表长时间无触达的深度 Doze。
 - 停止时最后一段 `ran=10334ms exit=-19666ms parse=331ms`，随后 `monitor exit code=0 reason=shutdown requested`。
 - 探针内存与 CPU（24 点，`dumpsys meminfo` 与 `/proc/<pid>/stat`）：PSS 83,390–136,439 KB（81.4–133.2 MB，均值 103.9 MB），CPU 增量 429 ticks / 714 秒 ≈ 0.60% 单核。
-- **堆转储尝试失败**：`am dumpheap <probe pid>` 与 `am dumpheap -n` 均返回 `java.lang.IllegalArgumentException: Unknown process`（探测进程运行在 shell 上下文，不在 ActivityManager 的应用进程表中），无法对 `mingji_probe` 做 Java/Native hprof；`dumpsys meminfo <pid> -d` 只给分类汇总，没有分配热点。完整 hprof 堆分析在本机不可行，探针内存归因仍停在第二轮的内存分解结论（Java/Native 堆随分配波动）。
+- **堆转储尝试失败**：`am dumpheap <probe pid>` 与 `am dumpheap -n` 均返回 `java.lang.IllegalArgumentException: Unknown process`（探测进程运行在 shell 上下文，不在 ActivityManager 的应用进程表中），无法通过 `am dumpheap` 对 `mingji_probe` 做 Java/Native hprof；`dumpsys meminfo <pid> -d` 只给分类汇总，没有分配热点。`am dumpheap` 路径在本机不可行；2026-12-30 用探针进程内临时 `Debug.dumpHprofData` 完成 GC 后 hprof 与解析分配热点分析，见文末。
 - 结束时已停止监测，采集档位恢复省电，设备回桌面，设备端临时文件清理完毕。
 
 ### 第五轮：通知摘要与提醒开关（00:16–00:51）
@@ -361,3 +361,21 @@
 - **提醒已触发**：02:38:25 明迹切回前台，02:38:34 检查时通知栏已有提醒：`id=2003`、`tag=frequent`、`channel=attention`、`importance=3`，标题「短时间内反复读取」、正文「微信输入法」（`com.tencent.wetype`），与「正在监测」常驻通知在同一分组；监测页「需要关注 2 项」：`后台敏感行为 15 个应用`、`短时间内反复读取 1 个应用`（首次在真机出现 `frequent` 项）。截屏 `code/build/alert-page-c8e0c95.png`、`code/build/alert-shade-c8e0c95.png`。
 - **说明**：提醒里的应用是微信输入法而不是拼多多（`cmd appops get com.tencent.wetype READ_CLIPBOARD` 最近一次在 2 分半前，拼多多最近一次在 1 分钟前），推测输入法在每次应用启动/输入时读剪贴板，累计超过剪贴板 10 次/小时的阈值。「同一应用同一项只提醒一次」本次只产生一条记录，未重复验证。
 - **恢复**：02:39 手动停止监测（运行 265 秒，「本次」193 次访问，`monitor exit code=0 reason=shutdown requested`），关闭「需要关注提醒」，采集档位恢复省电，设备回桌面；测试写入的剪贴板文本（`mingji-copytest`）仍留在剪贴板，下次复制会被覆盖。测试时手机接 USB。
+
+## 探针分配热点、完整 hprof 与 trace lost 真机复核（2026-12-30）
+
+在 OnePlus PKG110（ColorOS Android 17 / API 37，无线 adb）上，用从 `f3f8232` 在临时 worktree 构建的隔离 debug 测试包（`applicationId` 追加 `.measure`，独立包名与 `/data/local/tmp` 数据目录；仅在临时工作树加 `MingjiMeasure` 埋点，未合入 main）完成；现有 `com.libai4hao.mingji` 0.17.6 及其数据未被改动。测试后隔离包已卸载、设备临时文件已删除。
+
+### 分配热点与完整 hprof
+
+- `am dumpheap` 仍因 shell 进程不在 AMS 进程表返回 `Unknown process`。设备 `perfetto --query` 虽列出 `android.heapprofd` 与 `android.java_hprof`，但对 shell UID 探针进程无法 attach：`java_hprof` 在 logcat 明确报 `va_hprof_producer.cc:85 <pid> (UID 2000) not profileable.`，heapprofd 每次只写出约 913 字节元数据 trace、无样本。完整 hprof 改由临时埋点在探针进程内调用 `Debug.dumpHprofData`（dump 前 `System.gc()` 两次）写出，经 `hprof-conv` 转换后做类直方图统计。
+- 基线详细档配置（51 ops、84 methods、连接表 5 秒；单段 30 秒 trace 约 6.2–6.27 MB；共 11 个基线会话）解析分配（`Debug.getRuntimeStat("art.gc.bytes-allocated")`）：每段 `BinderCalls.parse` 42.0–64.6 MB（均值 56.0 MB），其中扫描阶段 23.5–27.0 MB；解析后的记录/桶阶段每段 0–32 KB；`readTraceInto` 首段 6.25 MB，后续复用 trace 缓冲为 0–32 KB。
+- 定位到解析阶段最大热点：`PerfettoTracer.record` 的 `hostNames` 为 `HashMap<Int, String?>`，`getOrPut` 对 `null` 结果每次重新计算，导致非 ContentProvider 宿主的每个未匹配事务都重新读取 `/proc/<pid>/cmdline`。实测每段 `commandLine` 读取 582–1168 次而 `hostNames` 仅 14–44 个 pid，对应宿主判定阶段 18.3–37.8 MB 分配（压力会话总解析分配可到约 100 MB）。
+- 改为 `HashMap<Int, String>` 与空串哨兵缓存未命中后：同配置单段 `BinderCalls.parse` 分配 24.7 MB（较基线均值降约 56%），宿主判定阶段 0.93 MB，`commandLine` 读取 15 次 = 15 个 pid；该修复已合入 main。
+- GC 后 hprof 两次采样：session 1 堆使用 23.5 MB → GC 后 9.14 MB（PSS 152.3 → 116.1 MB），session 4 堆使用 32.1 MB → GC 后 9.13 MB（PSS 133.1 → 118.2 MB）；两次 dump 均约 38.05 MB、类直方图几乎相同（`[B` 11.82 MB、`[J` 1.40 MB、`String` 1.32 MB，主要为框架/资源与复用的 6.25 MB trace 缓冲），GC 后未保留 `BinderCalls$Transaction/Received/Slice` 或桶对象，探针自有常驻对象均为个位数/千字节级，未发现常驻泄漏。未 GC 的 hprof（49.5 MB）中约 8.2k Transaction、10.7k Received、5.6k Slice 是尚未回收的临时垃圾，不是泄漏。
+
+### trace lost note 真实触发
+
+- 用临时测试配置把内核 ftrace 缓冲设为 `buffer_size_kb: 64`、`drain_period_ms: 60000`（输出缓冲保持 6144 KB），其它与详细档一致；一段 30 秒会话真实产生内核 overrun：探针日志 `ftraceLost=1356383`、`trace lost failed: IllegalStateException`，spool 写入 `{"kind":"monitor","state":"trace","reason":"trace lost","t":...,"seq":80}`（无 `until`）。保留的 `.pftrace` 独立解析 `ftrace_stats` END 快照 field 3（overrun）8 CPU 合计 1,356,383，与探针计算一致。
+- 对照说明：仅将 Perfetto 输出缓冲改为 64/512 KB 时 trace 被用户态缓冲截断但内核 overrun 字段仍为 0（`ftraceLost=0`），不能触发该 note；需要真实内核 ftrace 环形缓冲溢出。本次触发溢出使用了仅存在于临时测试包的 ftrace 配置参数，未合入 main；探针的 `FtraceStats` 统计、`markIncomplete("trace lost")` 与 spool note 链路均为 main 代码。
+- `android.network_packets` 复核：当前 OnePlus PKG110 的 `perfetto --query` 仍未列出该数据源，详细档仍记 `packet trace off`；本机 SDK 仅有 android-30 系统镜像，无 Android 14+ 模拟器或第二台设备，逐包字节真机验证仍留待支持该数据源的机型。

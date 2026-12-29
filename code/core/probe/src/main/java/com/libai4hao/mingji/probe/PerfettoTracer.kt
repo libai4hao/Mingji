@@ -366,14 +366,16 @@ internal class PerfettoTracer(
             connections.addTraffic(packets.flows, startedAt) { ns -> offset + ns / 1_000_000 }
         }
         if (!callsOn) return
-        val hostNames = HashMap<Int, String?>()
+        val hostNames = HashMap<Int, String>()
         val result = BinderCalls.parse(trace, watermarkNs,
             selected = { iface, method -> iface in interfaces || "$iface.$method" in methods },
             length = length,
             providerOperation = { pid, code ->
-                val host = hostNames.getOrPut(pid) { commandLine(pid)?.takeIf { it in providerHosts } }
+                // An unclaimed transaction with no matching host is cached as "", not null: getOrPut
+                // recomputes a null value, which made every such transaction reread /proc/<pid>/cmdline.
+                val host = hostNames.getOrPut(pid) { commandLine(pid)?.takeIf { it in providerHosts } ?: "" }
                 val operation = providerCodes[code]
-                if (host != null && operation != null) "$PROVIDER_PREFIX$host" to operation else null
+                if (host.isNotEmpty() && operation != null) "$PROVIDER_PREFIX$host" to operation else null
             })
         watermarkNs = result.watermarkNs
         // Kernel ring buffer overruns drop binder transactions before they reach the trace: the
