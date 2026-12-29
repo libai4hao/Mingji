@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 / 提交 | `0.17.6`（2026-12-25 在 0.17.5 上复核；`UseKtx` 由 28 增至 30，其余计数不变） |
+| 版本 / 提交 | `0.17.6`（2026-12-25 在 0.17.5 上复核：`UseKtx` 由 28 增至 30，其余计数不变；2026-12-29 复核当前 `main`：`MingjiStore` 两处事务改用 `SQLiteDatabase.transaction`，计数保持 0 error / 61 warning / 3 hint，`UseKtx` 30） |
 | 工具链 | Gradle `9.9.4`、AGP `9.5.3`（内置 Kotlin）、Kotlin `2.5.0`（Compose 编译器插件）、JDK 17、`compileSdk = 37`（minor 2）、`targetSdk = 36`、build-tools `37.0.0` |
 | 依赖 | Compose BOM `2026.12.00`、coroutines `1.11.0`、lifecycle `2.11.1`、core-ktx `1.20.0`、activity-compose `1.13.1`、appcompat `1.8.0`、org.json `20261213`（仅测试）、Robolectric `4.18.1`（测试固定 SDK 34 与对应 runtime jar） |
 | 命令 | `cd code && ./gradlew :app:lintRelease`（Windows：`.\gradlew.bat :app:lintRelease`，需 `JAVA_HOME` 指向 JDK 17） |

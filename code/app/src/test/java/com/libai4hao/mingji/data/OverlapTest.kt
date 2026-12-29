@@ -157,6 +157,40 @@ class OverlapTest {
         }
     }
 
+    @Test
+    fun theIndexedAbsorbIsIndependentOfInputOrder() {
+        val random = Random(20261230)
+        val categories = listOf("contacts_read", "location", "wifi_info", "clipboard")
+        val recordedAs: (String) -> Set<String> = { c ->
+            when (c) {
+                "location" -> setOf("wifi_info", "location")
+                "clipboard" -> linkedSetOf("contacts_read", "clipboard")
+                else -> emptySet()
+            }
+        }
+        val ownerOf: (MingjiStore.Call) -> String? = { if (it.uid == UID) PKG else OTHER_PKG }
+        val base = 1_700_000_000_000L
+        repeat(1000) { round ->
+            val accesses = List(random.nextInt(0, 30)) {
+                val t = base + random.nextLong(0, 300_000)
+                val end = t + if (round % 4 == 0) random.nextLong(0, 90_000) else random.nextLong(0, 4_000)
+                access(t, end, op = categories[random.nextInt(categories.size)], count = random.nextInt(1, 5)) to
+                    categories[random.nextInt(categories.size)]
+            }.shuffled(random)
+            val calls = List(random.nextInt(0, 25)) {
+                val t = base + random.nextLong(0, 300_000)
+                call(t, t + random.nextLong(0, 8_000), count = random.nextInt(1, 4)) to
+                    categories[random.nextInt(categories.size)]
+            }.shuffled(random)
+            // Absorption follows start-time order, so an unordered input equals the old row-by-row
+            // reading over the same accesses in time order.
+            val expected = naive(accesses.sortedBy { it.first.t }, calls, ownerOf, recordedAs)
+            val actual = Overlap.absorb(accesses, calls, ownerOf, recordedAs)
+            assertEquals("round $round calls", expected.first, actual.calls)
+            assertEquals("round $round absorbed", expected.second, actual.absorbed)
+        }
+    }
+
     private companion object {
         const val UID = 10_123
         const val PKG = "com.example.app"

@@ -576,6 +576,36 @@ class HourSummaryTest {
     }
 
     @Test
+    fun `raw fallback over a long unbuilt block is classified day by day and stays exact`() {
+        val db = store.writableDatabase
+        for (i in 1..25) store.insertAccess(db, access(h0 + i * hour + 10 * 60_000L, "android:fine_location"))
+        // A call just past the 24-hour chunk boundary absorbs an access just before it.
+        store.insertAccess(db, access(h0 + 25 * hour - 20_000L, "android:read_clipboard"))
+        store.insertCall(db, MingjiStore.Call(h0 + 25 * hour + 5_000L, h0 + 25 * hour + 5_200L, appUid, 100, appPkg,
+            "IClipboard", "getPrimaryClip", 1, "fg", true))
+        val windowFrom = h0 + 10 * 60_000L
+        val windowTo = h0 + 26 * hour + 20 * 60_000L
+        val gate = CountDownLatch(1)
+        val b = builder(storage = Gated(store, gate))
+        val full = b.report(windowFrom, windowTo)
+        val first = b.report(windowFrom, windowTo, summaryOnly = true)
+        assertEquals(full.apps, first.apps)
+        assertEquals(NoticeSummary.of(full, windowTo), NoticeSummary.of(first, windowTo))
+
+        gate.countDown()
+        val firstHour = h0 + hour
+        val end = h0 + 26 * hour
+        val deadline = System.currentTimeMillis() + 15_000
+        while (store.hourSummaryBuiltHours(firstHour, end).size < 25 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+        }
+        assertEquals(25, store.hourSummaryBuiltHours(firstHour, end).size)
+        val second = b.report(windowFrom, windowTo, summaryOnly = true)
+        assertEquals(full.apps, second.apps)
+        assertEquals(NoticeSummary.of(full, windowTo), NoticeSummary.of(second, windowTo))
+    }
+
+    @Test
     fun `a row written while empty hours are marked is not lost from the summary`() {
         val existing = h0 + 3 * hour + 10 * 60_000L
         store.insertAccess(store.writableDatabase, access(existing, "android:fine_location"))

@@ -27,6 +27,11 @@ object Overlap {
      */
     private class Bucket(val list: List<MingjiStore.Access>, val maxEnd: LongArray)
 
+    /**
+     * Absorbs matching calls into accesses. Input order does not matter: accesses within a bucket
+     * are handled in start-time order (stable for equal starts) and calls in start-time order, so
+     * the result is the same as the row-by-row reading over time-ordered accesses.
+     */
     fun absorb(
         accesses: List<Pair<MingjiStore.Access, String>>,
         calls: List<Pair<MingjiStore.Call, String>>,

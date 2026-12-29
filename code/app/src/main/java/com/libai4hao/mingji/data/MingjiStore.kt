@@ -1495,27 +1495,23 @@ class MingjiStore(
 
     override fun markHoursBuiltEmpty(hours: Collection<Long>): Set<Long> {
         if (hours.isEmpty()) return emptySet()
-        val db = writableDatabase
-        var emptied: List<Long> = emptyList()
-        db.beginTransaction()
-        try {
-            // Re-check inside the write transaction: a row written after the caller's emptiness query
-            // must not be marked built with nothing in it. The transaction holds the write lock, so
-            // a later writer either waits (and marks the hour dirty after this commit) or was seen here.
-            val nonEmpty = hoursWithRows(db, hours.minOrNull()!!, hours.maxOrNull()!! + HourSummaryRow.HOUR_MS)
-            emptied = hours.filter { it !in nonEmpty }
-            for (chunk in emptied.chunked(200)) {
+        val database = writableDatabase
+        // Re-check inside the write transaction: a row written after the caller's emptiness query
+        // must not be marked built with nothing in it. The transaction holds the write lock, so
+        // a later writer either waits (and marks the hour dirty after this commit) or was seen here.
+        val emptied = database.transaction {
+            val nonEmpty = hoursWithRows(this, hours.minOrNull()!!, hours.maxOrNull()!! + HourSummaryRow.HOUR_MS)
+            val empty = hours.filter { it !in nonEmpty }
+            for (chunk in empty.chunked(200)) {
                 if (chunk.isEmpty()) continue
                 val marks = chunk.joinToString(",") { "(?)" }
                 val args = chunk.map { it as Any }.toTypedArray()
-                db.execSQL("INSERT OR IGNORE INTO hour_summary_built (hour) VALUES $marks", args)
+                execSQL("INSERT OR IGNORE INTO hour_summary_built (hour) VALUES $marks", args)
                 val placeholders = chunk.joinToString(",") { "?" }
-                db.delete("hour_summary", "hour IN ($placeholders)", chunk.map { it.toString() }.toTypedArray())
-                db.delete("hour_dirty", "hour IN ($placeholders)", chunk.map { it.toString() }.toTypedArray())
+                delete("hour_summary", "hour IN ($placeholders)", chunk.map { it.toString() }.toTypedArray())
+                delete("hour_dirty", "hour IN ($placeholders)", chunk.map { it.toString() }.toTypedArray())
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+            empty
         }
         synchronized(hourSummaryCacheLock) {
             hourSummaryCacheEpoch++
@@ -1611,12 +1607,8 @@ class MingjiStore(
         // The reads inside [compute] run on this same connection inside the transaction: a writer's
         // commit either lands before them (and is summarised) or blocks until the hour is written
         // and then leaves its own dirty mark, which this transaction can no longer delete.
-        db.beginTransaction()
-        try {
-            replaceHourSummary(db, hour, compute())
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+        db.transaction {
+            replaceHourSummary(this, hour, compute())
         }
         invalidateHourSummaryRow(hour)
     }

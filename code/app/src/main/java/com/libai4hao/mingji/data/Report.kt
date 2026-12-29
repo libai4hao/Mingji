@@ -295,7 +295,9 @@ class ReportBuilder(
     /** The (package, attention item) pairs marked as matching expectations: kept out of [Report.attention]. */
     private val expectedOf: () -> Set<Pair<String, String>> = { emptySet() },
     /** Device facts that affect classification (for example the current location providers). */
-    private val summarySalt: () -> String = { "" }
+    private val summarySalt: () -> String = { "" },
+    /** A background hour rebuild failed; reported once per failed attempt (the next try waits a minute). */
+    private val onHourBuildFailure: (Long, Throwable) -> Unit = { _, _ -> }
 ) {
     private data class GroupedRecords(val inputs: List<TimelineItem>, val records: List<TimelineItem>)
     private val groupedByWindow = LinkedHashMap<Long, Map<AppKey, GroupedRecords>>()
@@ -448,10 +450,19 @@ class ReportBuilder(
                     .also { next?.put(key, it) }
             }
             group.records.mapTo(timeline) { LogEntry(key, it) }
-            val bucket = SummaryBucket()
+            val bucket = SummaryBucket(storeEvents = false)
             for ((access, category) in accesses) bucket.addAccess(access, category)
             for ((call, category) in calls) bucket.addCall(call, category)
-            apps += appSummary(key, bucket, nets, systemByKey, opCounts, trafficByKey, to)
+            // The full path already has the records: count their peaks directly instead of keeping
+            // one HourSummaryEvent per record only to turn it back into (time, count) pairs.
+            val peaks = attentionRules?.let { r ->
+                PeakSet(
+                    frequent = peak(accesses, calls, denied = false, rules = r, exclude = r.lowSensitivityCategories),
+                    frequentLow = peak(accesses, calls, denied = false, rules = r, only = r.lowSensitivityCategories),
+                    frequentDenied = peak(accesses, calls, denied = true, rules = r)
+                )
+            }
+            apps += appSummary(key, bucket, nets, systemByKey, opCounts, trafficByKey, to, peaks)
         }
         for (uid in store.uids(from, to)) {
             val rows = ArrayList<MingjiStore.Access>()
@@ -490,13 +501,7 @@ class ReportBuilder(
             groupedByWindow[from] = next
             if (groupedByWindow.size > 2) groupedByWindow.remove(groupedByWindow.keys.first())
         }
-        val systemSlots = opCounts.flatMap { (key, rows) ->
-            rows.mapNotNull { r ->
-                val category = rules.categoryOf(r.op) ?: return@mapNotNull null
-                if (r.op in rules.activeOnlyOps || r.op in rules.callConfirmedOps) return@mapNotNull null
-                SystemSlot(r.from, r.to, key, category, r.fg + r.bg, r.bg).takeIf { it.count > 0 }
-            }
-        }
+        val systemSlots = systemSlotsOf(opCounts)
         // Marked items keep their records and their place in rankings; only the raised list leaves them out.
         val marked = expectedOf()
         val split = SplitAttention.of(attention(sorted), marked)
@@ -506,6 +511,8 @@ class ReportBuilder(
             if (summaryOnly) emptyList() else earlier(from))
     }
 
+    private class PeakSet(val frequent: Peak?, val frequentLow: Peak?, val frequentDenied: Peak?)
+
     /** Every app's summary from its facts, shared by the full and the summary report. */
     private fun appSummary(
         key: AppKey,
@@ -514,7 +521,8 @@ class ReportBuilder(
         systemByKey: Map<AppKey, List<SystemCount>>,
         opCounts: Map<AppKey, List<MingjiStore.OpCount>>,
         trafficByKey: Map<AppKey, NetworkUsage.Traffic>,
-        to: Long
+        to: Long,
+        peaks: PeakSet? = null
     ): AppSummary {
         val weights = bucket?.cats.orEmpty().mapValues { (_, c) -> c.accesses + c.denied + c.calls }
         // Ties go by category name, the same order whichever path built the facts.
@@ -540,13 +548,9 @@ class ReportBuilder(
             groups = (categories + systemByKey[key].orEmpty().filter { !it.vendor }.map { it.category })
                 .mapNotNull { rules.groupOf(it)?.id }.distinct(),
             systemCounts = systemByKey[key].orEmpty(),
-            frequent = attentionRules?.let { r ->
-                bucket?.peak(denied = false, r, exclude = r.lowSensitivityCategories)
-            },
-            frequentLow = attentionRules?.let { r ->
-                bucket?.peak(denied = false, r, only = r.lowSensitivityCategories)
-            },
-            frequentDenied = attentionRules?.let { r -> bucket?.peak(denied = true, r) }
+            frequent = peaks?.frequent,
+            frequentLow = peaks?.frequentLow,
+            frequentDenied = peaks?.frequentDenied
         )
     }
 
@@ -580,7 +584,7 @@ class ReportBuilder(
     }
 
     /** One app's totals over a summary window, kept per category so peaks can be rebuilt exactly. */
-    private class SummaryBucket {
+    private class SummaryBucket(private val storeEvents: Boolean = true) {
         val cats = LinkedHashMap<String, CatBucket>()
 
         private fun cat(category: String) = cats.getOrPut(category) { CatBucket() }
@@ -601,11 +605,11 @@ class ReportBuilder(
             val unattended = isUnattended(a.state, a.screen)
             if (a.denied) {
                 c.denied += a.count
-                c.deniedEvents += a.t to a.count
+                if (storeEvents) c.deniedEvents += a.t to a.count
             } else {
                 c.accesses += a.count
                 if (unattended) c.background += a.count
-                c.events += HourSummaryEvent(a.t, a.count, background = unattended)
+                if (storeEvents) c.events += HourSummaryEvent(a.t, a.count, background = unattended)
             }
             val end = maxOf(a.t, a.end)
             if (end > c.lastT) c.lastT = end
@@ -616,7 +620,7 @@ class ReportBuilder(
             val unattended = isUnattended(call.state, call.screen)
             c.calls += call.count
             if (unattended) c.background += call.count
-            c.events += HourSummaryEvent(call.t, call.count, background = unattended, call = true)
+            if (storeEvents) c.events += HourSummaryEvent(call.t, call.count, background = unattended, call = true)
             val end = maxOf(call.t, call.end)
             if (end > c.lastT) c.lastT = end
         }
@@ -684,6 +688,8 @@ class ReportBuilder(
     private val summaryBuildQueue = java.util.TreeSet<Long>()
     private var summaryBuildVersion: String? = null
     private var summaryBuildRunning = false
+    /** Hours whose background rebuild failed recently, retried after a minute instead of every refresh. */
+    private val failedHourUntil = HashMap<Long, Long>()
 
     /**
      * The summary read path: totals for notices and alerts come from the classified hourly table for
@@ -705,7 +711,16 @@ class ReportBuilder(
             val contacts = connections[key].orEmpty()
             val nets = conversations(contacts, names)
             netsByKey[key] = nets
-            apps += appSummary(key, bucket, nets, systemByKey, opCounts, trafficByKey, to)
+            val peaks = bucket?.let { b ->
+                attentionRules?.let { r ->
+                    PeakSet(
+                        frequent = b.peak(denied = false, r, exclude = r.lowSensitivityCategories),
+                        frequentLow = b.peak(denied = false, r, only = r.lowSensitivityCategories),
+                        frequentDenied = b.peak(denied = true, r)
+                    )
+                }
+            }
+            apps += appSummary(key, bucket, nets, systemByKey, opCounts, trafficByKey, to, peaks)
         }
         for ((key, bucket) in buckets) addApp(key, bucket)
         for (key in connections.keys + trafficByKey.keys + systemByKey.keys) if (key !in seen) addApp(key, null)
@@ -813,9 +828,18 @@ class ReportBuilder(
                 } else {
                     // Not built yet (queued in the background): classify these hours from raw records
                     // with the same context an hour build would use, so the totals stay exact meanwhile.
+                    // Long blocks are classified a day at a time so a dense 30-day fallback never
+                    // holds the whole window's records in memory at once.
                     var end = hour + hourMs
                     while (end < lastFullEnd && end !in ready) end += hourMs
-                    merge(rawBuckets(hour, end - 1, hour - pad, end - 1 + pad) { it >= hour && it < end })
+                    var segFrom = hour
+                    while (segFrom < end) {
+                        val segEnd = minOf(segFrom + RAW_FALLBACK_CHUNK_HOURS * hourMs, end)
+                        merge(rawBuckets(segFrom, segEnd - 1, segFrom - pad, segEnd - 1 + pad) {
+                            it >= segFrom && it < segEnd
+                        })
+                        segFrom = segEnd
+                    }
                     hour = end
                 }
             }
@@ -918,13 +942,17 @@ class ReportBuilder(
 
     /** Queues hours for the background worker; called while holding [hourSummaryLock]. */
     private fun scheduleHourBuilds(hours: List<Long>, version: String) {
-        if (hours.isEmpty()) return
         synchronized(summaryBuildLock) {
+            val now = System.currentTimeMillis()
+            if (failedHourUntil.isNotEmpty()) failedHourUntil.entries.removeAll { it.value <= now }
             if (summaryBuildVersion != version) {
                 summaryBuildQueue.clear()
                 summaryBuildVersion = version
+                failedHourUntil.clear()
             }
-            summaryBuildQueue.addAll(hours)
+            val eligible = hours.filter { (failedHourUntil[it] ?: 0L) <= now }
+            if (eligible.isEmpty()) return
+            summaryBuildQueue.addAll(eligible)
             if (!summaryBuildRunning) {
                 summaryBuildRunning = true
                 val thread = Thread(::runHourBuilds, "mingji-hour-summary")
@@ -959,6 +987,7 @@ class ReportBuilder(
                 version = v
             }
             var stop = false
+            var failure: Throwable? = null
             synchronized(hourSummaryLock) {
                 if (store.hourSummaryVersion() != version) {
                     stop = true
@@ -967,15 +996,20 @@ class ReportBuilder(
                     val built = store.hourSummaryBuiltHours(hour, end)
                     val dirty = store.hourSummaryDirtyHours(hour, end)
                     if (hour !in built || hour in dirty) {
-                        if (runCatching { store.rebuildHourSummary(hour) { computeHourRows(hour) } }.isFailure) stop = true
+                        val result = runCatching { store.rebuildHourSummary(hour) { computeHourRows(hour) } }
+                        failure = result.exceptionOrNull()
+                        if (failure != null) stop = true
                     }
                 }
+            }
+            failure?.let { error ->
+                synchronized(summaryBuildLock) { failedHourUntil[hour] = System.currentTimeMillis() + HOUR_BUILD_RETRY_MS }
+                onHourBuildFailure(hour, error)
             }
             if (stop) {
                 synchronized(summaryBuildLock) {
                     if (summaryBuildVersion == version) {
                         summaryBuildQueue.clear()
-                        summaryBuildVersion = null
                     }
                     if (summaryBuildQueue.isEmpty()) {
                         summaryBuildRunning = false
@@ -1206,6 +1240,8 @@ class ReportBuilder(
         private const val SYNC_BUILD_LIMIT = 4
         /** Pause between two background hour builds so report reads and sync writes are not starved. */
         private const val BUILD_GAP_MS = 5L
+        private const val RAW_FALLBACK_CHUNK_HOURS = 24
+        private const val HOUR_BUILD_RETRY_MS = 60_000L
 
         /**
          * The app was not in front of the user: one kept up by a foreground service (a notification is
@@ -1298,20 +1334,42 @@ class ReportBuilder(
             only: Set<String>? = null
         ): Peak? {
             fun kept(category: String) = category !in exclude && (only == null || category in only)
-            val byCategory = LinkedHashMap<String, MutableList<Pair<Long, Int>>>()
+            // Totals first, without building a (time, count) pair per record: a category below its
+            // threshold can never reach it in any 60 minutes, so its pairs are never built.
+            val totals = LinkedHashMap<String, Long>()
             for ((access, category) in accesses) {
                 if (access.denied != denied || !kept(category)) continue
-                byCategory.getOrPut(category) { ArrayList() } += access.t to access.count
+                totals.merge(category, access.count.toLong(), Long::plus)
             }
             if (!denied) for ((call, category) in calls) {
-                if (!kept(category)) continue
-                byCategory.getOrPut(category) { ArrayList() } += call.t to call.count
+                if (kept(category)) totals.merge(category, call.count.toLong(), Long::plus)
             }
-            return byCategory.mapNotNull { (category, list) ->
-                val threshold = rules.thresholdFor(category)
-                if (list.sumOf { it.second.toLong() } < threshold) return@mapNotNull null
-                busiestHour(category, list)?.takeIf { it.count >= threshold }
-            }.maxByOrNull { it.count.toDouble() / rules.thresholdFor(it.category) }
+            val passing = LinkedHashMap<String, Long>()
+            for ((category, total) in totals) {
+                if (total >= rules.thresholdFor(category)) passing[category] = total
+            }
+            if (passing.isEmpty()) return null
+            val byCategory = LinkedHashMap<String, MutableList<Pair<Long, Int>>>()
+            for (category in passing.keys) byCategory[category] = ArrayList()
+            for ((access, category) in accesses) {
+                if (access.denied != denied || !kept(category) || category !in passing) continue
+                byCategory.getValue(category) += access.t to access.count
+            }
+            if (!denied) for ((call, category) in calls) {
+                if (!kept(category) || category !in passing) continue
+                byCategory.getValue(category) += call.t to call.count
+            }
+            var best: Peak? = null
+            var bestRatio = 0.0
+            for ((category, list) in byCategory) {
+                val peak = busiestHour(category, list)?.takeIf { it.count >= rules.thresholdFor(category) } ?: continue
+                val ratio = peak.count.toDouble() / rules.thresholdFor(category)
+                if (best == null || ratio > bestRatio) {
+                    best = peak
+                    bestRatio = ratio
+                }
+            }
+            return best
         }
 
         /** The same peak rule applied to already classified (time, count) events per category. */
