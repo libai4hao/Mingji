@@ -22,6 +22,15 @@
 - 新增单测：`TableRevisionsTest`（批归属线程、丢弃与嵌套 begin、`HourDirtyBatch` 跨线程 hold/isActive）、`ReportNamesCacheTest`（同修订号增量追加、负应答不命名、清理删行后从头读、换窗口起点与 `clearGroupCache()` 重读、无修订号存储每次全读）、`MingjiStoreTest` 2 例（`prune` 只递增有行被删表的修订号、`forEachLookupAfter` 只读正向应答并按 rowid 增量）、`HourSummaryTest` 3 例（空清理保留缓存与修订号、只删旧摘要仍清缓存、单小时重建固定 4 条查询且与全量一致）。
 - 以上均为桌面 JVM 数字，**未在真机复测**；复核建议里的第 4、5 条（连接增量缓存、WAL 显式模式）按测量结果再定，本轮未改动。
 
+## 2026-12-30 复核处理（第二轮）：HourSummaryBuilder 拆分、日志模式可观测与十万连接基准（仅桌面验证）
+
+- `ReportBenchmarkTest.hundredThousandConnectionsBenchmark`（`MINGJI_BENCH=1` 才跑，写 `build/benchmark-connections.txt`）：30 天 100,000 条连接、20 个应用、200 个地址、两端口，随机时长 200–20,000 ms、次数 1–3。桌面 Robolectric SDK 34 结果（多轮）：30 天 `connections` 一次读 5,122–5,183 ms / 29 MB，`forEachConnection` 1 天 25–28 ms（约 3.3k 行）、7 天 515–521 ms（约 23k 行），`NetCorrelation.conversations` 100k 42–56 ms，全量报告冷 5,184–5,458 ms / 98–107 MB、连接缓存命中 69–76 ms / 55 MB、插入 1 条新连接后重建 5,117–5,303 ms / 87–92 MB。
+- 这组绝对读取耗时是 Robolectric 测试环境的产物，不代表真机：同库 100k 行只走 `moveToNext` 的单列游标 15.4–15.8 ms，读 12 列构造 `Connection` 就要 5,292 ms，逐列访问随游标窗口重填被放大，1 天到 30 天呈明显超线性（行数约 30 倍、耗时约 200 倍）；真机原生游标不会按此比例增长。能据实的只有同一环境内的相对关系：连接合并本身很便宜（100k 约 42–56 ms），缓存命中后报告约 70–76 ms，而每来 1 条新连接都会让整窗 100k 连接重读一遍。
+- 是否做“历史段缓存 + 尾部重合并”仍待真机量测再定：本轮不写语义风险高的增量合并；`forEachConnection` 的查询已走 `connection_time` 索引，没有在不改缓存语义前提下可顺手修的热点。真机有十万级连接时先测有/无新连接的全量报告耗时，再决定是否实现。
+- 小时摘要构建状态从 `ReportBuilder` 拆到 `HourSummaryBuilder.kt`：`hourSummaryLock`、后台队列 `TreeSet` 与 worker 标志、60 秒失败冷却表、`mingji-hour-summary` 后台线程都归它所有；`ReportBuilder` 只注入 `computeHourRows` 与 `onHourBuildFailure` 并传 `HourSummaryRow.version` 给 `prepare(fromHour, toHour, version)`。锁顺序、退避、原始回退与后台调度行为不变，既有 `HourSummaryTest` 全部通过。
+- 数据库日志模式可观测：`MingjiStore.onOpen` 打开数据库时查一次 `PRAGMA journal_mode`，以 `MingjiStore` 标签写 info 日志 `database journal mode: <模式>`（不设置、不改模式）；真机可用 `adb logcat -s MingjiStore` 确认系统默认是否为 WAL，再决定是否显式 `setWriteAheadLoggingEnabled` 与做写阻塞压测。`preserveNewerDatabase` 已连同 `-wal`/`-shm`/`-journal` 一起移动，不需要改。
+- 新增单测 `MingjiStoreTest.openLogsTheJournalModeThePlatformChose`；四模块共 1,103 例（`:app` 722，含 2 例 `MINGJI_BENCH=1` 才运行的基准）。以上均为桌面 JVM 数字，未在真机复测。
+
 ## 2026-12-30 复核修正：小时重建计算移出写事务（仅桌面验证）
 
 - `rebuildHourSummary` 改为先在事务外调用 `compute()` 读原始记录并分类，再用短写事务核对 `hour_dirty.seq`：计算期间该小时没有新标脏（序号未变）才执行 `replaceHourSummary` 并清除脏标记，变了则放弃写入、保留脏标记并返回 false；调用方（`prepareHourSummaries`/后台重建线程）只在返回 true 时把小时记为 ready，失败时该小时继续走原始记录回退或留待下次重建。

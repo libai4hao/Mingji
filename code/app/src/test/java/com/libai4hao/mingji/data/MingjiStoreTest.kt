@@ -37,6 +37,12 @@ class MingjiStoreTest {
 
     @After fun close() = store.close()
 
+    @Test fun openLogsTheJournalModeThePlatformChose() {
+        store.writableDatabase
+        val messages = org.robolectric.shadows.ShadowLog.getLogsForTag(MingjiStore.TAG).map { it.msg }
+        assertTrue("expected a journal-mode log, got $messages", messages.any { it.startsWith("database journal mode: ") })
+    }
+
     @Test fun duplicateRowsOfOneAccessAreKeptOnce() {
         val db = store.writableDatabase
         assertTrue(store.insertAccess(db, access()))

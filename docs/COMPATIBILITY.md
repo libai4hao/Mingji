@@ -282,3 +282,11 @@
 ### 2026-12-30 复核处理：剪枝失效、DNS 域名缓存与单小时批量读（仅桌面验证，无新增真机项）
 
 按 2026-12-30 静态复核建议落地四项不依赖真机的改动：`prune` 按表统计删除行数，只有删了 `access`/`call`/`hour_summary` 行才清解码小时缓存、删了 `connection`/`dns` 行才递增对应修订号、删了任意行才递增 `dataRevision`（空清理不再让下一个摘要冷读）；修订号与批内标记收进 `TableRevisions.kt`，`HourDirtyBatch` 与 `TableRevisions` 的批内标记按打开 `writeBatch` 的线程归属，别的线程写入立即落库/递增；单小时重建 `computeHourRows` 一次读整点两侧上下文再按 uid 分组分类（固定 4 条查询）；报告域名索引按 `dnsRevision` 与窗口起点缓存并经 `forEachLookupAfter` 按 rowid 增量读（SQL 过滤 `rcode = 0`，删除/换起点/`clearGroupCache()` 重读），`hour_dirty.seq` 删行后归零的前提写明注释；30 天合成基准补 38,400 条 DNS、4,800 条调用与 2,880 条连接（同机全量冷 451.5 ms、摘要稳态 48.5 ms、摘要总览 21.6 ms、`forEachLookup` 30 天 89.4 ms，见 PERF-NOTES）；补 `TableRevisionsTest`（3 例）、`ReportNamesCacheTest`（5 例）、`MingjiStoreTest` 2 例与 `HourSummaryTest` 3 例。连接增量缓存与 WAL 显式模式按复核建议等真机十万级连接与 `PRAGMA journal_mode` 测量后再定，本轮未改。桌面验证：四模块单测、detekt、lint、`check_repository.py` 与 `MINGJI_BENCH=1` 合成基准通过；未触及真机，上述 2026-12-29 真机复测项保持不变。
+
+
+### 2026-12-30 复核处理（第二轮）：HourSummaryBuilder 拆分、日志模式可观测与十万连接基准（仅桌面验证，无新增真机项）
+
+- 拆出 `HourSummaryBuilder.kt`：小时摘要的重建锁、后台队列与 worker 标志、60 秒失败冷却表及 `mingji-hour-summary` 后台线程由它持有，`ReportBuilder` 只构造并把 `HourSummaryRow.version(...)` 传给 `prepare(fromHour, toHour, version)`；锁顺序、退避与回退行为不变，既有 `HourSummaryTest` 全通过。
+- `MingjiStore.onOpen` 打开数据库时读一次 `PRAGMA journal_mode` 并以 `MingjiStore` 标签写 info 日志 `database journal mode: <模式>`（不设置、不改日志模式）；`preserveNewerDatabase` 已连同 `-wal`/`-shm`/`-journal` 移动，无需改动。补 `MingjiStoreTest.openLogsTheJournalModeThePlatformChose`。
+- 新增 `ReportBenchmarkTest.hundredThousandConnectionsBenchmark`（`MINGJI_BENCH=1`，写 `build/benchmark-connections.txt`）：30 天 100,000 条连接、20 应用、200 地址；桌面 Robolectric 结果：连接列表 30 天 5,122–5,183 ms、`forEachConnection` 1 天 25–28 ms / 7 天 515–521 ms、`NetCorrelation.conversations` 42–56 ms、全量报告冷 5,184–5,458 ms、缓存命中 69–76 ms、插入 1 条新连接后 5,117–5,303 ms。同库只走 `moveToNext` 的单列游标 15–16 ms 而读 12 列构造 `Connection` 约 5.29 s，说明绝对读取耗时被 Robolectric 的逐列游标访问/窗口重填放大（1 天到 30 天超线性），不代表真机；只据此确认同环境相对关系（连接合并本身便宜、缓存命中很快、单条新连接导致整窗重读）。连接“历史段缓存 + 尾部重合并”按复核意见不在未取得真机数据前改动。
+- 真机确认路径（未执行，待安排）：`adb logcat -s MingjiStore` 看 `database journal mode:` 是否已是 WAL；若有十万级连接的真机库，比较有/无新连接时全量报告耗时，再决定第 4、5 条是否改代码。桌面验证：四模块单测（1,103 例）、detekt、lint、`assembleDebug`/`assembleRelease`、`check_repository.py` 与 `MINGJI_BENCH=1` 基准通过；未触及真机，上述 2026-12-29 真机复测项保持不变。

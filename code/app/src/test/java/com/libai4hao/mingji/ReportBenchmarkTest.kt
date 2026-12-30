@@ -224,6 +224,60 @@ class ReportBenchmarkTest {
         store.replaceOpCounts(opCounts, day0, listOf(day0..(day0 + 30 * 24 * hour)))
     }
 
+    /**
+     * The connection cache's worst case: 100,000 connections over 30 days, and the cost of one
+     * report after a single new connection landed (the live-refresh case that discards the cache).
+     * Writes the numbers to build/benchmark-connections.txt.
+     */
+    @Test
+    fun hundredThousandConnectionsBenchmark() {
+        assumeTrue(System.getenv("MINGJI_BENCH") == "1")
+        val store = MingjiStore(context, policy, rules)
+        try {
+            val day0 = HourSummaryRow.hourOf(1_700_000_000_000L)
+            val span = 30 * 24 * hour
+            val from = day0 + 10 * 60_000L
+            val to = day0 + span
+            val random = Random(20261230)
+            val db = store.writableDatabase
+            // 20 apps, 200 destinations, two ports each: buckets of a few hundred rows to merge.
+            store.writeBatch(db) {
+                for (i in 0 until 100_000) {
+                    val t = day0 + random.nextLong(0, span)
+                    store.insertConnection(db, MingjiStore.Connection(
+                        t, t + random.nextLong(200, 20_000), uidOf(i % apps), "tcp",
+                        "198.51.100.${i % 200}", if (i % 4 == 0) 443 else 80, 1 + i % 3,
+                        if (i % 5 == 0) "bg" else "fg", i % 5 != 0,
+                        1_000L + random.nextLong(0, 50_000), 500L, 100L
+                    ))
+                }
+            }
+            val builder = ReportBuilder(
+                store, rules, excludedUid = 10_999,
+                ownerOf = { uid, _ -> (uid - 10_100).takeIf { it in 0 until apps }?.let(pkgOf) }
+            )
+            val rows = measure("connections 30d list 100k") { store.connections(day0, day0 + span, null) }
+            measure("forEachConnection 100k 1day") { var n = 0; store.forEachConnection(day0, day0 + 24 * hour, null) { n++ }; n }
+            measure("forEachConnection 100k 7day") { var n = 0; store.forEachConnection(day0, day0 + 7 * 24 * hour, null) { n++ }; n }
+            // Robolectric's SQLite cursor pays per cell read (stepping over 100k single-column rows takes
+            // milliseconds, reading all twelve columns takes seconds), so absolute read costs here are an
+            // artefact of the harness; compare the report lines below with each other, not with device numbers.
+            measure("NetCorrelation.conversations 100k") { com.libai4hao.mingji.data.NetCorrelation.conversations(rows) }
+            val cold = measure("full report 30d 100k conn (cold)") { builder.report(from, to) }
+            lines += "100k connections: apps=${cold.apps.size} destinations=${cold.apps.sumOf { it.destinations }}"
+            // Same window, no new connection: the merged connections are reused; what remains is labeling and assembly.
+            measure("full report 30d 100k conn (cache hit)") { builder.report(from, to) }
+            // One new connection bumps the revision: the merge cache is discarded and rebuilt in full.
+            store.insertConnection(db, MingjiStore.Connection(to - 5_000, to - 1_000, uidOf(0), "tcp",
+                "198.51.100.1", 443, 1, "fg", true, 1_000L, 500L, 100L))
+            measure("full report 30d 100k conn (after 1 new)") { builder.report(from, to) }
+            File("build").mkdirs()
+            File("build/benchmark-connections.txt").writeText(lines.joinToString("\n") + "\n")
+        } finally {
+            store.close()
+        }
+    }
+
     private fun overlapBenchmark(day0: Long) {
         val random = Random(20261230)
         val uid = 10_105

@@ -556,6 +556,17 @@ class MingjiStore(
     }
 
     /**
+     * Logs the journal mode the platform chose when the database is opened. Nothing here sets it;
+     * the line lets a device check read `PRAGMA journal_mode` from logcat and confirm whether
+     * concurrent reads and writes run under WAL without attaching a debugger.
+     */
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        val mode = db.rawQuery("PRAGMA journal_mode", null).use { if (it.moveToFirst()) it.getString(0) else "?" }
+        android.util.Log.i(TAG, "database journal mode: $mode")
+    }
+
+    /**
      * The helper itself found the file newer than [VERSION] (the upfront check could not isolate it
      * first, for example because reading its version failed for a moment). Nothing was changed: the
      * upgrade transaction was rolled back. Set the newer file aside now and open a fresh database
