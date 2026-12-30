@@ -100,6 +100,8 @@ internal class MonitorReportFlow(
     private var liveCache: Live? = null
 
     private val trafficCache = TrafficCache({ from, to -> usage.byUid(from, to) { true } })
+    /** Store data revision the last report was read at; a refresh compares it to skip an unchanged rebuild. */
+    @Volatile private var builtDataRevision = Long.MIN_VALUE
 
     /** What the last run left of the location providers; does not replace a read the monitor already answered. */
     fun loadSavedProviders() {
@@ -139,7 +141,7 @@ internal class MonitorReportFlow(
                 // The opened session's range, empty until its first report: it is shown as running.
                 opened -> it.copy(range = Range.SESSION, selected = null, session = latest, ledger = null, summary = null,
                     window = now to now, spans = emptyList(), live = null, liveApps = 0, activity = null,
-                    shownRange = Range.SESSION)
+                    shownRange = Range.SESSION, shownSelected = null)
                 it.selected == null -> it.copy(session = latest)
                 // Another session is on show: only the report of the one just ended changes.
                 else -> it
@@ -195,6 +197,7 @@ internal class MonitorReportFlow(
             // same work every few seconds and bury the one diagnostic line.
             syncState.prunedAt = now
         }
+        val revision = store.dataRevision()
         val requested = local.value
         val range = requested.range
         val selected = requested.selected
@@ -245,11 +248,28 @@ internal class MonitorReportFlow(
             } else {
                 it.copy(ledger = current.detail, summary = current.report, session = session, window = window,
                     spans = current.spans, live = live?.activity, liveApps = live?.apps ?: 0,
-                    activity = current.activity, shownRange = range)
+                    activity = current.activity, shownRange = range, shownSelected = selected)
             }
         }
+        builtDataRevision = revision
         syncState.markRebuilt(now, System.currentTimeMillis())
         showIndicator()
+    }
+
+    /** True when records changed since the last report build, or the store cannot report a revision. */
+    fun dataChanged(): Boolean {
+        val current = store.dataRevision()
+        return current == Long.MIN_VALUE || current != builtDataRevision
+    }
+
+    /** Whether a refresh that pulled nothing new still has a report to build for the view on show. */
+    fun needsBuild(): Boolean {
+        val l = local.value
+        return MonitorRefreshRules.reportNeedsBuild(
+            hasReport = l.summary != null || l.ledger != null,
+            shownRange = l.shownRange, range = l.range,
+            shownSelected = l.shownSelected, selected = l.selected
+        )
     }
 
     /** The apps the running monitor's card counts: those with a record of their own or the system's counts. */

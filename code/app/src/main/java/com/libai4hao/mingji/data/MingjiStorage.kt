@@ -81,6 +81,11 @@ interface MingjiStorage {
      * (the default) tells the report builder the store cannot say, so it never caches conversations.
      */
     fun connectionsRevision(): Long = Long.MIN_VALUE
+    /**
+     * Time of the newest stored connection, or [Long.MIN_VALUE] when none is stored. The default
+     * answers [Long.MAX_VALUE], so a store that cannot say keeps exact-window connection matching.
+     */
+    fun latestConnectionTime(): Long = Long.MAX_VALUE
 
     fun meta(key: String): Long
     fun recordedPackages(query: String, user: Int): List<AppKey>
@@ -102,6 +107,12 @@ interface MingjiStorage {
     fun forEachAccessSpanningBefore(before: Long, reach: Long, uid: Int? = null, each: (MingjiStore.Access) -> Unit) {}
     fun processStarts(from: Long, to: Long, uid: Int? = null): List<MingjiStore.ProcessStart>
     fun forEachProcessStart(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.ProcessStart) -> Unit)
+
+    /**
+     * Changes whenever any stored record a report reads is written, pruned or updated; a constant
+     * unknown value (the default) tells a refresh it cannot rely on the revision and must rebuild.
+     */
+    fun dataRevision(): Long = Long.MIN_VALUE
 
     /** Whether this store keeps classified hourly summaries for the summary read path. */
     val supportsHourSummary: Boolean get() = false
@@ -135,8 +146,12 @@ interface MingjiStorage {
     /** Replaces one hour's rows and marks the hour built and clean. */
     fun replaceHourSummary(hour: Long, rows: List<HourSummaryRow>) {}
     /**
-     * Replaces one hour's rows from [compute] and marks it built and clean, reading the raw rows and
-     * writing the cache in one transaction so a write landing between the two cannot lose its dirty mark.
+     * Classifies one hour with [compute] outside any transaction, then in a short transaction writes
+     * the rows and marks the hour built and clean only if no write touched the hour during compute;
+     * answers true when written, false when the hour stayed dirty for a later rebuild.
      */
-    fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>) { replaceHourSummary(hour, compute()) }
+    fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>): Boolean {
+        replaceHourSummary(hour, compute())
+        return true
+    }
 }

@@ -26,7 +26,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -96,20 +98,22 @@ class HourSummaryTest {
     private fun builder(
         rules: AccessRules = this.rules,
         expected: Set<Pair<String, String>> = emptySet(),
-        storage: MingjiStorage = store
+        storage: MingjiStorage = store,
+        onFailure: (Long, Throwable) -> Unit = { _, _ -> }
     ) = ReportBuilder(
         storage, rules, excludedUid = 10999,
         ownerOf = { uid, _ -> when (uid) { appUid -> appPkg; otherUid -> otherPkg; else -> null } },
         attentionRules = attentionRules,
-        expectedOf = { expected }
+        expectedOf = { expected },
+        onHourBuildFailure = onFailure
     )
 
     private class Counting(private val real: MingjiStorage) : MingjiStorage by real {
         val rebuilt = CopyOnWriteArrayList<Long>()
         val emptied = CopyOnWriteArrayList<Long>()
-        override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>) {
+        override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>): Boolean {
             rebuilt += hour
-            real.rebuildHourSummary(hour, compute)
+            return real.rebuildHourSummary(hour, compute)
         }
         override fun markHoursBuiltEmpty(hours: Collection<Long>): Set<Long> {
             emptied += hours
@@ -117,11 +121,21 @@ class HourSummaryTest {
         }
     }
 
+    /** Simulates a failing hour rebuild while keeping the real store for every other operation. */
+    private class Failing(private val real: MingjiStorage, private val broken: Long) : MingjiStorage by real {
+        val attempts = CopyOnWriteArrayList<Long>()
+        override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>): Boolean {
+            attempts += hour
+            if (hour == broken) throw IllegalStateException("injected hour failure")
+            return real.rebuildHourSummary(hour, compute)
+        }
+    }
+
     /** Holds the background hour builder inside its rebuild until the test opens the gate. */
     private class Gated(private val real: MingjiStorage, private val gate: CountDownLatch) : MingjiStorage by real {
-        override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>) {
+        override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>): Boolean {
             if (Thread.currentThread().name == "mingji-hour-summary") gate.await(5, TimeUnit.SECONDS)
-            real.rebuildHourSummary(hour, compute)
+            return real.rebuildHourSummary(hour, compute)
         }
     }
 
@@ -340,32 +354,61 @@ class HourSummaryTest {
         assertTrue(store.hourSummaryDirtyHours(firstFull, lastFullEnd).isEmpty())
 
         val started = CountDownLatch(1)
+        val written = CountDownLatch(1)
         val failure = AtomicReference<Throwable?>()
         val writer = Thread {
             try {
                 started.await(2, TimeUnit.SECONDS)
                 store.insertAccess(store.writableDatabase,
                     access(firstFull + 31 * 60_000L, "android:fine_location"))
+                written.countDown()
             } catch (e: Throwable) {
                 failure.set(e)
             }
         }
         writer.start()
-        try {
+        val applied = try {
             store.rebuildHourSummary(firstFull) {
                 started.countDown()
-                // The writer reaches the database while this hour is being worked out.
-                Thread.sleep(300)
+                // The writer runs while this hour is being worked out, without waiting for its transaction.
+                assertTrue("writer was blocked by compute", written.await(2, TimeUnit.SECONDS))
                 emptyList()
             }
-            writer.join(5_000)
         } finally {
-            writer.interrupt()
+            writer.join(5_000)
         }
         assertFalse("writer still running", writer.isAlive)
         assertEquals("writer failed", null, failure.get())
+        assertFalse("stale compute was not written", applied)
 
         assertTrue("the write's hour stays dirty", firstFull in store.hourSummaryDirtyHours(firstFull, lastFullEnd))
+        assertTrue("old cached rows were not replaced by the stale compute", store.hourSummaryRows(firstFull, firstFull + hour).isNotEmpty())
+        val summary = builder.report(from, to, summaryOnly = true)
+        val full = builder.report(from, to)
+        assertEquals(full.apps, summary.apps)
+        assertTrue(store.hourSummaryDirtyHours(firstFull, lastFullEnd).isEmpty())
+    }
+
+    @Test
+    fun `a compute that writes over an already dirty hour is discarded`() {
+        seed()
+        val builder = builder()
+        builder.report(from, to, summaryOnly = true)
+        assertTrue(store.hourSummaryDirtyHours(firstFull, lastFullEnd).isEmpty())
+
+        store.insertAccess(store.writableDatabase, access(firstFull + 10 * 60_000L, "android:fine_location"))
+        assertTrue(firstFull in store.hourSummaryDirtyHours(firstFull, lastFullEnd))
+        val cachedBefore = store.hourSummaryRows(firstFull, firstFull + hour)
+        assertTrue(cachedBefore.isNotEmpty())
+
+        val applied = store.rebuildHourSummary(firstFull) {
+            store.insertAccess(store.writableDatabase, access(firstFull + 20 * 60_000L, "android:fine_location"))
+            emptyList()
+        }
+        assertFalse(applied)
+        assertTrue(firstFull in store.hourSummaryDirtyHours(firstFull, lastFullEnd))
+        assertEquals(cachedBefore, store.hourSummaryRows(firstFull, firstFull + hour))
+
         val summary = builder.report(from, to, summaryOnly = true)
         val full = builder.report(from, to)
         assertEquals(full.apps, summary.apps)
@@ -430,6 +473,26 @@ class HourSummaryTest {
     }
 
     @Test
+    fun `upgrading from 21 adds the hour write sequence and keeps dirty hours`() {
+        val db = store.writableDatabase
+        db.execSQL("DROP TABLE hour_dirty")
+        db.execSQL("CREATE TABLE hour_dirty (hour INTEGER PRIMARY KEY)")
+        db.execSQL("INSERT INTO hour_dirty (hour) VALUES (?)", arrayOf(firstFull.toString()))
+
+        store.onUpgrade(db, 21, 22)
+        db.rawQuery("SELECT hour, seq FROM hour_dirty", null).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(firstFull, c.getLong(0))
+            assertEquals(0L, c.getLong(1))
+        }
+        store.insertAccess(db, access(firstFull + 10 * 60_000L, "android:fine_location"))
+        store.hourSummaryRows(firstFull, firstFull + hour)
+        assertEquals(setOf(firstFull), store.hourSummaryDirtyHours(firstFull, firstFull + hour))
+        store.rebuildHourSummary(firstFull) { emptyList() }
+        assertTrue(store.hourSummaryDirtyHours(firstFull, firstFull + hour).isEmpty())
+    }
+
+    @Test
     fun `hour event codes keep their values and skip malformed parts`() {
         val events = listOf(
             HourSummaryEvent(1_700_000_123_456L, 2, background = true),
@@ -463,6 +526,29 @@ class HourSummaryTest {
     }
 
     @Test
+    fun `a nested write batch is refused without disturbing the outer batch`() {
+        val db = store.writableDatabase
+        val t = firstFull - 5_000L
+        val end = firstFull + 5_000L
+        val nested = runCatching {
+            store.writeBatch(db) {
+                assertTrue(store.insertAccess(db, access(t, "android:fine_location", end = end)))
+                val refused = runCatching {
+                    store.writeBatch(db) {
+                        store.insertAccess(db, access(firstFull + 30 * 60_000L, "android:fine_location"))
+                    }
+                }
+                assertTrue(refused.isFailure)
+                // The outer batch is still open and holds its dirty hours.
+                assertTrue(store.hourSummaryDirtyHours(h0, firstFull + hour).isEmpty())
+            }
+        }
+        assertTrue(nested.isSuccess)
+        assertEquals(setOf(h0, firstFull), store.hourSummaryDirtyHours(h0, firstFull + hour))
+        assertTrue(store.accesses(firstFull + 30 * 60_000L, firstFull + 31 * 60_000L, appUid).isEmpty())
+    }
+
+    @Test
     fun `a failed write batch drops its rows and dirty hours`() {
         val db = store.writableDatabase
         val t = firstFull - 5_000L
@@ -477,6 +563,127 @@ class HourSummaryTest {
         assertTrue(store.hourSummaryDirtyHours(h0, firstFull + hour).isEmpty())
         assertTrue(store.accesses(h0, h0 + hour, appUid).isEmpty())
         assertTrue(store.accesses(firstFull, firstFull + hour, appUid).isEmpty())
+    }
+
+    @Test
+    fun `a write batch moves revisions only after commit`() {
+        val db = store.writableDatabase
+        val data = store.dataRevision()
+        val connections = store.connectionsRevision()
+        val t = firstFull + 10 * 60_000L
+        store.writeBatch(db) {
+            assertTrue(store.insertAccess(db, access(t, "android:read_clipboard")))
+            store.insertConnection(db, MingjiStore.Connection(t, t + 1_000L, appUid, "tcp", "93.184.216.34", 443,
+                1, "fg", true, 100, 50, 0))
+            assertEquals(data, store.dataRevision())
+            assertEquals(connections, store.connectionsRevision())
+        }
+        assertEquals(data + 1, store.dataRevision())
+        assertEquals(connections + 1, store.connectionsRevision())
+    }
+
+    @Test
+    fun `a failed write batch leaves revisions unchanged`() {
+        val db = store.writableDatabase
+        val data = store.dataRevision()
+        val connections = store.connectionsRevision()
+        val failed = runCatching {
+            store.writeBatch(db) {
+                store.insertAccess(db, access(firstFull + 10 * 60_000L, "android:read_clipboard"))
+                store.insertConnection(db, MingjiStore.Connection(firstFull + 10 * 60_000L, firstFull + 10 * 60_000L + 1_000L,
+                    appUid, "tcp", "93.184.216.34", 443, 1, "fg", true, 100, 50, 0))
+                throw IllegalStateException("stop before commit")
+            }
+        }.isFailure
+        assertTrue(failed)
+        assertEquals(data, store.dataRevision())
+        assertEquals(connections, store.connectionsRevision())
+    }
+
+    @Test
+    fun `concurrent writes keep every data revision increment`() {
+        val before = store.dataRevision()
+        val workers = 4
+        val perWorker = 20
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(workers)
+        val failures = AtomicInteger()
+        val pool = Executors.newFixedThreadPool(workers)
+        repeat(workers) { worker ->
+            pool.execute {
+                try {
+                    start.await(5, TimeUnit.SECONDS)
+                    for (item in 0 until perWorker) {
+                        store.setExpectation("com.example.worker$worker", "item$item", true, 1_000L + item)
+                    }
+                } catch (_: Throwable) {
+                    failures.incrementAndGet()
+                } finally {
+                    done.countDown()
+                }
+            }
+        }
+        start.countDown()
+        assertTrue(done.await(30, TimeUnit.SECONDS))
+        pool.shutdownNow()
+        assertEquals(0, failures.get())
+        assertEquals(before + workers * perWorker, store.dataRevision())
+    }
+
+    @Test
+    fun `a failing sync hour rebuild falls back to raw records and backs off`() {
+        val db = store.writableDatabase
+        val broken = h0 + hour
+        store.insertAccess(db, access(broken + 10 * 60_000L, "android:read_clipboard"))
+        val storage = Failing(store, broken)
+        val failures = CopyOnWriteArrayList<Long>()
+        val windowFrom = h0 + 10 * 60_000L
+        val windowTo = h0 + 3 * hour + 20 * 60_000L
+        val b = builder(storage = storage, onFailure = { h, _ -> failures += h })
+        val full = b.report(windowFrom, windowTo)
+        val summary = b.report(windowFrom, windowTo, summaryOnly = true)
+        assertEquals(full.apps, summary.apps)
+        assertEquals(NoticeSummary.of(full, windowTo), NoticeSummary.of(summary, windowTo))
+        assertEquals(listOf(broken), storage.attempts)
+        assertEquals(listOf(broken), failures)
+
+        // Inside the cooldown the hour is not retried and the summary still comes from raw rows.
+        val again = b.report(windowFrom, windowTo, summaryOnly = true)
+        assertEquals(full.apps, again.apps)
+        assertEquals(NoticeSummary.of(full, windowTo), NoticeSummary.of(again, windowTo))
+        assertEquals(listOf(broken), storage.attempts)
+        assertEquals(listOf(broken), failures)
+        assertFalse(store.hourSummaryBuiltHours(broken, broken + hour).contains(broken))
+    }
+
+    @Test
+    fun `a failing newest hour lets older hours build in the background`() {
+        val db = store.writableDatabase
+        for (i in 1..6) store.insertAccess(db, access(h0 + i * hour + 10 * 60_000L, "android:fine_location"))
+        val broken = h0 + 6 * hour
+        val storage = Failing(store, broken)
+        val failures = CopyOnWriteArrayList<Long>()
+        val windowFrom = h0 + 10 * 60_000L
+        val windowTo = h0 + 7 * hour + 20 * 60_000L
+        val b = builder(storage = storage, onFailure = { h, _ -> failures += h })
+        val full = b.report(windowFrom, windowTo)
+        val summary = b.report(windowFrom, windowTo, summaryOnly = true)
+        assertEquals(full.apps, summary.apps)
+        assertEquals(NoticeSummary.of(full, windowTo), NoticeSummary.of(summary, windowTo))
+        assertEquals(listOf(broken), failures)
+        assertEquals(1, storage.attempts.count { it == broken })
+
+        val firstHour = h0 + hour
+        val deadline = System.currentTimeMillis() + 15_000
+        while (store.hourSummaryBuiltHours(firstHour, broken).size < 5 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+        }
+        assertEquals(5, store.hourSummaryBuiltHours(firstHour, broken).size)
+        assertFalse(store.hourSummaryBuiltHours(broken, broken + hour).contains(broken))
+        val next = b.report(windowFrom, windowTo, summaryOnly = true)
+        assertEquals(full.apps, next.apps)
+        assertEquals(1, storage.attempts.count { it == broken })
+        assertEquals(1, failures.size)
     }
 
     @Test
@@ -642,5 +849,27 @@ class HourSummaryTest {
         assertTrue(store.hourSummaryRows(first, first + hour).isEmpty())
         assertEquals(rows(first + hour), store.hourSummaryRows(first + hour, first + 2 * hour))
         assertEquals(rows(first + 2 * hour), store.hourSummaryRows(first + 2 * hour, first + 3 * hour))
+    }
+
+    @Test
+    fun `decoded hour cache drops hours outside the requested range before the hours just read`() {
+        fun rows(hourStart: Long): List<HourSummaryRow> = listOf(
+            HourSummaryRow(hourStart, appUid, appPkg, "location", accesses = 10, denied = 0, background = 0, calls = 0,
+                lastT = hourStart + 10_000, events = (0 until 10).map { HourSummaryEvent(hourStart + it * 1_000L, 1) },
+                deniedEvents = emptyList())
+        )
+        val oldHour = h0 + hour
+        val recent = h0 + 5 * hour
+        for (i in 0 until 3) store.replaceHourSummary(recent + i * hour, rows(recent + i * hour))
+        store.replaceHourSummary(oldHour, rows(oldHour))
+        // Each hour weighs 11 (one row plus ten events); the budget holds two.
+        store.hourSummaryCacheBudget = 22
+        assertEquals(rows(recent + hour), store.hourSummaryRows(recent + hour, recent + 2 * hour))
+        assertEquals(rows(recent + 2 * hour), store.hourSummaryRows(recent + 2 * hour, recent + 3 * hour))
+
+        // Reading an older hour evicts a recent hour outside the request, not the hour just read.
+        assertEquals(rows(oldHour), store.hourSummaryRows(oldHour, oldHour + hour))
+        store.writableDatabase.execSQL("DELETE FROM hour_summary WHERE hour = ?", arrayOf(oldHour))
+        assertEquals(rows(oldHour), store.hourSummaryRows(oldHour, oldHour + hour))
     }
 }

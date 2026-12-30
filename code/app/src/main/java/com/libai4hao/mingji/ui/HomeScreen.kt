@@ -166,12 +166,15 @@ internal fun HomeScreen(
         }
 
         item {
-            Segmented(
-                Range.entries.map { rangeLabel(it, session) },
-                selected = state.range.ordinal,
-                onSelect = { controller.setRange(Range.entries[it]) },
-                modifier = Modifier.fillMaxWidth().padding(top = 20.dp)
-            )
+            Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+                Segmented(
+                    Range.entries.map { rangeLabel(it, session) },
+                    selected = state.range.ordinal,
+                    onSelect = { controller.setRange(Range.entries[it]) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                RangeSwitchProgress(state.switching, Modifier.padding(top = 4.dp))
+            }
         }
 
         if (summary == null || summary.apps.isEmpty()) {

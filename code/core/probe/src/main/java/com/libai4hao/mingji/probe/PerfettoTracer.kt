@@ -56,7 +56,8 @@ internal class PerfettoTracer(
     val packetsRecorded: Boolean get() = packetsOn
     /** False once the thread has ended or been told to: no configuration can make it trace again. */
     val canRecord: Boolean get() = isAlive && !finishing
-    @Volatile private var methods: Set<String> = emptySet()
+    /** Exact "IInterface.method" selections grouped by interface, and interfaces selecting every method. */
+    @Volatile private var methodsByInterface: Map<String, Set<String>> = emptyMap()
     @Volatile private var interfaces: Set<String> = emptySet()
     /** Processes hosting content providers named in the rules, and IContentProvider transaction codes. */
     @Volatile private var providerHosts: Set<String> = emptySet()
@@ -110,12 +111,23 @@ internal class PerfettoTracer(
         }.orEmpty()
         val callsRequested = calls?.optBoolean("enabled") == true
         val packets = network?.optBoolean("enabled") == true && network.optBoolean("packets")
+        val exactMethods = HashMap<String, MutableSet<String>>()
+        val wildcardInterfaces = HashSet<String>()
+        for (name in selected) {
+            // Provider rules name a host process, not a Binder interface; they are matched separately.
+            if (name.startsWith(PROVIDER_PREFIX)) continue
+            val dot = name.lastIndexOf('.')
+            if (dot <= 0) continue
+            val iface = name.substring(0, dot)
+            val method = name.substring(dot + 1)
+            if (method == "*") wildcardInterfaces += iface else exactMethods.getOrPut(iface) { HashSet() } += method
+        }
         synchronized(lock) {
-            methods = selected.toSet()
+            methodsByInterface = exactMethods
             providerHosts = selected.filter { it.startsWith(PROVIDER_PREFIX) }
                 .map { it.removePrefix(PROVIDER_PREFIX).substringBeforeLast('.') }.toSet()
             providerCodes = providerOperations
-            interfaces = selected.filter { it.endsWith(".*") }.map { it.removeSuffix(".*") }.toSet()
+            interfaces = wildcardInterfaces
             callsWanted = callsRequested
             packetsWanted = packets
             callsOn = callsRequested && selected.isNotEmpty()
@@ -368,7 +380,7 @@ internal class PerfettoTracer(
         if (!callsOn) return
         val hostNames = HashMap<Int, String>()
         val result = BinderCalls.parse(trace, watermarkNs,
-            selected = { iface, method -> iface in interfaces || "$iface.$method" in methods },
+            selected = { iface, method -> iface in interfaces || methodsByInterface[iface]?.contains(method) == true },
             length = length,
             providerOperation = { pid, code ->
                 // An unclaimed transaction with no matching host is cached as "", not null: getOrPut

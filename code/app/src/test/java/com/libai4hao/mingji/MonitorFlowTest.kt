@@ -17,6 +17,8 @@ import com.libai4hao.mingji.data.MonitoringPreferences
 import com.libai4hao.mingji.probe.IProbeService
 import com.libai4hao.mingji.probe.ProbeClient
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -276,6 +278,75 @@ class MonitorFlowTest {
             state.shownRange == MonitorController.Range.SESSION && state.liveApps == 2 &&
                 state.ledger?.apps?.firstOrNull { it.key.pkg == otherPkg }?.accesses == 1
         }
+    }
+
+    @Test fun refreshWithNothingNewDoesNotRebuild() = runBlocking {
+        val now = System.currentTimeMillis()
+        storage.startSession(now - 60_000)
+        fakeProbe.readEvents = { _, after, _ -> eventPage(emptyList(), last = after) }
+        probeState.value = fakeProbe.service
+        await("first report built") { controller.state.value.summary != null }
+        // Connecting the probe also starts a couple of one-off refreshes on the controller's scope.
+        var reads = fakeProbe.calls.count { it.startsWith("readEvents") }
+        var quiet = 0
+        await("initial refreshes settle") {
+            val seen = fakeProbe.calls.count { it.startsWith("readEvents") }
+            if (seen == reads) quiet++ else { reads = seen; quiet = 0 }
+            delay(50)
+            quiet >= 10
+        }
+        val before = controller.state.value.ledger
+        controller.refresh()
+        await("refresh pulled from the spool") { fakeProbe.calls.count { it.startsWith("readEvents") } > reads }
+        delay(150)
+        assertTrue(before === controller.state.value.ledger)
+    }
+
+    @Test fun rangeSwitchShowsStoredReportBeforeSyncAndCoalescesTaps() = runBlocking {
+        val now = System.currentTimeMillis()
+        storage.startSession(now - 60_000)
+        storage.accessRows += MingjiStore.Access(
+            now - 30_000, now - 30_000, "android:fine_location", uid, pkg, null, 1, "top", true, 0, false, "live"
+        )
+        fakeProbe.readEvents = { _, after, _ -> eventPage(emptyList(), last = after) }
+        probeState.value = fakeProbe.service
+        await("stored report built") { controller.state.value.ledger?.apps?.any { it.key.pkg == pkg } == true }
+        var reads = fakeProbe.calls.count { it.startsWith("readEvents") }
+        var quiet = 0
+        await("initial refreshes settle") {
+            val seen = fakeProbe.calls.count { it.startsWith("readEvents") }
+            if (seen == reads) quiet++ else { reads = seen; quiet = 0 }
+            delay(50)
+            quiet >= 10
+        }
+
+        val readsBefore = fakeProbe.calls.count { it.startsWith("readEvents") }
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fakeProbe.readEvents = { _, after, _ ->
+            entered.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            eventPage(emptyList(), last = after)
+        }
+        controller.setRange(MonitorController.Range.WEEK)
+        assertTrue("range change reached the spool sync", entered.await(10, TimeUnit.SECONDS))
+        // The stored report was built and shown before the background sync was waited on.
+        await("week report shown while sync is held") {
+            val state = controller.state.value
+            state.range == MonitorController.Range.WEEK && state.shownRange == MonitorController.Range.WEEK &&
+                state.ledger?.apps?.any { it.key.pkg == pkg } == true
+        }
+
+        // Taps while the sync is blocked replace one another instead of queueing more refreshes.
+        controller.setRange(MonitorController.Range.MONTH)
+        controller.setRange(MonitorController.Range.TODAY)
+        release.countDown()
+        await("latest range shown from the store") {
+            val state = controller.state.value
+            state.range == MonitorController.Range.TODAY && state.shownRange == MonitorController.Range.TODAY
+        }
+        delay(250)
+        assertEquals(readsBefore + 1, fakeProbe.calls.count { it.startsWith("readEvents") })
     }
 
     @Test fun aDisableWithFakeStorageSendsOneCommandAndAuditsIt() = runBlocking {

@@ -77,12 +77,15 @@ internal fun GroupScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp)
         ) {
             item {
-                Segmented(
-                    Range.entries.map { rangeLabel(it, state.session) },
-                    selected = state.range.ordinal,
-                    onSelect = { controller.setRange(Range.entries[it]) },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(Modifier.fillMaxWidth()) {
+                    Segmented(
+                        Range.entries.map { rangeLabel(it, state.session) },
+                        selected = state.range.ordinal,
+                        onSelect = { controller.setRange(Range.entries[it]) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    RangeSwitchProgress(state.switching, Modifier.padding(top = 4.dp))
+                }
             }
             if (network) item {
                 ViewTabs(listOf(stringResource(R.string.view_by_app), stringResource(R.string.view_timeline)),

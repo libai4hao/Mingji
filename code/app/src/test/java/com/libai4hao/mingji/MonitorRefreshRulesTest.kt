@@ -85,6 +85,16 @@ class MonitorRefreshRulesTest {
         assertFalse(MonitorRefreshRules.liveCacheReusable(sameSession = false, ageMs = 0L))
     }
 
+    // a refresh with nothing new only rebuilds when the screen has no report for the current view
+
+    @Test
+    fun aRefreshWithNothingNewSkipsAFreshReport() {
+        assertFalse(MonitorRefreshRules.reportNeedsBuild(true, Range.WEEK, Range.WEEK, null, null))
+        assertTrue(MonitorRefreshRules.reportNeedsBuild(false, Range.WEEK, Range.WEEK, null, null))
+        assertTrue(MonitorRefreshRules.reportNeedsBuild(true, Range.WEEK, Range.MONTH, null, null))
+        assertTrue(MonitorRefreshRules.reportNeedsBuild(true, Range.SESSION, Range.SESSION, 2L, 3L))
+    }
+
     // a report built for a view that has since changed is dropped
 
     @Test

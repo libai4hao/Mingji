@@ -18,6 +18,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Local record of observed accesses and process starts. Nothing leaves the device.
@@ -50,14 +51,30 @@ class MingjiStore(
         set(value) { hourSummaryCache.budget = value }
 
     /** Bumped after connections change; the report builder caches merged conversations by this value. */
-    @Volatile
-    private var connectionRevision = 0L
+    private val connectionRevision = AtomicLong(0)
 
     /** Set by [insertConnection] inside [writeBatch]; the revision moves after that transaction commits. */
     @Volatile
     private var batchConnectionsChanged = false
 
-    override fun connectionsRevision(): Long = connectionRevision
+    override fun connectionsRevision(): Long = connectionRevision.get()
+
+    override fun latestConnectionTime(): Long = readableDatabase.rawQuery("SELECT MAX(t) FROM connection", null).use { c ->
+        if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else Long.MIN_VALUE
+    }
+
+    /** Bumped by every write that can change what a report reads; see [MingjiStorage.dataRevision]. */
+    private val dataRevision = AtomicLong(0)
+
+    /** Set inside [writeBatch] by any data-changing write; moved after that transaction commits. */
+    @Volatile
+    private var batchDataChanged = false
+
+    override fun dataRevision(): Long = dataRevision.get()
+
+    private fun bumpDataRevision() {
+        if (dirtyBatch.isActive()) batchDataChanged = true else dataRevision.incrementAndGet()
+    }
 
     override fun database(): SQLiteDatabase = writableDatabase
 
@@ -165,6 +182,15 @@ class MingjiStore(
         if (oldVersion < 19) createHourSummaryTables(db)
         if (oldVersion < 20) addCoverageRuleVersion(db)
         if (oldVersion < 21) createAccessSpanIndex(db)
+        if (oldVersion < 22) addHourDirtySeq(db)
+    }
+
+    /**
+     * v22: the write sequence on each dirty hour lets a rebuild compute outside the transaction and
+     * still refuse to publish a summary when another write touched the hour meanwhile.
+     */
+    private fun addHourDirtySeq(db: SQLiteDatabase) {
+        addColumn(db, "hour_dirty", "seq", "INTEGER NOT NULL DEFAULT 0")
     }
 
     /**
@@ -195,7 +221,7 @@ class MingjiStore(
                 PRIMARY KEY (hour, uid, pkg, category))"""
         )
         db.execSQL("CREATE TABLE IF NOT EXISTS hour_summary_built (hour INTEGER PRIMARY KEY)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS hour_dirty (hour INTEGER PRIMARY KEY)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS hour_dirty (hour INTEGER PRIMARY KEY, seq INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE IF NOT EXISTS meta_text (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     }
 
@@ -317,7 +343,7 @@ class MingjiStore(
         }
         // Only an earlier day changes what a cached trend can show: a trend holds the days strictly
         // before a window, and a running window's own day is never one of them.
-        if (day < DailyAgg.dayOf(System.currentTimeMillis())) dailyRevision++
+        if (day < DailyAgg.dayOf(System.currentTimeMillis())) bumpDailyRevision()
     }
 
     /**
@@ -345,9 +371,17 @@ class MingjiStore(
     }
 
     /** Bumped whenever a daily total is written or pruned; see [MingjiStorage.dailyRevision]. */
-    @Volatile private var dailyRevision = 0L
+    private val dailyRevision = AtomicLong(0)
 
-    override fun dailyRevision(): Long = dailyRevision
+    /** Set inside [writeBatch] by a daily total write; moved after that transaction commits. */
+    @Volatile
+    private var batchDailyChanged = false
+
+    private fun bumpDailyRevision() {
+        if (dirtyBatch.isActive()) batchDailyChanged = true else dailyRevision.incrementAndGet()
+    }
+
+    override fun dailyRevision(): Long = dailyRevision.get()
 
     override fun dailyCounts(fromDay: String, toDay: String, uid: Int?, pkg: String?): List<DailyAgg.Row> {
         val where = "day >= ? AND day <= ?" + (if (uid != null) " AND uid = ?" else "") + (if (pkg != null) " AND pkg = ?" else "")
@@ -373,7 +407,8 @@ class MingjiStore(
             delete("daily_agg", "day < ?", arrayOf(beforeDay))
             delete("day_coverage", "day < ?", arrayOf(beforeDay))
         }
-        dailyRevision++
+        bumpDailyRevision()
+        bumpDataRevision()
     }
 
     override fun dayCoverage(fromDay: String, toDay: String): List<DayCoverage.Row> =
@@ -413,6 +448,7 @@ class MingjiStore(
                 )
             }
         }
+        bumpDataRevision()
     }
 
     /** Expectations and update baselines: small, kept outside the monitoring window, and no sensitive content. */
@@ -440,6 +476,7 @@ class MingjiStore(
         } else {
             writableDatabase.execSQL("DELETE FROM app_expectation WHERE pkg = ? AND item = ?", arrayOf<Any>(pkg, item))
         }
+        bumpDataRevision()
     }
 
     override fun updateBaselines(): List<UpdateBaseline> =
@@ -456,6 +493,7 @@ class MingjiStore(
             put("permissions", encodeList(b.permissions)); put("captured_at", b.capturedAt)
             put("first_install_time", b.firstInstallTime)
         }, SQLiteDatabase.CONFLICT_REPLACE)
+        bumpDataRevision()
     }
 
     override fun updateNotes(pkg: String?): List<UpdateNote> {
@@ -476,6 +514,7 @@ class MingjiStore(
             put("updated_at", note.updatedAt); put("added_permissions", encodeList(note.addedPermissions))
             put("captured_at", note.capturedAt)
         }, SQLiteDatabase.CONFLICT_REPLACE)
+        bumpDataRevision()
     }
 
     /** Package names never contain a comma, so a comma-joined list round-trips without a JSON layer. */
@@ -696,7 +735,8 @@ class MingjiStore(
         }
         // Cleared after the commit so a read between the delete and commit cannot cache pruned rows.
         hourSummaryCache.clear()
-        connectionRevision++
+        connectionRevision.incrementAndGet()
+        bumpDataRevision()
     }
 
     /** The system's long-term access counts, one row per app, operation and time slot (see [OpCount]). */
@@ -726,6 +766,7 @@ class MingjiStore(
      */
     override fun replaceOpCounts(counts: List<OpCount>, since: Long, slots: List<LongRange>): Boolean {
         val db = writableDatabase
+        var changed = false
         db.beginTransaction()
         try {
             val policy = exclusions
@@ -756,9 +797,11 @@ class MingjiStore(
             recordedIdentities.clear()
             // A count that was read is worth redrawing even when it lands on rows that already exist;
             // an empty read changed the table only by dropping rows it still held.
-            return counts.isNotEmpty() || stored != retained.size
+            changed = counts.isNotEmpty() || stored != retained.size
+            return changed
         } finally {
             db.endTransaction()
+            if (changed) bumpDataRevision()
         }
     }
 
@@ -822,6 +865,7 @@ class MingjiStore(
         } finally {
             db.endTransaction()
         }
+        bumpDataRevision()
     }
 
     override fun lookups(from: Long, to: Long, uid: Int?): List<Lookup> =
@@ -946,6 +990,7 @@ class MingjiStore(
         })
         check(row != -1L) { "a user action was not written" }
         recordedIdentities.clear()
+        bumpDataRevision()
     }
 
     override fun insertPackageEvent(t: Long, uid: Int, pkg: String, event: PackageEvent) {
@@ -953,6 +998,7 @@ class MingjiStore(
             put("t", t); put("uid", uid); put("pkg", pkg); put("event", event.id)
         })
         check(row != -1L) { "a package event was not written" }
+        bumpDataRevision()
     }
 
     /**
@@ -1042,10 +1088,12 @@ class MingjiStore(
      */
     data class MonitorEvent(val t: Long, val state: String, val reason: String?, val until: Long? = null)
 
-    override fun startSession(t: Long): Long = writableDatabase.insert("session", null, ContentValues().apply { put("start_t", t) })
+    override fun startSession(t: Long): Long =
+        writableDatabase.insert("session", null, ContentValues().apply { put("start_t", t) }).also { bumpDataRevision() }
 
     override fun endSession(id: Long, t: Long) {
         writableDatabase.update("session", ContentValues().apply { put("end_t", t) }, "id = ?", arrayOf(id.toString()))
+        bumpDataRevision()
     }
 
     override fun sessions(): List<Session> = readableDatabase.rawQuery("SELECT id, start_t, end_t FROM session ORDER BY start_t DESC", null).use { c ->
@@ -1058,7 +1106,7 @@ class MingjiStore(
     override fun insertMonitorEvent(db: SQLiteDatabase, e: MonitorEvent): Long =
         db.insertWithOnConflict("monitor_event", null, ContentValues().apply {
             put("t", e.t); put("state", e.state); put("reason", e.reason); put("until_t", e.until)
-        }, SQLiteDatabase.CONFLICT_IGNORE)
+        }, SQLiteDatabase.CONFLICT_IGNORE).also { if (it != -1L) bumpDataRevision() }
 
     override fun monitorEvents(from: Long, to: Long): List<MonitorEvent> =
         buildList { forEachMonitorEvent(from, to) { add(it) } }
@@ -1123,7 +1171,8 @@ class MingjiStore(
             put("sent", c.sent); put("received", c.received); put("sent_unattended", c.sentUnattended)
             // The monitor writes a connection again as it goes on, with the same start: the latest stands.
         }, SQLiteDatabase.CONFLICT_REPLACE)
-        if (dirtyBatch.isActive()) batchConnectionsChanged = true else connectionRevision++
+        if (dirtyBatch.isActive()) batchConnectionsChanged = true else connectionRevision.incrementAndGet()
+        bumpDataRevision()
     }
 
     override fun connections(from: Long, to: Long, uid: Int?): List<Connection> =
@@ -1196,6 +1245,7 @@ class MingjiStore(
         if (inserted) {
             recordDaily(db, a.t, a.end, a.op, a.uid, a.pkg, a.count, a.state, a.screen, a.denied, a.source)
             markHoursDirty(db, a.t, a.end)
+            bumpDataRevision()
         }
         return inserted
     }
@@ -1212,30 +1262,55 @@ class MingjiStore(
         if (dirtyBatch.hold(first, last)) return
         var hour = first
         while (hour <= last) {
-            db.insertWithOnConflict("hour_dirty", null, ContentValues().apply { put("hour", hour) },
-                SQLiteDatabase.CONFLICT_IGNORE)
+            val inserted = db.insertWithOnConflict("hour_dirty", null, ContentValues().apply {
+                put("hour", hour); put("seq", 1L)
+            }, SQLiteDatabase.CONFLICT_IGNORE)
+            if (inserted == -1L) {
+                db.execSQL("UPDATE hour_dirty SET seq = seq + 1 WHERE hour = ?", arrayOf(hour.toString()))
+            }
             hour += HourSummaryRow.HOUR_MS
         }
     }
 
     override fun <T> writeBatch(db: SQLiteDatabase, block: () -> T): T {
         db.beginTransaction()
+        // After acquiring the transaction another thread's batch has already committed, so an open
+        // batch here means this call is nested: refuse it before it can clear the outer batch.
+        if (dirtyBatch.isActive()) {
+            // End just this nested transaction without failing the outer one.
+            db.setTransactionSuccessful()
+            db.endTransaction()
+            error("writeBatch cannot be nested")
+        }
         dirtyBatch.begin()
         batchConnectionsChanged = false
+        batchDailyChanged = false
+        batchDataChanged = false
         var committed = false
         try {
             val result = block()
             dirtyBatch.flush(db)
+            val connectionsChanged = batchConnectionsChanged
+            val dailyChanged = batchDailyChanged
+            val dataChanged = batchDataChanged
+            batchConnectionsChanged = false
+            batchDailyChanged = false
+            batchDataChanged = false
             db.setTransactionSuccessful()
             db.endTransaction()
             committed = true
             // Bumped only after commit: a reader that sees the new revision must also see the new rows.
-            if (batchConnectionsChanged) connectionRevision++
+            if (connectionsChanged) connectionRevision.incrementAndGet()
+            if (dailyChanged) dailyRevision.incrementAndGet()
+            if (dataChanged) dataRevision.incrementAndGet()
             return result
         } finally {
             if (!committed) {
                 dirtyBatch.discard()
                 if (db.inTransaction()) db.endTransaction()
+                batchConnectionsChanged = false
+                batchDailyChanged = false
+                batchDataChanged = false
             }
         }
     }
@@ -1261,6 +1336,7 @@ class MingjiStore(
                 AND end_t = t AND t BETWEEN ? AND ? ORDER BY t DESC LIMIT 1)""",
             arrayOf<Any?>(end, op, uid, pkg, attr, exclusions.resumedAt(uid, pkg, end), end)
         )
+        bumpDataRevision()
     }
 
     override fun insertCall(db: SQLiteDatabase, c: Call) {
@@ -1270,7 +1346,10 @@ class MingjiStore(
             put("screen", c.screen?.let { if (it) 1 else 0 })
         }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
         // A call already on record changed nothing, so its hours stay as they were.
-        if (inserted) markHoursDirty(db, c.t, c.end)
+        if (inserted) {
+            markHoursDirty(db, c.t, c.end)
+            bumpDataRevision()
+        }
     }
 
     override fun calls(from: Long, to: Long, uid: Int?): List<Call> =
@@ -1295,10 +1374,11 @@ class MingjiStore(
 
     override fun insertProcess(db: SQLiteDatabase, p: ProcessStart) {
         recordedIdentities.clear()
-        db.insertWithOnConflict("process_start", null, ContentValues().apply {
+        val row = db.insertWithOnConflict("process_start", null, ContentValues().apply {
             put("t", p.t); put("pid", p.pid); put("uid", p.uid); put("process", p.process)
             put("reason", p.reason); put("component", p.component)
         }, SQLiteDatabase.CONFLICT_IGNORE)
+        if (row != -1L) bumpDataRevision()
     }
 
     /**
@@ -1511,16 +1591,33 @@ class MingjiStore(
         hourSummaryCache.invalidate(hour)
     }
 
-    override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>) {
+    override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>): Boolean {
+        val before = hourWriteSeq(readableDatabase, hour)
+        // Classify outside the write transaction so a slow compute does not hold up writers and readers,
+        // and a writer landing meanwhile can run freely and move the hour's write sequence.
+        val rows = compute()
         val db = writableDatabase
-        // The reads inside [compute] run on this same connection inside the transaction: a writer's
-        // commit either lands before them (and is summarised) or blocks until the hour is written
-        // and then leaves its own dirty mark, which this transaction can no longer delete.
-        db.transaction {
-            replaceHourSummary(this, hour, compute())
+        var applied = false
+        db.beginTransaction()
+        try {
+            if (hourWriteSeq(db, hour) == before) {
+                replaceHourSummary(db, hour, rows)
+                applied = true
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
+        // On a lost race the hour stays dirty (and its cache was already dropped by the write's mark).
         hourSummaryCache.invalidate(hour)
+        return applied
     }
+
+    /** Sequence of the last write that dirtied [hour], or 0 when the hour is already clean. */
+    private fun hourWriteSeq(db: SQLiteDatabase, hour: Long): Long =
+        db.rawQuery("SELECT seq FROM hour_dirty WHERE hour = ?", arrayOf(hour.toString())).use { c ->
+            if (c.moveToFirst()) c.getLong(0) else 0L
+        }
 
     private fun replaceHourSummary(db: SQLiteDatabase, hour: Long, rows: List<HourSummaryRow>) {
         db.delete("hour_summary", "hour = ?", arrayOf(hour.toString()))
@@ -1560,7 +1657,7 @@ class MingjiStore(
     internal companion object {
         const val TAG = "MingjiStore"
         const val DATABASE_NAME = "mingji.db"
-        const val VERSION = 21
+        const val VERSION = 22
         const val KEY_KEPT_DATABASE = "kept_database_notice"
         const val KEY_HOUR_SUMMARY_VERSION = "hour_summary_version"
         const val ACCESS_COLUMNS = "t, end_t, op, uid, pkg, attr, count, state, screen, result, proxied, source"

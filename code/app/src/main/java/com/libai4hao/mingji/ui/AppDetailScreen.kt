@@ -232,12 +232,15 @@ fun AppDetailScreen(
         }
         if (changes.isNotEmpty()) item(key = "effects") { EffectBlock(changes) }
         item {
-            Segmented(
-                Range.entries.map { rangeLabel(it, state.session) },
-                selected = state.range.ordinal,
-                onSelect = { controller.setRange(Range.entries[it]) },
-                modifier = Modifier.fillMaxWidth().padding(top = 20.dp)
-            )
+            Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+                Segmented(
+                    Range.entries.map { rangeLabel(it, state.session) },
+                    selected = state.range.ordinal,
+                    onSelect = { controller.setRange(Range.entries[it]) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                RangeSwitchProgress(state.switching, Modifier.padding(top = 4.dp))
+            }
         }
 
         // Behaviors: a curve of how often (of the chosen kind, when one is chosen), then one row per kind.

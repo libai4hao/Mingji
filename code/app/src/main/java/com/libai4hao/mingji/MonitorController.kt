@@ -62,6 +62,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,6 +99,7 @@ class MonitorController(
 ) {
     private val effectRules by lazy { com.libai4hao.mingji.data.EffectsRules.load(context) }
     private val lastUpdateCapture = java.util.concurrent.atomic.AtomicLong(0L)
+    private val startedAtElapsed = SystemClock.elapsedRealtime()
 
     enum class Busy { STARTING, STOPPING }
     /**
@@ -153,6 +155,8 @@ class MonitorController(
         val activity: Activity? = null,
         /** The range [ledger] and [activity] were built for; [range] runs ahead of it while a rebuild is under way. */
         val shownRange: Range = Range.SESSION,
+        /** True while the chosen range or session has not been built yet: a switch is waiting for its report. */
+        val switching: Boolean = false,
         /** Preinstalled apps may be removed for this user, not only disabled. */
         val allowRemovePreinstalled: Boolean = false,
         /** Expert mode: most core system components may be changed too, each after a warning. */
@@ -205,6 +209,7 @@ class MonitorController(
         val activity: Activity? = null,
         /** The range [ledger] and [activity] were built for; [range] runs ahead while a rebuild is under way. */
         val shownRange: Range = Range.SESSION,
+        val shownSelected: Long? = null,
         val allowRemovePreinstalled: Boolean = false,
         val expertMode: Boolean = false,
         val autoRefreeze: Boolean = false,
@@ -258,7 +263,7 @@ class MonitorController(
             probeConfiguration = ::probeConfiguration, ownPermissionsCommand = ::ownPermissionsCommand,
             openSessionIfNone = ::openSessionIfNone, showIndicator = ::showIndicator,
             endSession = { now -> sessionBook.endAll(now) }, showSessionChanged = ::showSessionChange,
-            refresh = ::refresh, note = ::note
+            refresh = { refresh(forceRebuild = true) }, note = ::note
         )
     }
     /** What went wrong in reaching the monitor, for a problem report; exported with the record. */
@@ -428,7 +433,7 @@ class MonitorController(
         MonitorNotice.cancelAlerts(context)
         probeService()?.let(::configure)
         DomainVpnService.refresh(context)
-        reportFlow.rebuild()
+        rebuildReport()
         noticeFlow.refreshSummaryIfShown()
         return true
     }
@@ -535,7 +540,7 @@ class MonitorController(
         context = context, store = store, access = access, backups = backups, lock = manageLock,
         lockTimeoutMs = MANAGE_LOCK_TIMEOUT_MS, managed = ::managedNow, ensureMonitor = ::ensureMonitor,
         shellPackages = ::shellPackages, invalidateCatalog = { catalog.invalidateAge() },
-        appsChanged = ::appsChanged, refresh = ::refresh
+        appsChanged = ::appsChanged, refresh = { refresh(forceRebuild = true) }
     )
 
     /**
@@ -584,7 +589,7 @@ class MonitorController(
         if (lapsed.isEmpty()) return
         android.util.Log.i(TAG, "freezes lapsed: ${lapsed.size}")
         appsChanged()
-        refresh()
+        refresh(forceRebuild = true)
     }
 
     suspend fun appAccess(key: com.libai4hao.mingji.data.AppKey, action: String, permission: String = ""):
@@ -797,7 +802,8 @@ class MonitorController(
         val problem = lifecycleState.problem?.takeUnless { e.shizuku.ready && it.isShizukuReadiness }
         UiState(pairingState, e.trust, failure, service != null, lifecycleState.busy,
             lifecycleState.awaiting > 0 && service == null, problem, l.footprint, l.range,
-            l.ledger, l.profile, l.session, l.spoolLimitMb, l.window, l.spans, l.live, l.liveApps, l.activity, l.shownRange, l.allowRemovePreinstalled, l.expertMode,
+            l.ledger, l.profile, l.session, l.spoolLimitMb, l.window, l.spans, l.live, l.liveApps, l.activity, l.shownRange,
+            l.range != l.shownRange || l.selected != l.shownSelected, l.allowRemovePreinstalled, l.expertMode,
             l.autoRefreeze, l.notices, e.method, ready, e.shizuku, e.root, l.capability, l.capabilityPanel, l.summary)
     }.stateIn(scope, SharingStarted.Eagerly, UiState())
 
@@ -879,6 +885,10 @@ class MonitorController(
         scope.launch(Dispatchers.IO) {
             catalog.restoreIndex()
             refresh()
+        }
+        scope.launch(Dispatchers.Default) {
+            local.first { it.summary != null || it.ledger != null }
+            android.util.Log.i(TAG, "first report available in ${SystemClock.elapsedRealtime() - startedAtElapsed}ms")
         }
         // A session left open by a restart, an update or a monitor that was ended is picked up again
         // whenever the app starts; makers that withhold the update or boot broadcast are covered too.
@@ -1096,35 +1106,51 @@ class MonitorController(
 
     fun selectSession(id: Long) {
         local.update { it.copy(range = Range.SESSION, selected = id) }
-        refresh()
+        requestRangeChange()
     }
 
-    /** Pulls what the monitor recorded (when it runs) and rebuilds the report from the store. */
-    fun refresh() {
-        scope.launch(Dispatchers.IO) {
-            syncState.withLock {
-                val service = probeService()
-                if (service == null) {
-                    reportFlow.rebuild()
-                } else {
-                    configure(service)
-                    refreshCapability(service)
-                    // Show what the monitor recorded before reading the phone's own history, which can
-                    // page through days of access records: the first screen should not wait for it.
-                    val events = runCatching { sync.pullEvents(service) > 0 }
-                        .onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
-                        .getOrDefault(false)
-                    reportFlow.refreshLocationProviders(service)
-                    if (events) reportFlow.rebuild()
-                    val history = runCatching { sync.syncHistory(service) }
-                        .onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
-                        .getOrDefault(false)
-                    if (history || !events) reportFlow.rebuild()
+    /**
+     * Pulls what the monitor recorded (when it runs) and rebuilds the report from the store only
+     * when there is something new to show, or the screen has no current report yet. [forceRebuild]
+     * is for callers that changed a report input on the way here (a profile note, a session end).
+     */
+    fun refresh() = refresh(forceRebuild = false)
+
+    internal fun refresh(forceRebuild: Boolean) {
+        scope.launch(Dispatchers.IO) { refreshNow(forceRebuild) }
+    }
+
+    /** A report build must not take the process down: keep the previous report and note the failure. */
+    private fun rebuildReport() {
+        runCatching { reportFlow.rebuild() }
+            .onFailure { android.util.Log.w(TAG, "report rebuild failed", it); note("report rebuild failed", it) }
+    }
+
+    private suspend fun refreshNow(forceRebuild: Boolean = false) {
+        syncState.withLock {
+            val service = probeService()
+            if (service == null) {
+                if (forceRebuild || reportFlow.needsBuild() || reportFlow.dataChanged()) rebuildReport()
+            } else {
+                configure(service)
+                refreshCapability(service)
+                // Show what the monitor recorded before reading the phone's own history, which can
+                // page through days of access records: the first screen should not wait for it.
+                val events = runCatching { sync.pullEvents(service) > 0 }
+                    .onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
+                    .getOrDefault(false)
+                reportFlow.refreshLocationProviders(service)
+                if (events) rebuildReport()
+                val history = runCatching { sync.syncHistory(service) }
+                    .onFailure { android.util.Log.w(TAG, "sync failed", it); note("sync failed", it) }
+                    .getOrDefault(false)
+                if (history || (!events && (forceRebuild || reportFlow.needsBuild() || reportFlow.dataChanged()))) {
+                    rebuildReport()
                 }
             }
-            checkFreezes()
-            captureUpdatesIfDue()
         }
+        checkFreezes()
+        captureUpdatesIfDue()
     }
 
     /**
@@ -1188,7 +1214,7 @@ class MonitorController(
             if (MonitorRefreshRules.rebuildLive(
                     syncState.pendingLive, syncState.isTimelineScrolling,
                     System.currentTimeMillis() - syncState.rebuiltAt, syncState.rebuildCostMs
-                )) reportFlow.rebuild()
+                )) rebuildReport()
         }
         if (ran) checkFreezes()
     }
@@ -1235,7 +1261,7 @@ class MonitorController(
             // writes its own note in [openSessionIfNone].
             val sessionOpen = local.value.session?.let { it.latest && it.running } == true
             if (sessionOpen || probeState.value != null) recordCollectionNote(profile, t)
-            refresh()
+            refresh(forceRebuild = true)
         }
     }
 
@@ -1323,17 +1349,73 @@ class MonitorController(
 
     fun setRange(range: Range) {
         local.update { it.copy(range = range, selected = if (range == Range.SESSION) it.selected else null) }
-        refresh()
+        requestRangeChange()
+    }
+
+    private val rangeRequestLock = Any()
+    private var rangeRequestVersion = 0L
+    private var rangeRequestJob: Job? = null
+
+    /**
+     * Shows the picked range or session from stored records first, then syncs in the background.
+     * A burst of taps only advances [rangeRequestVersion]: the one running sync is never cancelled,
+     * and when it finishes the latest choice is rebuilt from the store once instead of queueing a
+     * refresh for every tap. Still waits for the sync lock, so a sync elsewhere delays it.
+     */
+    private fun requestRangeChange() {
+        var version = 0L
+        var start = false
+        val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            var builtVersion = version
+            val clickedAt = SystemClock.elapsedRealtime()
+            val lockWaitStart = clickedAt
+            syncState.withLock {
+                val lockedAt = SystemClock.elapsedRealtime()
+                rebuildReport()
+                val builtAt = SystemClock.elapsedRealtime()
+                android.util.Log.i(TAG, "range switch lock=${lockedAt - lockWaitStart}ms rebuild=${builtAt - lockedAt}ms")
+            }
+            refreshNow()
+            while (true) {
+                val next = synchronized(rangeRequestLock) {
+                    if (rangeRequestVersion == builtVersion) {
+                        rangeRequestJob = null
+                        null
+                    } else {
+                        builtVersion = rangeRequestVersion
+                        builtVersion
+                    }
+                } ?: break
+                // A newer tap came in during the sync: show it from the store without syncing again.
+                syncState.withLock { if (reportFlow.needsBuild()) rebuildReport() }
+            }
+        }
+        synchronized(rangeRequestLock) {
+            rangeRequestVersion++
+            if (rangeRequestJob?.isCompleted == false) {
+                job.cancel()
+            } else {
+                version = rangeRequestVersion
+                rangeRequestJob = job
+                start = true
+            }
+        }
+        if (start) job.start()
     }
 
     /** A timeline, group or record page wants detailed records; summary-only screens release the build. */
     fun setDetailWanted(wanted: Boolean) {
         if (local.value.detailWanted == wanted) return
         local.update { it.copy(detailWanted = wanted) }
-        if (wanted) scope.launch(Dispatchers.IO) { syncState.withLock { reportFlow.rebuild() } }
+        if (wanted) scope.launch(Dispatchers.IO) { syncState.withLock { rebuildReport() } }
     }
 
-    suspend fun detail(key: AppKey): AppDetail = withContext(Dispatchers.IO) { reportFlow.detail(key) }
+    suspend fun detail(key: AppKey): AppDetail = withContext(Dispatchers.IO) {
+        val started = SystemClock.elapsedRealtime()
+        reportFlow.detail(key).also {
+            android.util.Log.i(TAG, "app detail built in ${SystemClock.elapsedRealtime() - started}ms")
+        }
+    }
 
     /**
      * Writes the record of [range] (null: everything kept) to [uri] as a zip of CSV files; see
@@ -1346,7 +1428,7 @@ class MonitorController(
     suspend fun setExpectation(key: AppKey, item: String, expected: Boolean): Boolean = withContext(Dispatchers.IO) {
         val pkg = key.pkg ?: return@withContext false
         val ok = runCatching { store.setExpectation(pkg, item, expected, System.currentTimeMillis()) }.isSuccess
-        if (ok) syncState.withLock { reportFlow.rebuild() }
+        if (ok) syncState.withLock { rebuildReport() }
         ok
     }
 

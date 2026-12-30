@@ -10,6 +10,32 @@
 | 30 天窗口报告构建耗时 | — | 慢约 0.15 秒 | 30 天窗口有 134 个 uid；原先整窗读两次，现在每个 uid 各读两次 |
 | 30 天窗口的数据量 | — | 约 2.7 万行访问记录、6.6 万行调用记录（计数合计约 42 万次） | 汇总在读取记录时累加，不再为每条记录建中间对象 |
 
+## 2026-12-30 复核修正：小时重建计算移出写事务（仅桌面验证）
+
+- `rebuildHourSummary` 改为先在事务外调用 `compute()` 读原始记录并分类，再用短写事务核对 `hour_dirty.seq`：计算期间该小时没有新标脏（序号未变）才执行 `replaceHourSummary` 并清除脏标记，变了则放弃写入、保留脏标记并返回 false；调用方（`prepareHourSummaries`/后台重建线程）只在返回 true 时把小时记为 ready，失败时该小时继续走原始记录回退或留待下次重建。
+- 数据库升到 v22：`hour_dirty` 增加 `seq` 列（v19–v21 旧库 `ALTER TABLE` 加默认 0，新库创建时带列）；直接标脏与 `HourDirtyBatch` 刷写都递增序号（批量刷写对新增行插入 0 后统一 +1，旧行直接 +1）。
+- 新增/加强 `HourSummaryTest`：计算期间写入不再被计算过程阻塞、返回 false 且保留脏标记与旧缓存；已有脏小时计算期间再次写入同样被丢弃，随后重建结果与全量报告一致。
+- 验证：桌面 JVM 四模块 `testDebugUnitTest`、`detekt`、`:app:lintRelease` 通过（见下方验证记录）。未做真机测量，真机上 SQLite 写事务/日志模式下的后台写阻塞仍按 COMPATIBILITY §11 清单复测，但计算过程已不再占用写事务。
+
+## 2026-12-30 复核修正：范围切换先展示后同步（仅桌面验证）
+
+界面复核后的第一轮处理，仍为桌面 JVM 验证，没有真机体验数据：
+
+- `setRange`/`selectSession` 不再直接走完整刷新：先写 `local` 选中项，IO 线程取同步锁用本地库重建（`shownRange`/`shownSelected` 更新即可显示），随后后台 `refresh`；没有新事件、系统历史无变化、存储数据修订号未变且当前视图已有报告时不再重建。范围为 30 天、有缓存的固定窗口可省掉一次重复构建；仍在同步锁内，别处长同步时仍会等锁。
+- 连续点击按 `rangeRequestVersion` 合并：正在做的同步不取消，结束后只按最新一次选择在锁内重建一次（新增 `MonitorFlowTest` 用例覆盖阻塞同步期间连点与只读一次 spool）。
+- 切换超过 300 ms 时在范围控件下显示 2 dp 细进度条（`RangeSwitchProgress`），期间旧报告保持可读；`UiState.switching` 同时覆盖范围与选中会话变化。
+- 增加测量日志（标签 `MingjiSync`）：`range switch lock=…ms rebuild=…ms`、`first report available in …ms`、`app detail built in …ms`。真机需按这三项分别看等锁、同步、建报告占比，再决定是否拆读库/写同步锁、冷启动摘要缓存与 30 天首屏分步出；本轮未实现冷启动摘要缓存、30 天分步首屏和范围结果缓存。
+- 验证：四模块 `testDebugUnitTest` 通过（共 1081 例）；`detekt`、`:app:lintRelease`、`check_repository.py` 与脚本单测通过。未触碰真机。
+
+## 2026-12-30 复核修正：实时连接窗口、小时淘汰与嵌套写批（仅桌面验证）
+
+复核上一轮改动后修正：
+
+- `ReportBuilder.reportConnections` 的缓存键改为起始时刻 `from`，条目记录读取时的 `to` 与 `coversLatest`（`store.latestConnectionTime() <= to`）。修订号不变时，同 `from` 且结束时刻相同，或缓存时已覆盖库内最新连接且新结束时刻更晚的实时窗口直接复用合并结果；`MingjiStorage.latestConnectionTime()` 默认 `Long.MAX_VALUE`，不能回答的存储仍只做精确匹配。修复前今天、7 天、30 天、进行中会话和通知摘要的实时窗口每次都因 `to` 变化而重读连接表，最多留下 4 份过期合并结果。新增 `ReportConnectionCacheTest` 用例断言同一 `from`、`to` 递增且修订号不变时只读一次连接表。
+- `HourSummaryCache` 超预算时先按时间淘汰本次请求范围之外的小时，仍超限再淘汰范围内最早的小时；新增单测断言读取较早范围后刚读入的小时仍命中缓存（不会读入即被淘汰）。`rebuildHourSummary` 的“计算在事务内”结构已在同日后继修正中改为事务外计算加 `hour_dirty.seq` 校验，见上节；原有 0.17.6 真机样本写事务 4–18 ms（平均 7.8 ms）不再代表新结构。
+- `writeBatch` 在取得事务后拒绝嵌套调用（结束本次嵌套事务且不改外层批次状态），新增单测；`PerfettoTracer` 的调用筛选改为按接口→方法两级查找，不再为未命中接口的 slice 拼接 `"$iface.$method"`。
+- 验证：桌面 JVM `ReportConnectionCacheTest`、`HourSummaryTest`、`BinderCallsTest` 通过。本轮未做真机量测；30 天真实数据首次摘要与后台重建期间刷新耗时仍待按 COMPATIBILITY §11 清单复测。
+
 ## 0.17.6 性能复核处理与 30 天合成基准（2026-12-29）
 
 本轮按 0.17.6 性能复核报告处理，桌面 JVM（Robolectric SDK 34，Windows）用 `MINGJI_BENCH=1 ./gradlew :app:testDebugUnitTest --tests com.libai4hao.mingji.ReportBenchmarkTest` 跑出的数字如下；数据为 30 天合成：20 个应用、每天 7–22 点活跃（480 个非空小时、239 个空小时，共 719 个完整小时），约 2.4 万条放行访问（含拒绝与后台）与若干调用、连接、系统计数。
@@ -37,7 +63,7 @@
 
 ## 2026-12-30 架构收尾、写批与连接会话缓存（仅桌面验证）
 
-按 0.17.6 复核建议落地不依赖真机的架构与缓存项：`MingjiStore` 的小时解码缓存与脏批次拆到 `HourSummaryCache.kt`（`HourSummaryCache` 持锁、epoch、权重预算；`HourDirtyBatch` 仅由 `writeBatch` 启停/刷写）；同步离散历史与事件页改走 `MingjiStorage.writeBatch(db) { ... }`，事务、脏小时 flush 与失败回滚丢弃绑定在一个入口；全量与摘要报告各自只产出 `AppFacts`，由同一个 `assemble()` 统一生成并稳定排序 `AppSummary`；`ReportBuilder.reportConnections` 按窗口与 `MingjiStorage.connectionsRevision()` 缓存按 uid 合并后的连接会话（最多 4 个窗口，修订号变化或 `clearGroupCache()` 清空；store 在 `insertConnection`/`prune` 后递增修订号，假实现默认不缓存）。`MonitorController` 维持 `ARCHITECTURE.md` §8 的“组合根、按状态所有权放对象、不按行数拆”方向，暂不再拆。
+按 0.17.6 复核建议落地不依赖真机的架构与缓存项：`MingjiStore` 的小时解码缓存与脏批次拆到 `HourSummaryCache.kt`（`HourSummaryCache` 持锁、epoch、权重预算；`HourDirtyBatch` 仅由 `writeBatch` 启停/刷写）；同步离散历史与事件页改走 `MingjiStorage.writeBatch(db) { ... }`，事务、脏小时 flush 与失败回滚丢弃绑定在一个入口；全量与摘要报告各自只产出 `AppFacts`，由同一个 `assemble()` 统一生成并稳定排序 `AppSummary`；`ReportBuilder.reportConnections` 按起始时刻与 `MingjiStorage.connectionsRevision()` 缓存按 uid 合并后的连接会话（最多 4 个起点，修订号变化或 `clearGroupCache()` 清空；store 在 `insertConnection`/`prune` 后递增修订号，假实现默认不缓存；后续修正见下节）。`MonitorController` 维持 `ARCHITECTURE.md` §8 的“组合根、按状态所有权放对象、不按行数拆”方向，暂不再拆。
 
 同机桌面 JVM（Robolectric SDK 34，Windows）复跑 `MINGJI_BENCH=1` 的 30 天合成基准，并新增流式查询计数（`ReportBenchmarkTest`）：
 
@@ -56,7 +82,7 @@
 
 说明：
 
-- 连接缓存按 `(from, to)` 最多保留 4 个窗口，每个窗口按 uid 保存 `NetCorrelation.conversations` 合并后的结果；域名标签和 `persistentOf` 状态仍每次按当前域名与规则重贴，因此标签规则或排除规则变化不依赖连接修订号（`clearGroupCache()` 清空缓存）。
+- 连接缓存按 `from` 最多保留 4 个起点（后续修正为按起点命中实时窗口，见上节），每个起点按 uid 保存 `NetCorrelation.conversations` 合并后的结果；域名标签和 `persistentOf` 状态仍每次按当前域名与规则重贴，因此标签规则或排除规则变化不依赖连接修订号（`clearGroupCache()` 清空缓存）。
 - 连接修订号在含 `insertConnection` 的 `writeBatch` 提交后（批外单独插入时立即）与 `prune` 提交后递增，事务回滚不改变修订号；`MingjiStorage` 默认返回 `Long.MIN_VALUE`，内存假实现不标明修订号时每次重读，避免测试夹具直接改列表造成脏缓存。
 - 以上均为桌面 JVM/模拟器数字，**未在真机复测**；真机项沿用 COMPATIBILITY §11 的 0.17.6 性能复核后续提交复测清单。
 ## 0.17.2 性能评审残留项真机验证（2026-12-28）

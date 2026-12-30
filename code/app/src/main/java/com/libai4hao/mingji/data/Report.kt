@@ -296,19 +296,25 @@ class ReportBuilder(
     private val expectedOf: () -> Set<Pair<String, String>> = { emptySet() },
     /** Device facts that affect classification (for example the current location providers). */
     private val summarySalt: () -> String = { "" },
-    /** A background hour rebuild failed; reported once per failed attempt (the next try waits a minute). */
+    /** An hour rebuild failed (sync or background); reported once per failed attempt (the next try waits a minute). */
     private val onHourBuildFailure: (Long, Throwable) -> Unit = { _, _ -> }
 ) {
     private data class GroupedRecords(val inputs: List<TimelineItem>, val records: List<TimelineItem>)
     private val groupedByWindow = LinkedHashMap<Long, Map<AppKey, GroupedRecords>>()
     private val earlierCache = HashMap<String, Earlier>()
 
-    /** Merged conversations of one report window, as of the store's connection revision they were read at. */
-    private class ConnectionCacheEntry(val revision: Long, val byUid: Map<Int, List<MingjiStore.Connection>>)
-    private data class ConnectionWindow(val from: Long, val to: Long)
+    /**
+     * Merged conversations from one start time, as of the store's connection revision they were read
+     * at. [coversLatest] is true when the store held nothing newer than [to], so a later report with
+     * the same start and a later end reads the same rows; live windows move [to] on every refresh.
+     */
+    private class ConnectionCacheEntry(
+        val revision: Long, val to: Long, val coversLatest: Boolean,
+        val byUid: Map<Int, List<MingjiStore.Connection>>
+    )
     private val connectionCacheLock = Any()
-    private val connectionCache = object : LinkedHashMap<ConnectionWindow, ConnectionCacheEntry>(4, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ConnectionWindow, ConnectionCacheEntry>?) = size > 4
+    private val connectionCache = object : LinkedHashMap<Long, ConnectionCacheEntry>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ConnectionCacheEntry>?) = size > 4
     }
 
     /** The trend before a window, as of the store's daily revision it was read at. */
@@ -323,15 +329,19 @@ class ReportBuilder(
     /**
      * Connections of [from]..[to], lookup traffic left out, merged into conversations per uid.
      * A store that can name a connection revision (one that changes on every insert and prune)
-     * lets a warm rebuild reuse the merge; a store that cannot (the default) reads them every time.
+     * lets a warm rebuild reuse the merge, also when an unchanged live window merely moves [to]
+     * forward; a store that cannot (the default) reads them every time.
      * Labels are not part of the cache: domain lookups and rules are applied by the caller, and
      * exclusions invalidate the builder's caches through [clearGroupCache].
      */
     private fun reportConnections(from: Long, to: Long): Map<Int, List<MingjiStore.Connection>> {
+        // Read the revision before anything else: if the table changes after this point the next
+        // report sees a newer revision, so an entry stored under this one cannot be stale.
         val revision = store.connectionsRevision()
         if (revision != Long.MIN_VALUE) {
-            val cached = synchronized(connectionCacheLock) { connectionCache[ConnectionWindow(from, to)] }
-            if (cached != null && cached.revision == revision) return cached.byUid
+            val cached = synchronized(connectionCacheLock) { connectionCache[from] }
+            if (cached != null && cached.revision == revision &&
+                (to == cached.to || (cached.coversLatest && to > cached.to))) return cached.byUid
         }
         val raw = HashMap<Int, MutableList<MingjiStore.Connection>>()
         store.forEachConnection(from, to) { connection ->
@@ -339,8 +349,11 @@ class ReportBuilder(
             raw.getOrPut(connection.uid) { ArrayList() } += connection
         }
         val merged = raw.mapValues { (_, list) -> NetCorrelation.conversations(list) }
-        if (revision != Long.MIN_VALUE) synchronized(connectionCacheLock) {
-            connectionCache[ConnectionWindow(from, to)] = ConnectionCacheEntry(revision, merged)
+        if (revision != Long.MIN_VALUE) {
+            val coversLatest = store.latestConnectionTime() <= to
+            synchronized(connectionCacheLock) {
+                connectionCache[from] = ConnectionCacheEntry(revision, to, coversLatest, merged)
+            }
         }
         return merged
     }
@@ -743,7 +756,7 @@ class ReportBuilder(
     private val summaryBuildQueue = java.util.TreeSet<Long>()
     private var summaryBuildVersion: String? = null
     private var summaryBuildRunning = false
-    /** Hours whose background rebuild failed recently, retried after a minute instead of every refresh. */
+    /** Hours whose rebuild failed recently, retried after a minute instead of every refresh. */
     private val failedHourUntil = HashMap<Long, Long>()
 
     /**
@@ -954,8 +967,12 @@ class ReportBuilder(
      */
     private fun prepareHourSummaries(fromHour: Long, toHour: Long): Set<Long> {
         val version = HourSummaryRow.version(rules, store.exclusions, summarySalt())
-        synchronized(hourSummaryLock) {
-            if (store.hourSummaryVersion() != version) store.resetHourSummaries(version)
+        val failures = ArrayList<Pair<Long, Throwable>>()
+        val ready = synchronized(hourSummaryLock) {
+            if (store.hourSummaryVersion() != version) {
+                store.resetHourSummaries(version)
+                synchronized(summaryBuildLock) { failedHourUntil.clear() }
+            }
             val ready = HashSet<Long>()
             val missing = ArrayList<Long>()
             val built = store.hourSummaryBuiltHours(fromHour, toHour)
@@ -965,7 +982,7 @@ class ReportBuilder(
                 if (hour in built && hour !in dirty) ready += hour else missing += hour
                 hour += HourSummaryRow.HOUR_MS
             }
-            if (missing.isEmpty()) return ready
+            if (missing.isEmpty()) return@synchronized ready
             // One query over the raw tables skips every hour that holds nothing to summarise.
             val nonEmpty = store.hoursWithRows(missing.first(), missing.last() + HourSummaryRow.HOUR_MS)
             if (nonEmpty != null) {
@@ -976,23 +993,49 @@ class ReportBuilder(
                         ready += marked
                         missing.removeAll(marked)
                     }
-                    if (missing.isEmpty()) return ready
+                    if (missing.isEmpty()) return@synchronized ready
                 }
             }
+            val now = System.currentTimeMillis()
             if (missing.size <= SYNC_BUILD_LIMIT) {
                 for (h in missing) {
-                    store.rebuildHourSummary(h) { computeHourRows(h) }
-                    ready += h
+                    if (hourBuildSuppressed(h, now)) continue
+                    if (rebuildHourOrRecordFailure(h, failures)) ready += h
                 }
             } else {
                 // The newest hour is what the running session and today's views read first: build it here.
                 val newest = missing.removeAt(missing.lastIndex)
-                store.rebuildHourSummary(newest) { computeHourRows(newest) }
-                ready += newest
+                if (!hourBuildSuppressed(newest, now) && rebuildHourOrRecordFailure(newest, failures)) {
+                    ready += newest
+                } else {
+                    missing += newest
+                }
                 scheduleHourBuilds(missing, version)
             }
-            return ready
+            ready
         }
+        for ((hour, error) in failures) onHourBuildFailure(hour, error)
+        return ready
+    }
+
+    /** Whether a recent failure put [hour] in its retry cooldown; called while holding [hourSummaryLock]. */
+    private fun hourBuildSuppressed(hour: Long, now: Long): Boolean = synchronized(summaryBuildLock) {
+        if (failedHourUntil.isNotEmpty()) failedHourUntil.entries.removeAll { it.value <= now }
+        (failedHourUntil[hour] ?: 0L) > now
+    }
+
+    /**
+     * Rebuilds one hour for the calling thread; a failure is recorded for a retry after [HOUR_BUILD_RETRY_MS]
+     * instead of escaping into the report caller. Called while holding [hourSummaryLock].
+     */
+    private fun rebuildHourOrRecordFailure(hour: Long, failures: MutableList<Pair<Long, Throwable>>): Boolean {
+        val result = runCatching { store.rebuildHourSummary(hour) { computeHourRows(hour) } }
+        val error = result.exceptionOrNull() ?: return result.getOrDefault(false)
+        synchronized(summaryBuildLock) {
+            failedHourUntil[hour] = System.currentTimeMillis() + HOUR_BUILD_RETRY_MS
+        }
+        failures += hour to error
+        return false
     }
 
     /** Queues hours for the background worker; called while holding [hourSummaryLock]. */
@@ -1003,7 +1046,6 @@ class ReportBuilder(
             if (summaryBuildVersion != version) {
                 summaryBuildQueue.clear()
                 summaryBuildVersion = version
-                failedHourUntil.clear()
             }
             val eligible = hours.filter { (failedHourUntil[it] ?: 0L) <= now }
             if (eligible.isEmpty()) return

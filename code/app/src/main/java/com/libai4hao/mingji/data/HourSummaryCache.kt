@@ -11,8 +11,9 @@ import java.util.TreeMap
  * Decoded rows of clean hours, one entry per hour, so repeated summary reads of an unchanged hour
  * do not query and decode its event strings again. Writes that mark an hour dirty, a replaced
  * hour, a reset and a prune drop the affected entries. Kept within [budget] by weight (rows plus
- * their events); the oldest hours go first, so a long ascending scan keeps the most recent hours
- * in memory instead of thrashing every hour out on the next scan.
+ * their events); hours outside the requested range go first, oldest first, then the oldest hours
+ * inside it, so a long ascending scan keeps the most recent hours in memory and looking at an older
+ * range does not evict the hours it just read.
  */
 internal class HourSummaryCache {
     private class CachedHour(val rows: List<HourSummaryRow>, val weight: Int)
@@ -97,7 +98,14 @@ internal class HourSummaryCache {
                         hours[hour] = CachedHour(rows, entryWeight)
                         weight += entryWeight
                     }
-                    // Only the most recent hours stay cached: drop the oldest until back within budget.
+                    // Keep this request's hours: drop hours outside [fromHour, toHour) first, oldest
+                    // first, then the oldest remaining hours until back within budget.
+                    if (weight > budget) {
+                        for (hour in hours.keys.filter { it < fromHour || it >= toHour }) {
+                            if (weight <= budget) break
+                            hours.remove(hour)?.let { weight -= it.weight }
+                        }
+                    }
                     while (weight > budget && hours.isNotEmpty()) {
                         val eldest = hours.pollFirstEntry() ?: break
                         weight -= eldest.value.weight
@@ -156,7 +164,11 @@ internal class HourDirtyBatch {
         // SQLite's oldest supported builds cap bound arguments at 999; 200 fits with room to spare.
         for (chunk in held.chunked(200)) {
             val placeholders = chunk.joinToString(",") { "(?)" }
-            db.execSQL("INSERT OR IGNORE INTO hour_dirty (hour) VALUES $placeholders", chunk.map { it as Any }.toTypedArray())
+            val args = chunk.map { it as Any }.toTypedArray()
+            db.execSQL("INSERT OR IGNORE INTO hour_dirty (hour) VALUES $placeholders", args)
+            // New rows start at seq 0 above and existing rows keep their count; one increment advances both.
+            val marks = chunk.joinToString(",") { "?" }
+            db.execSQL("UPDATE hour_dirty SET seq = seq + 1 WHERE hour IN ($marks)", args)
         }
     }
 

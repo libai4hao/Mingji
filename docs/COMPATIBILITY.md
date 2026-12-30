@@ -256,7 +256,25 @@
 
 基于 `3078481` 之后的性能复核处理与一致性修正（lint、detekt、四模块单测、`assembleDebug`/`assembleRelease` 与 `MINGJI_BENCH=1` 合成基准均在桌面 JVM/模拟器通过）尚未上真机，以下未验证项保持 `[ ]`：
 
-- [ ] **0.17.6 性能复核后续提交真机复测**：30 天真实数据的首次摘要（同步建最新小时 + 原始回退分片）耗时与内存、后台 `mingji-hour-summary` 按新到旧重建期间的刷新耗时与 SQLite 事务/日志模式下的读写阻塞、解码小时缓存 PSS 与 `hourSummaryCacheBudget=20000` 调参、后台重建失败诊断与 60 秒退避的实际触发、流量读取对已结束固定窗口末尾不足一分钟流量的保留（与系统 `NetworkStats` 逐窗对账）。
+- [x] **0.17.6 性能复核后续提交真机复测**（2026-12-30 OnePlus PKG110 / Android 17，隔离测试包 `com.libai4hao.mingji.measure` 基于 `314cd05` + 24 个未提交改动测得：冷启动首屏 60–75 ms，30 天全量明细 476 ms，30 天冷摘要 1,433–2,222 ms，后台建满小时缓存 7.65–7.68 s，重启后首次 30 天摘要 714 ms，同进程热摘要 30 天 184–268 ms / 7 天 91–141 ms，后台重建期间 7 天 121 ms / 30 天 1,129 ms 无 ANR，应用详情 105 ms，PSS 112.7–114.2→125.5–125.7 MB；v21→v22 真机迁移通过；注入小时重建失败复现了同步重建未捕获导致的进程崩溃，已在本轮修复；未覆盖：真实 30 天数据首次摘要、SQLite 事务/日志模式下并发写阻塞压测、解码小时缓存 `hourSummaryCacheBudget=20000` 调参、固定窗口末尾不足一分钟流量与系统 `NetworkStats` 逐窗对账）：
+### 2026-12-30 复核修正三：小时重建移出写事务（仅桌面验证，无新增真机项）
+
+`rebuildHourSummary` 改为事务外计算、短写事务校验 `hour_dirty.seq` 后才落库，计算期间再被写入则保留脏标记；数据库升到 v22（v19–v21 旧库加 `hour_dirty.seq`）。补 `HourSummaryTest` 覆盖计算期间写入不阻塞、计算被推翻时保留脏标记与旧缓存、随后重建与全量一致。桌面 JVM 四模块单测、detekt、lint 与契约检查通过；2026-12-30 已在 OnePlus PKG110 隔离包真机完成 v21→v22 迁移（`user_version` 21→22、`hour_dirty` 加 `seq` 并保留脏行，切 30 天摘要无崩溃，最终 712 built / 473 非空 / 2,365 行、`hour_dirty=0`）；后台写阻塞并发压测仍待补测。
+
+### 2026-12-30 复核修正二：范围切换先展示后同步（仅桌面验证，无新增真机项）
+
+`setRange`/`selectSession` 改为先本地重建再后台刷新，无变化刷新复用存储数据修订号跳过重建；连续点击合并；范围控件超过 300 ms 显示细进度条；补范围规则、无变化刷新与点击合并单测。桌面 JVM 四模块单测、detekt、lint 与契约检查通过；未触碰真机。待真机测量项：
+
+- [ ] **切换范围与冷启动耗时**：用 logcat `MingjiSync` 的 `first report available in …ms`、`range switch lock=…ms rebuild=…ms`、`app detail built in …ms` 记录冷启动到首页有数字、点击切换到内容更新（拆分等锁/同步/建报告）、进入应用详情到列表出现；若等锁占主导再考虑拆“读库出报告”与“写入同步”的锁，若建报告占主导再做冷启动摘要缓存与 30 天首屏分步出。
+
+### 2026-12-30 复核修正（仅桌面验证，无新增真机项）
+
+修正实时连接窗口缓存（缓存键改为起始时刻，并记录读取时是否覆盖库内最新连接）、解码小时缓存优先淘汰本次请求范围之外的小时、拒绝嵌套 `writeBatch` 且不扰动外层批次、探针调用筛选改为接口→方法两级查找；补连接缓存实时窗口、小时缓存淘汰与嵌套写批单测。桌面 JVM 目标单测通过；未触碰真机，上述 2026-12-29 真机复测项保持不变。
+
 ### 2026-12-30 架构收尾（仅桌面验证，无新增真机项）
 
 拆出 `HourSummaryCache.kt`（解码行缓存 + `HourDirtyBatch`）、统一 `writeBatch(db) { ... }` 写批事务入口、报告两路径统一 `AppFacts` + `assemble()`、连接会话按修订号缓存，并补 `writeBatch` 失败回滚、连接缓存与 30 天流式基准；`MonitorController` 按 `ARCHITECTURE.md` §8 组合根方针暂不再拆。桌面验证：四模块单测、detekt、lint、`assembleDebug`/`assembleRelease`、`check_repository.py` 与 `MINGJI_BENCH=1` 合成基准通过；上述 2026-12-29 `[ ]` 真机复测项保持不变，本轮未触及真机或外部凭证。
+
+### 2026-12-30 当前工作树 Review 处理（仅桌面验证，无新增真机项）
+
+`prepareHourSummaries` 的同步小时重建（不超过 4 个缺失小时逐个、超过 4 个时同步建最新一小时）改为逐小时捕获异常、记录失败并向 `onHourBuildFailure` 报告；同步与后台共用 60 秒失败退避（同步路径过滤冷却中的小时，未建好小时仍按原始记录回退），并修正 `scheduleHourBuilds` 在首次建立队列版本时清掉刚记录的失败导致后台立刻重试的问题；`MonitorController` 各报告重建入口经 `rebuildReport()` 兜底捕获失败保留上一份报告；`requestRangeChange` 改为 `CoroutineStart.LAZY` 在锁内创建/登记/清理 Job，避免锁外赋值覆盖较新 Job。`MingjiStore` 的 `connectionRevision`/`dailyRevision`/`dataRevision` 改为 `AtomicLong`，`writeBatch` 内的数据、日合计与连接写入把修订号推迟到事务成功提交后再递增，回滚不递增；探针方法筛选跳过 `ContentProvider@` 规则；同步 `CODE_MAP`/`DATA_MODEL`/`ARCHITECTURE`/`COMPATIBILITY` 中过时的 v21 与单事务重建描述并更新真机复测记录。补 `HourSummaryTest` 5 例（写批提交后修订号、失败回滚修订号、并发写入不丢增量、同步小时重建失败回退与退避、最新小时失败时其余小时仍由后台重建）。桌面验证：四模块单测、detekt、lint、`check_repository.py` 通过；未触及真机，上述未覆盖的真机项保持不变。

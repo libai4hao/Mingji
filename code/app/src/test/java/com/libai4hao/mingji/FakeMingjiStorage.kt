@@ -71,6 +71,12 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
     /** Derived from the rows themselves, so a test writing [dailyRows] directly moves it too. */
     override fun dailyRevision(): Long = dailyRows.hashCode().toLong()
 
+    /** Derived from the tracked collections, so rows appended directly by a test move the revision too. */
+    override fun dataRevision(): Long = listOf(
+        accessRows, callRows, connectionRows, lookupRows, processRows, monitorEvents, userActionRows,
+        packageEvents, sessionRows, dailyRows, coverageRows, expectationRows, baselineRows, noteRows, opCounts, opSlots
+    ).fold(1L) { h, value -> h * 31 + value.hashCode() }
+
     override fun pruneDaily(beforeDay: String) {
         journal += "pruneDaily($beforeDay)"
         dailyRows.removeAll { it.day < beforeDay }
@@ -209,6 +215,8 @@ class FakeMingjiStorage(override val exclusions: MonitoringExclusions = Monitori
     override fun forEachConnection(from: Long, to: Long, uid: Int?, each: (MingjiStore.Connection) -> Unit) {
         connections(from, to, uid).forEach(each)
     }
+
+    override fun latestConnectionTime(): Long = connectionRows.maxOfOrNull { it.t } ?: Long.MIN_VALUE
 
     override fun meta(key: String): Long = metaValues[key] ?: 0L
 

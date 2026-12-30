@@ -20,7 +20,8 @@ import org.robolectric.annotation.Config
 /**
  * A report rebuild reuses the merged conversations of a window while the store's connection
  * revision is unchanged; a new connection (a new revision) or a cleared builder cache reads them
- * again, and a store that cannot name a revision is read every time.
+ * again, a live window whose end moves forward reuses a cache that already covered the newest
+ * connection, and a store that cannot name a revision is read every time.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -73,6 +74,37 @@ class ReportConnectionCacheTest {
         builder.clearGroupCache()
         builder.report(from, to)
         assertEquals(3, store.reads)
+    }
+
+    @Test
+    fun `a live window moving its end forward reuses the merge while the revision is unchanged`() {
+        val fake = FakeMingjiStorage()
+        fake.connectionRows += connection(from + 10_000)
+        fake.connectionRows += connection(from + 200_000, "203.0.113.9")
+        val store = CountingStorage(fake, revision = 1L)
+        val builder = builder(store)
+
+        val first = builder.report(from, to)
+        // The same start with a later end, up to and past the newest stored connection: same rows.
+        val second = builder.report(from, to + 5 * 60_000L)
+        val third = builder.report(from, to + 60 * 60_000L)
+        assertEquals(1, store.reads)
+        assertEquals(first.apps, second.apps)
+        assertEquals(first.apps, third.apps)
+        assertEquals(2, third.apps.single().destinations)
+
+        // A new connection bumps the revision, so the extended window reads again.
+        fake.connectionRows += connection(from + 300_000, "198.51.100.7")
+        store.revision = 2L
+        val fourth = builder.report(from, to + 60 * 60_000L)
+        assertEquals(2, store.reads)
+        assertEquals(3, fourth.apps.single().destinations)
+
+        // A window ending before the newest stored connection cannot reuse its shorter snapshot.
+        val shortEnd = from + 100_000L
+        builder.report(from, shortEnd)
+        builder.report(from, shortEnd + 60_000L)
+        assertEquals(4, store.reads)
     }
 
     @Test

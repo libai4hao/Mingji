@@ -43,6 +43,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,8 +56,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
@@ -64,7 +67,9 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,6 +94,7 @@ import com.libai4hao.mingji.R
 import com.libai4hao.mingji.ui.icons.MingjiIcons
 import com.libai4hao.mingji.ui.theme.AppIconSize
 import com.libai4hao.mingji.ui.theme.AppShapes
+import com.libai4hao.mingji.ui.theme.MingjiPrimary
 import com.libai4hao.mingji.ui.theme.StatusSuccess
 import java.text.NumberFormat
 
@@ -414,6 +420,31 @@ internal fun SelectionDot() {
     Box(Modifier.size(6.dp).background(StatusSuccess, CircleShape))
 }
 
+/**
+ * A thin bar under a range control when a switch takes longer than a blink. The previous report
+ * stays readable meanwhile, and the bar only says the tap was received and a new build is running.
+ */
+@Composable
+fun RangeSwitchProgress(switching: Boolean, modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(switching) {
+        if (!switching) {
+            visible = false
+            return@LaunchedEffect
+        }
+        delay(RANGE_FEEDBACK_DELAY_MS)
+        visible = true
+    }
+    Box(modifier.fillMaxWidth().height(2.dp)) {
+        if (visible) LinearProgressIndicator(
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            color = MingjiPrimary,
+            trackColor = Color.Transparent
+        )
+    }
+}
+
+private const val RANGE_FEEDBACK_DELAY_MS = 300L
 private val SEGMENT_HEIGHT = 28.dp
 private val SegmentTrack = RoundedCornerShape(10.dp)
 private val SegmentThumb = RoundedCornerShape(8.dp)

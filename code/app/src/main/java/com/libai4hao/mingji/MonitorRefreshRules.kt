@@ -51,6 +51,18 @@ internal object MonitorRefreshRules {
     fun liveCacheReusable(sameSession: Boolean, ageMs: Long, ttlMs: Long = LIVE_CACHE_TTL_MS): Boolean =
         sameSession && ageMs < ttlMs
 
+    /**
+     * Whether a refresh that found nothing new still has a report to build: none on screen yet, or
+     * the range or picked session moved on from what is shown. Otherwise the refresh only syncs.
+     */
+    fun reportNeedsBuild(
+        hasReport: Boolean,
+        shownRange: Range,
+        range: Range,
+        shownSelected: Long?,
+        selected: Long?
+    ): Boolean = !hasReport || shownRange != range || shownSelected != selected
+
     /** A session opened or ended, or the range changed, while building: the report is not shown. */
     fun rebuildStillApplies(
         stateRange: Range,
