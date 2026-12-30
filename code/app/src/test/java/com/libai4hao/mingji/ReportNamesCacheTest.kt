@@ -58,6 +58,22 @@ class ReportNamesCacheTest {
         }
     }
 
+    /** A store whose DNS revision and read completion the test scripts around a delegated read. */
+    private class ScriptedDns(
+        private val real: MingjiStore,
+        private val revision: () -> Long,
+        private val afterRead: (read: Int) -> Unit
+    ) : MingjiStorage by real {
+        val incremental = CopyOnWriteArrayList<Long>()
+        override fun dnsRevision(): Long = revision()
+        override fun forEachLookupAfter(afterRowId: Long, from: Long, each: (MingjiStore.Lookup) -> Unit): Long? {
+            incremental += afterRowId
+            val last = real.forEachLookupAfter(afterRowId, from, each)
+            afterRead(incremental.size)
+            return last
+        }
+    }
+
     private fun builder(store: MingjiStorage) = ReportBuilder(
         store, rules, excludedUid = 10999,
         ownerOf = { uid, _ -> if (uid == appUid) appPkg else null }
@@ -186,6 +202,59 @@ class ReportNamesCacheTest {
             assertEquals(2, counting.full.size)
             assertEquals("${from - DomainNames.LOOKBACK_MS}..$to", counting.full.first())
             assertTrue(counting.incremental.isEmpty())
+        } finally {
+            real.close()
+        }
+    }
+
+    @Test
+    fun `a DNS revision that moves while reading starts the read over on the new revision`() {
+        val real = MingjiStore(context, MutableStateFlow(MonitoringExclusions()))
+        try {
+            val db = real.writableDatabase
+            real.insertConnection(db, connection(from + 60_000))
+            real.insertLookups(listOf(lookup(from + 30_000, "first.example")))
+            var revision = 1L
+            // The first read returns rows while a prune commits another revision behind it.
+            val scripted = ScriptedDns(real, revision = { revision }, afterRead = { read -> if (read == 1) revision = 2L })
+            val b = builder(scripted)
+            assertEquals(listOf("first.example"), labels(b.report(from, to, summaryOnly = true, overview = true)))
+            // The raced read is discarded and read again from the start under revision 2.
+            assertEquals(listOf(0L, 0L), scripted.incremental.toList())
+
+            // The entry stored under revision 2 is reused incrementally afterwards.
+            assertEquals(listOf("first.example"), labels(b.report(from, to, summaryOnly = true, overview = true)))
+            assertEquals(3, scripted.incremental.size)
+            assertTrue(scripted.incremental.last() > 0L)
+        } finally {
+            real.close()
+        }
+    }
+
+    @Test
+    fun `a cache clear while reading leaves that read out of the cache`() {
+        val real = MingjiStore(context, MutableStateFlow(MonitoringExclusions()))
+        try {
+            val db = real.writableDatabase
+            real.insertConnection(db, connection(from + 60_000))
+            real.insertLookups(listOf(lookup(from + 30_000, "first.example")))
+            lateinit var b: ReportBuilder
+            var cleared = false
+            val scripted = ScriptedDns(real, revision = { real.dnsRevision() }, afterRead = { _ ->
+                if (!cleared) {
+                    cleared = true
+                    b.clearGroupCache()
+                }
+            })
+            b = builder(scripted)
+            assertEquals(listOf("first.example"), labels(b.report(from, to, summaryOnly = true, overview = true)))
+
+            // Exclusions changed while the first read was running: the next report reads from the start.
+            real.insertLookups(listOf(lookup(from + 500_000, "second.example", addr = "203.0.113.9")))
+            real.insertConnection(db, connection(from + 520_000, "203.0.113.9"))
+            assertEquals(listOf("first.example", "second.example"),
+                labels(b.report(from, to, summaryOnly = true, overview = true)))
+            assertEquals(listOf(0L, 0L), scripted.incremental.toList())
         } finally {
             real.close()
         }

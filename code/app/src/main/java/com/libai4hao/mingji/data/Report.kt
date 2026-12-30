@@ -324,7 +324,10 @@ class ReportBuilder(
         synchronized(groupedByWindow) { groupedByWindow.clear() }
         synchronized(earlierCache) { earlierCache.clear() }
         synchronized(connectionCacheLock) { connectionCache.clear() }
-        synchronized(namesCacheLock) { namesCache.clear() }
+        synchronized(namesCacheLock) {
+            namesCacheGeneration++
+            namesCache.clear()
+        }
     }
 
     /**
@@ -337,6 +340,12 @@ class ReportBuilder(
      * connection inside the window (its answer time is later than the connection, and matches are
      * searched by answer time up to the connection), so keeping it changes no label. A store that
      * cannot name a DNS revision is read with [MingjiStorage.forEachLookup] every time.
+     *
+     * [namesReadLock] serialises the store reads and collector updates, not [namesCacheLock]: a
+     * cache clear never waits for a lookup read and only bumps [namesCacheGeneration], so an entry
+     * whose read overlapped the clear is returned for that report but not stored. The revision is
+     * read again after the rows come back; if a prune moved it meanwhile (the rows or their rowids
+     * may be from before or after it), the read starts over on the new revision.
      */
     private class NamesCacheEntry(val revision: Long, val windowStart: Long) {
         var lastRowId = 0L
@@ -344,29 +353,49 @@ class ReportBuilder(
         var built: DomainNames? = null
     }
     private val namesCacheLock = Any()
+    private val namesReadLock = Any()
+    private var namesCacheGeneration = 0L
     private val namesCache = object : LinkedHashMap<Long, NamesCacheEntry>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, NamesCacheEntry>?) = size > 2
     }
 
     private fun namesFor(from: Long, to: Long): DomainNames {
         val windowStart = from - DomainNames.LOOKBACK_MS
+        if (store.dnsRevision() == Long.MIN_VALUE) return readNames(windowStart, to)
+        synchronized(namesReadLock) {
+            while (true) {
+                namesAttempt(windowStart, to)?.let { return it }
+            }
+        }
+    }
+
+    /** One attempt of [namesFor]; null means the DNS revision moved during the read and the caller starts over. */
+    private fun namesAttempt(windowStart: Long, to: Long): DomainNames? {
         val revision = store.dnsRevision()
         if (revision == Long.MIN_VALUE) return readNames(windowStart, to)
-        synchronized(namesCacheLock) {
-            var cached = namesCache[windowStart]
-            if (cached == null || cached.revision != revision) {
-                cached = NamesCacheEntry(revision, windowStart)
-                namesCache[windowStart] = cached
-            }
-            val entry: NamesCacheEntry = cached
-            val last = store.forEachLookupAfter(entry.lastRowId, windowStart) { entry.collector.add(it) }
-                ?: return readNames(windowStart, to)
-            if (last != entry.lastRowId) {
-                entry.lastRowId = last
-                entry.built = entry.collector.build()
-            }
-            return entry.built ?: entry.collector.build().also { entry.built = it }
+        val (generation, cached) = synchronized(namesCacheLock) {
+            namesCacheGeneration to namesCache[windowStart]?.takeIf { it.revision == revision }
         }
+        val entry = cached ?: NamesCacheEntry(revision, windowStart)
+        val rows = ArrayList<MingjiStore.Lookup>()
+        val last = store.forEachLookupAfter(entry.lastRowId, windowStart) { rows += it }
+            ?: return readNames(windowStart, to)
+        // A prune between the revision read and the row read may have dropped rows or renumbered
+        // what was left, so the cursor and the window both start over on the new revision.
+        if (store.dnsRevision() != revision) return null
+        if (rows.isNotEmpty()) {
+            for (row in rows) entry.collector.add(row)
+            entry.built = null
+        }
+        if (last != entry.lastRowId) entry.lastRowId = last
+        val built = entry.built ?: entry.collector.build().also { entry.built = it }
+        if (cached == null) {
+            synchronized(namesCacheLock) {
+                // A clear (exclusions changed) while reading leaves this entry out.
+                if (namesCacheGeneration == generation) namesCache[windowStart] = entry
+            }
+        }
+        return built
     }
 
     /** All lookups of the window read straight from the store; the path for stores without a DNS revision. */

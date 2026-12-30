@@ -295,3 +295,10 @@
 ### 2026-12-30 相关修改自审修正（仅桌面验证，无新增真机项）
 
 对复核处理两轮提交（`9369857`、`b4ad3e6`）自审后修正三处边界并加一处防护：`MingjiStore.prune` 只删 `hour_summary`（无同窗 `access`/`call`/标记删除）时也计入 `dataRevision`；`DomainNames.Collector.index()`/`build()` 返回映射与列表的拷贝快照，报告域名缓存的增量追加不再改动已返回的 `DomainNames`（导出与重建并发时避免共享可变列表）；`HourDirtyBatch.begin` 拒绝另一线程持有的批次、`flush`/`discard` 只对 owner 线程生效，`writeBatch` 把 `dirtyBatch.begin()` 放进受保护区间；`MingjiStore.onOpen` 的 `PRAGMA journal_mode` 探测用 `runCatching` 包住，失败只记 `?` 不影响数据库打开。补 `MingjiStoreTest.pruningOnlyHourSummaryRowsStillMovesTheDataRevision`、`DomainNamesTest.aBuiltIndexIsASnapshotThatLaterLookupsDoNotChange`、`TableRevisionsTest`（另一线程不能丢弃 owner 的脏小时）3 例。桌面验证：四模块单测（1,106 例）、detekt、lint、`assembleDebug`/`assembleRelease`、`check_repository.py` 与 `MINGJI_BENCH=1` 基准通过；未触及真机，上述 2026-12-29 真机复测项保持不变。
+
+
+### 2026-12-30 剩余桌面待办处理：域名缓存读锁分离与修订号复查（仅桌面验证，无新增真机项）
+
+- 处理上文两项桌面已知边界：`ReportBuilder.namesFor` 读库改用独立 `namesReadLock` 串行，`clearGroupCache()` 只递增 `namesCacheGeneration` 并清表、不再等进行中的 DNS 读取；读取期间被清缓存的条目只供该次报告、不回填缓存。读完行后复查 `dnsRevision()`，若读取期间 `prune` 提交了新修订号（删行或 rowid 重排），放弃本次结果并从新修订号从 0 重读。补 `ReportNamesCacheTest` 2 例（修订号在读取期间变化重读 `[0, 0]` 后按新修订号增量；读取期间清缓存不入缓存、下次从 0 读）。
+- 复跑两项 `MINGJI_BENCH=1` 基准确认无回归（全量冷 416.7 ms、摘要热 51.3 ms、总览热 25.4 ms、`forEachLookup` 30 天 83.2 ms、十万连接缓存命中 91.5 ms，详见 PERF-NOTES）。
+- 桌面验证：四模块单测（1,108 例）、detekt、`lintRelease`、`assembleDebug`/`assembleRelease`、`check_repository.py` 与两项基准通过；未触及真机，上文真机待办（WAL 日志确认、十万级连接真机耗时、后台写阻塞压测、范围切换耗时、处理之后/更新后变化、§5/§8 真机项）保持不变。

@@ -22,6 +22,11 @@
 - 新增单测：`TableRevisionsTest`（批归属线程、丢弃与嵌套 begin、`HourDirtyBatch` 跨线程 hold/isActive）、`ReportNamesCacheTest`（同修订号增量追加、负应答不命名、清理删行后从头读、换窗口起点与 `clearGroupCache()` 重读、无修订号存储每次全读）、`MingjiStoreTest` 2 例（`prune` 只递增有行被删表的修订号、`forEachLookupAfter` 只读正向应答并按 rowid 增量）、`HourSummaryTest` 3 例（空清理保留缓存与修订号、只删旧摘要仍清缓存、单小时重建固定 4 条查询且与全量一致）。
 - 以上均为桌面 JVM 数字，**未在真机复测**；复核建议里的第 4、5 条（连接增量缓存、WAL 显式模式）按测量结果再定，本轮未改动。
 
+## 2026-12-30 剩余桌面待办处理：域名缓存读锁分离、修订号复查与基准复跑（仅桌面验证）
+
+- `ReportBuilder.namesFor` 重做同步：读库与 `Collector` 更新由单独的 `namesReadLock` 串行，不再占用 `namesCacheLock`；`clearGroupCache()` 只递增 `namesCacheGeneration` 并清空映射，不等进行中的 DNS 读取，读期间发生清缓存的那次条目只供本次报告、不回填缓存（代号不一致不写入）。`namesAttempt` 读完行后复查 `store.dnsRevision()`，若读取期间 `prune` 提交了新的修订号（删行或 rowid 重排），放弃本次结果并以新修订号从 0 重新读，消除并发报告可能漏标签的窗口。新增 `ReportNamesCacheTest` 2 例（读取期间修订号变化重读、读取期间清缓存不缓存该条目）。
+- 复跑两项 `MINGJI_BENCH=1` 基准确认无回归（Robolectric SDK 34 桌面，单次）：30 天合成库（24,000 访问、4,800 调用、2,880 连接、38,400 DNS）全量冷 416.7 ms / 86.9 MB，`forEachLookup` 30 天 83.2 ms / 13.0 MB，摘要冷 1,007.3 ms / 41.5 MB，后台建满 30 天小时缓存 7,361.6 ms，摘要热 51.3 ms / 7.0 MB，总览热 25.4 ms / 13.6 MB，`forEachConnection` 30 天 6.6 ms；十万连接基准 30 天列表 5,405.6 ms / 28.7 MB、`NetCorrelation.conversations` 45.8 ms、全量冷 5,502.8 ms、缓存命中 91.5 ms、插入 1 条新连接后 5,455.6 ms（绝对读取耗时仍受 Robolectric 逐列游标放大，见下节）。四模块单测 1,108 例（`:app` 727）；未触碰真机。
+
 ## 2026-12-30 复核处理（第二轮）：HourSummaryBuilder 拆分、日志模式可观测与十万连接基准（仅桌面验证）
 
 - `ReportBenchmarkTest.hundredThousandConnectionsBenchmark`（`MINGJI_BENCH=1` 才跑，写 `build/benchmark-connections.txt`）：30 天 100,000 条连接、20 个应用、200 个地址、两端口，随机时长 200–20,000 ms、次数 1–3。桌面 Robolectric SDK 34 结果（多轮）：30 天 `connections` 一次读 5,122–5,183 ms / 29 MB，`forEachConnection` 1 天 25–28 ms（约 3.3k 行）、7 天 515–521 ms（约 23k 行），`NetCorrelation.conversations` 100k 42–56 ms，全量报告冷 5,184–5,458 ms / 98–107 MB、连接缓存命中 69–76 ms / 55 MB、插入 1 条新连接后重建 5,117–5,303 ms / 87–92 MB。
