@@ -10,6 +10,15 @@
 | 30 天窗口报告构建耗时 | — | 慢约 0.15 秒 | 30 天窗口有 134 个 uid；原先整窗读两次，现在每个 uid 各读两次 |
 | 30 天窗口的数据量 | — | 约 2.7 万行访问记录、6.6 万行调用记录（计数合计约 42 万次） | 汇总在读取记录时累加，不再为每条记录建中间对象 |
 
+## 2026-12-30 真机测量：日志模式、冷启动与范围切换（`975c853` 同签名 release 覆盖安装）
+
+- 设备 OnePlus PKG110 / Android 17（无线 adb），在已装 0.17.6（12-28 安装，vc48，证书 SHA-256 `45e78766…d25a8`）上以同签名 `975c853` release 包 `adb install -r` 覆盖安装（`lastUpdateTime=2026-12-30 22:43:23`），数据保留：首页仍显示「总计 71,343 次」「上次 12月25日 21:01，实际监测 3 天 2 小时」。
+- `PRAGMA journal_mode` 三次冷启动均为 `truncate`（`MingjiStore: database journal mode: truncate`），该机平台默认未启用 WAL；尚未对比显式 `setWriteAheadLoggingEnabled(true)` 后的后台建缓存/前台读取并发与写阻塞。
+- 冷启动 3 次（`am force-stop` 后 `am start -W`）：`TotalTime` 271 / 191 / 167 ms，`controller built in` 71 / 8 / 10 ms，`first report available in` 884 / 612 / 577 ms（首次 271/884 为覆盖安装后首启，含冷初始化）。
+- 范围切换（当前 30 天数据约 71,343 次访问）：`range switch lock=0ms rebuild=…ms`，本次 510 ms、今天 135 ms、7 天 637 ms、30 天 634 ms；等锁均为 0 ms，耗时在重建报告。
+- 应用详情：DeepSeek `app detail built in 7ms`。
+- 结论：锁定等待不是瓶颈，暂不需要拆「读库出报告」与「写入同步」的锁；7/30 天重建约 0.63 s、今天约 0.14 s，冷启动首屏约 0.6 s（不计首启 0.88 s）。日志模式为 truncate，是否显式切 WAL 需先做对照测量后再改代码。
+
 ## 2026-12-30 复核处理：空清理不再冷启动缓存、DNS 域名缓存与单小时批量读（仅桌面验证）
 
 按 2026-12-30 静态复核建议落地不依赖真机的四项：

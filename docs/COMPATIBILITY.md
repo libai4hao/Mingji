@@ -265,7 +265,7 @@
 
 `setRange`/`selectSession` 改为先本地重建再后台刷新，无变化刷新复用存储数据修订号跳过重建；连续点击合并；范围控件超过 300 ms 显示细进度条；补范围规则、无变化刷新与点击合并单测。桌面 JVM 四模块单测、detekt、lint 与契约检查通过；未触碰真机。待真机测量项：
 
-- [ ] **切换范围与冷启动耗时**：用 logcat `MingjiSync` 的 `first report available in …ms`、`range switch lock=…ms rebuild=…ms`、`app detail built in …ms` 记录冷启动到首页有数字、点击切换到内容更新（拆分等锁/同步/建报告）、进入应用详情到列表出现；若等锁占主导再考虑拆“读库出报告”与“写入同步”的锁，若建报告占主导再做冷启动摘要缓存与 30 天首屏分步出。
+- [x] **切换范围与冷启动耗时**：2026-12-30 在 OnePlus PKG110 / Android 17 上以 `975c853` 同签名 release 包覆盖安装（保留数据，71,343 次访问）实测：三次冷启动 `TotalTime` 271/191/167 ms、`controller built in` 71/8/10 ms、`first report available in` 884/612/577 ms；范围切换 `range switch lock=0ms rebuild=…ms`：本次 510 ms、今天 135 ms、7 天 637 ms、30 天 634 ms；应用详情 `app detail built in 7ms`。等锁均为 0，瓶颈在重建报告而非锁，暂不拆锁；`PRAGMA journal_mode` 三次均为 `truncate`（该机默认未启用 WAL），显式 WAL 对比测量待做。
 
 ### 2026-12-30 复核修正（仅桌面验证，无新增真机项）
 
@@ -302,3 +302,9 @@
 - 处理上文两项桌面已知边界：`ReportBuilder.namesFor` 读库改用独立 `namesReadLock` 串行，`clearGroupCache()` 只递增 `namesCacheGeneration` 并清表、不再等进行中的 DNS 读取；读取期间被清缓存的条目只供该次报告、不回填缓存。读完行后复查 `dnsRevision()`，若读取期间 `prune` 提交了新修订号（删行或 rowid 重排），放弃本次结果并从新修订号从 0 重读。补 `ReportNamesCacheTest` 2 例（修订号在读取期间变化重读 `[0, 0]` 后按新修订号增量；读取期间清缓存不入缓存、下次从 0 读）。
 - 复跑两项 `MINGJI_BENCH=1` 基准确认无回归（全量冷 416.7 ms、摘要热 51.3 ms、总览热 25.4 ms、`forEachLookup` 30 天 83.2 ms、十万连接缓存命中 91.5 ms，详见 PERF-NOTES）。
 - 桌面验证：四模块单测（1,108 例）、detekt、`lintRelease`、`assembleDebug`/`assembleRelease`、`check_repository.py` 与两项基准通过；未触及真机，上文真机待办（WAL 日志确认、十万级连接真机耗时、后台写阻塞压测、范围切换耗时、处理之后/更新后变化、§5/§8 真机项）保持不变。
+
+
+### 2026-12-30 真机测量：日志模式、冷启动与范围切换（`975c853` 同签名 release）
+
+- 设备 OnePlus PKG110 / Android 17（无线 adb `192.168.18.240:5555`），在已装 0.17.6（12-28 安装，vc48）上以同签名 `975c853` release 包 `adb install -r` 覆盖安装，原记录保留（首页仍显示 71,343 次）；三次冷启动 `MingjiStore: database journal mode: truncate`，`MingjiApp: controller built in` 71/8/10 ms，`MingjiSync: first report available in` 884/612/577 ms；范围切换 `range switch lock=0ms rebuild=…ms`：本次 510 ms、今天 135 ms、7 天 637 ms、30 天 634 ms；应用详情 `app detail built in 7ms`。
+- 结论与待办：范围切换等锁为 0，无需拆锁；7/30 天重建约 0.63 s、今天 0.14 s，冷启动首屏约 0.6 s（首启 0.88 s）。日志模式为 `truncate`，未启用 WAL；是否显式 `setWriteAheadLoggingEnabled`、后台写阻塞并发压测与十万连接真机测量仍需另行安排（见上文）。
