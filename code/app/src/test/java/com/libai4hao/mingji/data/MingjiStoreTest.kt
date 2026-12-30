@@ -488,6 +488,25 @@ class MingjiStoreTest {
         assertEquals(dns + 2, store.dnsRevision())
     }
 
+    @Test fun pruningOnlyHourSummaryRowsStillMovesTheDataRevision() {
+        val db = store.writableDatabase
+        val hour = HourSummaryRow.hourOf(NOW)
+        db.execSQL(
+            "INSERT INTO hour_summary (hour, uid, pkg, category, accesses, denied, background, calls, last_t, events, denied_events) " +
+                "VALUES (?, ?, '', '', 0, 0, 0, 0, 0, '', '')",
+            arrayOf(hour.toString(), UID.toString())
+        )
+        val data = store.dataRevision()
+        val connections = store.connectionsRevision()
+        val dns = store.dnsRevision()
+        // No raw row, marker or session lies before the cutoff: only the cached summary row is dropped.
+        store.prune(hour + HourSummaryRow.HOUR_MS)
+        assertEquals(data + 1, store.dataRevision())
+        assertEquals(connections, store.connectionsRevision())
+        assertEquals(dns, store.dnsRevision())
+        assertEquals(0, db.rawQuery("SELECT COUNT(*) FROM hour_summary", null).use { if (it.moveToFirst()) it.getInt(0) else -1 })
+    }
+
     @Test fun dailyTotalsAddAllowedDeniedAndBackgroundPerLocalDay() {
         val rules = AccessRules(listOf(AccessRules.Category("contacts", listOf(OP), emptyList(), emptyList())))
         val other = MingjiStore(RuntimeEnvironment.getApplication(), policy, rules)

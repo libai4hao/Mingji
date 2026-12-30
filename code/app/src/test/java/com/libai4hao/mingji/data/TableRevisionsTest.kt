@@ -114,4 +114,19 @@ class TableRevisionsTest {
         onOtherThread { heldAfterDiscard = batch.hold(4000L, 4000L) }
         assertFalse(heldAfterDiscard)
     }
+
+    @Test
+    fun `another thread cannot discard the owner's held dirty hours`() {
+        val batch = HourDirtyBatch()
+        batch.begin()
+        assertTrue(batch.hold(1000L, 1000L))
+
+        // A late cleanup on another thread leaves the owner's batch and hours alone.
+        onOtherThread { batch.discard() }
+        assertTrue(batch.isActive())
+        assertTrue(batch.hold(2000L, 2000L))
+
+        batch.discard()
+        assertFalse(batch.isActive())
+    }
 }

@@ -30,10 +30,13 @@ class DomainNames private constructor(
             }
         }
 
-        /** The index built from what was added; call after the last [add]. */
+        /**
+         * The index built from what was added, as a snapshot: the map and its lists are copies, so
+         * adding more lookups to this collector later never changes a [DomainNames] already built.
+         */
         fun index(): Map<Key, List<MingjiStore.Lookup>> {
             for (list in buckets.values) list.sortBy { it.end }
-            return buckets
+            return buckets.mapValues { it.value.toList() }
         }
 
         fun build(): DomainNames = DomainNames(index())

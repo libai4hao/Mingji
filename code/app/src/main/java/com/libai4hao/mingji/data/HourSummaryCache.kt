@@ -140,6 +140,7 @@ internal class HourDirtyBatch {
 
     fun begin() {
         synchronized(lock) {
+            check(owner == null || owner === Thread.currentThread()) { "another thread's dirty batch is open" }
             hours.clear()
             owner = Thread.currentThread()
         }
@@ -156,8 +157,10 @@ internal class HourDirtyBatch {
         true
     }
 
+    /** Writes the owner's held hours; another thread's call leaves them to their owner. */
     fun flush(db: SQLiteDatabase) {
         val held = synchronized(lock) {
+            if (owner !== Thread.currentThread()) return
             owner = null
             val sorted = hours.sorted()
             hours.clear()
@@ -174,8 +177,10 @@ internal class HourDirtyBatch {
         }
     }
 
+    /** Drops the owner's held hours; another thread's call leaves them to their owner. */
     fun discard() {
         synchronized(lock) {
+            if (owner !== Thread.currentThread()) return
             owner = null
             hours.clear()
         }

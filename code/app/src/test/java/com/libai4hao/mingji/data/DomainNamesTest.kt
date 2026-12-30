@@ -64,6 +64,18 @@ class DomainNamesTest {
         assertEquals("late.example", streamed.domainOf(UID, ADDRESS, 2_100))
     }
 
+    @Test fun aBuiltIndexIsASnapshotThatLaterLookupsDoNotChange() {
+        val collector = DomainNames.Collector()
+        collector.add(lookup(1_000, "early.example"))
+        val built = collector.build()
+        collector.add(lookup(1_500, "late.example"))
+        val rebuilt = collector.build()
+        // Extending the collector (as the report's incremental DNS cache does) leaves the index it
+        // already handed out as it was.
+        assertEquals("early.example", built.domainOf(UID, ADDRESS, 2_000))
+        assertEquals("late.example", rebuilt.domainOf(UID, ADDRESS, 2_000))
+    }
+
     private companion object {
         const val UID = 10_123
         const val DOMAIN = "example.com"

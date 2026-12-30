@@ -558,11 +558,14 @@ class MingjiStore(
     /**
      * Logs the journal mode the platform chose when the database is opened. Nothing here sets it;
      * the line lets a device check read `PRAGMA journal_mode` from logcat and confirm whether
-     * concurrent reads and writes run under WAL without attaching a debugger.
+     * concurrent reads and writes run under WAL without attaching a debugger. A failed probe is
+     * logged as unknown and never keeps the database from opening.
      */
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
-        val mode = db.rawQuery("PRAGMA journal_mode", null).use { if (it.moveToFirst()) it.getString(0) else "?" }
+        val mode = runCatching {
+            db.rawQuery("PRAGMA journal_mode", null).use { if (it.moveToFirst()) it.getString(0) else "?" }
+        }.getOrDefault("?")
         android.util.Log.i(TAG, "database journal mode: $mode")
     }
 
@@ -732,7 +735,9 @@ class MingjiStore(
             // An hour holding pruned rows no longer matches what it summed; drop it and its markers.
             // A dropped summary needs the cache cleared; markers alone (an empty hour's built flag)
             // leave the cached empty answer valid.
-            hourRows += db.delete("hour_summary", "hour < CAST(? AS INTEGER)", args)
+            val summaryRows = db.delete("hour_summary", "hour < CAST(? AS INTEGER)", args)
+            hourRows += summaryRows
+            allRows += summaryRows
             for (table in listOf("hour_summary_built", "hour_dirty")) {
                 allRows += db.delete(table, "hour < CAST(? AS INTEGER)", args)
             }
@@ -1320,9 +1325,9 @@ class MingjiStore(
             db.endTransaction()
             error("writeBatch cannot be nested")
         }
-        dirtyBatch.begin()
         var committed = false
         try {
+            dirtyBatch.begin()
             val result = block()
             dirtyBatch.flush(db)
             db.setTransactionSuccessful()
