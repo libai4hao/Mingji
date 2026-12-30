@@ -49,9 +49,10 @@ interface MingjiStorage {
     fun dnsRevision(): Long = Long.MIN_VALUE
     /**
      * Positive-answer lookups (rcode 0) starting at or after [from] whose rowid is above [afterRowId],
-     * in rowid order, hidden uids skipped like [forEachLookup]; answers the highest rowid read, or null
-     * when the store cannot serve incremental reads. There is no upper time bound: a lookup past a
-     * window's end cannot name a connection inside it, and a later, wider window reuses the cursor.
+     * in rowid order, hidden uids skipped like [forEachLookup]; answers the highest rowid scanned
+     * (negative answers advance it too, so they are not read again), or null when the store cannot
+     * serve incremental reads. There is no upper time bound: a lookup past a window's end cannot name
+     * a connection inside it, and a later, wider window reuses the cursor.
      */
     fun forEachLookupAfter(afterRowId: Long, from: Long, each: (MingjiStore.Lookup) -> Unit): Long? = null
 

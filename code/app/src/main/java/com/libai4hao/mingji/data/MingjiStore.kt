@@ -914,23 +914,26 @@ class MingjiStore(
     /**
      * Positive-answer lookups (rcode 0) starting at or after [from] whose rowid is above [afterRowId],
      * in rowid order: only rows a [DomainNames] can use, read incrementally by the report builder.
-     * Answers the highest rowid read ([afterRowId] when none). There is no upper time bound on
-     * purpose: a row past a window's end is never matched by a connection inside it (matches are
-     * searched by answer time up to the connection), and skipping it here could hide it from a
-     * later, wider window that reuses the same cursor. Hidden uids are skipped like [forEachLookup].
+     * Answers the highest rowid scanned ([afterRowId] when none), advancing across negative answers
+     * too so they are not rescanned on every later report; hidden uids are skipped like
+     * [forEachLookup]. There is no upper time bound on purpose: a row past a window's end is never
+     * matched by a connection inside it (matches are searched by answer time up to the connection),
+     * and skipping it here could hide it from a later, wider window that reuses the same cursor.
      */
     override fun forEachLookupAfter(afterRowId: Long, from: Long, each: (Lookup) -> Unit): Long {
         var last = afterRowId
         readableDatabase.rawQuery(
-            "SELECT rowid, t, end_t, uid, domain, qtype, answers, rcode, count FROM dns " +
-                "WHERE rowid > ? AND t >= ? AND rcode = 0 ORDER BY rowid",
+            "SELECT rowid, rcode, t, end_t, uid, domain, qtype, answers, count FROM dns " +
+                "WHERE rowid > ? AND t >= ? ORDER BY rowid",
             arrayOf(afterRowId.toString(), from.toString())
         ).use { c ->
             while (c.moveToNext()) {
                 last = c.getLong(0)
+                // Negative answers still move the cursor but never build a Lookup or reach the index.
+                if (c.getInt(1) != 0) continue
                 val lookup = Lookup(
-                    c.getLong(1), c.getLong(2), c.getInt(3), c.getString(4), c.getInt(5),
-                    c.getString(6).split(',').filter { it.isNotEmpty() }, c.getInt(7), c.getInt(8)
+                    c.getLong(2), c.getLong(3), c.getInt(4), c.getString(5), c.getInt(6),
+                    c.getString(7).split(',').filter { it.isNotEmpty() }, 0, c.getInt(8)
                 )
                 if (!exclusions.hides(lookup.uid)) each(lookup)
             }

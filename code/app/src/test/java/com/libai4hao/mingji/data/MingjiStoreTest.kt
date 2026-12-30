@@ -449,10 +449,19 @@ class MingjiStoreTest {
         ))
         val seen = ArrayList<String>()
         val first = store.forEachLookupAfter(0, 0) { seen += it.domain }
-        // The negative answer is left to the SQL, not returned and then dropped.
         assertEquals(listOf("a.example", "b.example"), seen)
         // Nothing above the cursor: the cursor stays where it is.
         assertEquals(first, store.forEachLookupAfter(first, 0) { seen += it.domain })
+        assertEquals(listOf("a.example", "b.example"), seen)
+
+        // A trailing negative answer moves the cursor past itself without naming anything, so it is
+        // not scanned again by every later incremental read.
+        store.insertLookups(listOf(MingjiStore.Lookup(NOW + 50, NOW + 60, UID, "nx.example", 1,
+            listOf("93.184.216.34"), 3, 1)))
+        val afterNegative = store.forEachLookupAfter(first, 0) { seen += it.domain }
+        assertTrue(afterNegative > first)
+        assertEquals(listOf("a.example", "b.example"), seen)
+        assertEquals(afterNegative, store.forEachLookupAfter(afterNegative, 0) { seen += it.domain })
         assertEquals(listOf("a.example", "b.example"), seen)
 
         // A later append is returned by the next read; the time bound only drops earlier rows.

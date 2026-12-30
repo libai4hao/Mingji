@@ -281,7 +281,7 @@
 
 ### 2026-12-30 复核处理：剪枝失效、DNS 域名缓存与单小时批量读（仅桌面验证，无新增真机项）
 
-按 2026-12-30 静态复核建议落地四项不依赖真机的改动：`prune` 按表统计删除行数，只有删了 `access`/`call`/`hour_summary` 行才清解码小时缓存、删了 `connection`/`dns` 行才递增对应修订号、删了任意行才递增 `dataRevision`（空清理不再让下一个摘要冷读）；修订号与批内标记收进 `TableRevisions.kt`，`HourDirtyBatch` 与 `TableRevisions` 的批内标记按打开 `writeBatch` 的线程归属，别的线程写入立即落库/递增；单小时重建 `computeHourRows` 一次读整点两侧上下文再按 uid 分组分类（固定 4 条查询）；报告域名索引按 `dnsRevision` 与窗口起点缓存并经 `forEachLookupAfter` 按 rowid 增量读（SQL 过滤 `rcode = 0`，删除/换起点/`clearGroupCache()` 重读），`hour_dirty.seq` 删行后归零的前提写明注释；30 天合成基准补 38,400 条 DNS、4,800 条调用与 2,880 条连接（同机全量冷 451.5 ms、摘要稳态 48.5 ms、摘要总览 21.6 ms、`forEachLookup` 30 天 89.4 ms，见 PERF-NOTES）；补 `TableRevisionsTest`（3 例）、`ReportNamesCacheTest`（5 例）、`MingjiStoreTest` 2 例与 `HourSummaryTest` 3 例。连接增量缓存与 WAL 显式模式按复核建议等真机十万级连接与 `PRAGMA journal_mode` 测量后再定，本轮未改。桌面验证：四模块单测、detekt、lint、`check_repository.py` 与 `MINGJI_BENCH=1` 合成基准通过；未触及真机，上述 2026-12-29 真机复测项保持不变。
+按 2026-12-30 静态复核建议落地四项不依赖真机的改动：`prune` 按表统计删除行数，只有删了 `access`/`call`/`hour_summary` 行才清解码小时缓存、删了 `connection`/`dns` 行才递增对应修订号、删了任意行才递增 `dataRevision`（空清理不再让下一个摘要冷读）；修订号与批内标记收进 `TableRevisions.kt`，`HourDirtyBatch` 与 `TableRevisions` 的批内标记按打开 `writeBatch` 的线程归属，别的线程写入立即落库/递增；单小时重建 `computeHourRows` 一次读整点两侧上下文再按 uid 分组分类（固定 4 条查询）；报告域名索引按 `dnsRevision` 与窗口起点缓存并经 `forEachLookupAfter` 按 rowid 增量读（`rcode = 0` 才构造 Lookup、负应答推进游标，删除/换起点/`clearGroupCache()` 重读），`hour_dirty.seq` 删行后归零的前提写明注释；30 天合成基准补 38,400 条 DNS、4,800 条调用与 2,880 条连接（同机全量冷 451.5 ms、摘要稳态 48.5 ms、摘要总览 21.6 ms、`forEachLookup` 30 天 89.4 ms，见 PERF-NOTES）；补 `TableRevisionsTest`（3 例）、`ReportNamesCacheTest`（5 例）、`MingjiStoreTest` 2 例与 `HourSummaryTest` 3 例。连接增量缓存与 WAL 显式模式按复核建议等真机十万级连接与 `PRAGMA journal_mode` 测量后再定，本轮未改。桌面验证：四模块单测、detekt、lint、`check_repository.py` 与 `MINGJI_BENCH=1` 合成基准通过；未触及真机，上述 2026-12-29 真机复测项保持不变。
 
 
 ### 2026-12-30 复核处理（第二轮）：HourSummaryBuilder 拆分、日志模式可观测与十万连接基准（仅桌面验证，无新增真机项）
@@ -314,3 +314,10 @@
 
 - 设备 OnePlus PKG110 / Android 17：基于 `975c853` 的隔离测量包（`com.libai4hao.mingji.measure`，测后已卸载）对 30 天合成库（23,950 次访问、312 次调用、958 条连接）比较平台默认 `truncate` 与 `setWriteAheadLoggingEnabled(true)`：后台建小时摘要 + 持续写入期间，TRUNCATE 前台摘要单次 10.5–11.7 s、写入提交 p50 6.35–6.99 ms；WAL 前台摘要 8 秒完成 17–18 次（p50 343–439 ms，p95 905–949 ms）、首次触发 3.5–4.1 s→1.47–1.53 s、写入提交 p50 1.45–1.51 ms、后台 8 秒建成小时 588–607→686–695；单独完整报告循环耗时基本不变。详见 PERF-NOTES。
 - 据此 `MingjiStore` 构造时显式启用 WAL，`onOpen` 仍记录实际 `PRAGMA journal_mode`；补 `MingjiStoreTest.databaseOpensInWalMode`（四模块 1,109 例）。同签名 release 覆盖安装到真机（原记录保留，总计 71,343 次）：日志 `database journal mode: wal`，冷启动 `TotalTime` 204 ms、`first report available in 680ms`，范围切换 `range switch lock=0ms rebuild=…ms` 本次 408 / 今天 63 / 7 天 504 / 30 天 519 ms。
+
+
+### 2026-12-30 相关修改 review 收尾（仅桌面验证，无新增真机项）
+
+- 复核 `4c1ab63..a750902` 后修正一处增量 DNS 读边界：`forEachLookupAfter` 原先在 SQL 过滤 `rcode = 0`，导致位于游标之后的负应答不推进 rowid，之后每次摘要/总览报告都会重复扫描它们；改为只按起点与 rowid 过滤、负应答也推进游标但不构造 `Lookup` 也不入索引，`MingjiStoreTest` 原有用例补尾部负应答断言（总例数不变，四模块仍 1,109 例）。
+- 修正 `CODE_MAP` 中仍写着 `onOpen` “不设置、不改日志模式”的过期描述，改为与构造时显式启用 WAL 一致；同步 ARCHITECTURE/DATA_MODEL/PRD/PERF-NOTES/COMPATIBILITY 中“SQL 过滤 `rcode = 0`”的表述。
+- 复核未发现新的阻断级正确性问题：`TableRevisions`/`HourDirtyBatch` 的 owner 语义、`writeBatch` 回滚/提交时序、`HourSummaryBuilder` 锁顺序与 `namesFor` 的 generation/revision 复查、WAL 开启与伴生文件移动均与既有测试及真机日志一致。剩余风险与待办见 review 结论（域名缓存内存上限与历史窗口无上界读取需真机量测；WAL 对照使用独立小表写线程而非真实同步写入路径，降级移库的 WAL 伴生文件场景未加专门单测）。
