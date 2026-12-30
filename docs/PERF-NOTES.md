@@ -10,6 +10,21 @@
 | 30 天窗口报告构建耗时 | — | 慢约 0.15 秒 | 30 天窗口有 134 个 uid；原先整窗读两次，现在每个 uid 各读两次 |
 | 30 天窗口的数据量 | — | 约 2.7 万行访问记录、6.6 万行调用记录（计数合计约 42 万次） | 汇总在读取记录时累加，不再为每条记录建中间对象 |
 
+## 2026-12-30 真机对照：WAL 与平台默认 TRUNCATE 下的并发读写（隔离测量包，随后正式 `MingjiStore` 启用 WAL）
+
+- 方法：临时隔离副本基于 `975c853`（applicationId `com.libai4hao.mingji.measure`，debug，临时 `MeasureReceiver` 未合入 main，测后已卸载），注入 30 天合成库（23,950 次访问、312 次调用、958 条连接、20 应用、451 个非空小时）。`op=full` 先完整报告一次，再在 8 秒内循环调用 `ReportBuilder.report(from, to)`；`op=summary`/`op=build` 先调用 `report(summaryOnly=true, overview=true)` 触发摘要/后台 `mingji-hour-summary` 重建，再循环摘要读取；每个场景同时有写线程对独立小表 `measure_kv` 以每事务 20 行、约每 2 ms 一次的节奏写入，用来观察 SQLite 日志模式的读写互斥（不代表真实同步写入路径耗时）。切换方式是在隔离副本 `MingjiStore` 构造时按标记文件调用 `setWriteAheadLoggingEnabled(true)`；`op=build` 在触发前清空 `hour_summary`/`hour_summary_built`/`hour_dirty` 并重灌种子库。
+- 结果（OnePlus PKG110 / Android 17，8 秒窗口；`readerN` 为并发阶段完成的报告次数，`p50/p95/max` 为毫秒）：
+
+| 场景 | TRUNCATE（平台默认） | WAL |
+| --- | --- | --- |
+| full（完整报告循环 + 写入） | trigger 1,119–1,166 ms；readerN 18，p50 410 / p95 612 / max 798；writer 2,320 次提交，p50 0.95 / p95 2.48 / max 6.6 | trigger 1,120 ms；readerN 19，p50 399 / p95 610 / max 767；writer 1,957 次提交，p50 1.32 / p95 4.65 / max 13.5 |
+| summary（摘要循环 + 写入） | trigger 3,579 ms；readerN 1（单次 11,078 ms）；writer 737 次提交，p50 5.90 / p95 23.10 / max 48.7；builtHours 597 | trigger 1,494 ms；readerN 17，p50 398 / p95 940 / max 1,119；writer 1,939 次提交，p50 1.32 / p95 5.19 / max 13.2；builtHours 689 |
+| build（清空小时摘要后重建 + 摘要循环 + 写入） | 3 次：trigger 3,528 / 4,072 / 4,037 ms；readerN 1（10,516 / 11,737 / 11,045 ms）；writer 684–703 次提交，p50 6.35–6.99 / p95 22.56–24.64 / max 46.6–48.5；builtHours 588–607 | 3 次：trigger 1,474 / 1,525 / 1,482 ms；readerN 17–18，p50 343–439 / p95 905–949 / max 1,087–1,122；writer 1,823–2,532 次提交，p50 0.54–1.51 / p95 3.95–5.32 / max 12.0–13.5；builtHours 686–695 |
+
+- 结论：单独完整报告循环下两种日志模式的前台耗时基本一致（p50 399–410 ms）；但在后台建小时摘要 + 持续写入时，TRUNCATE 下前台摘要被写锁拖到单次 10.5–11.7 秒，WAL 下同样 8 秒窗口可完成 17–18 次摘要（p50 343–439 ms，p95 905–949 ms），首次触发 3.5–4.1 秒降到 1.47–1.53 秒，写入提交 p50 从 6.35–6.99 ms 降到 1.45–1.51 ms，后台建成小时数 588–607 提到 686–695。因此保留显式启用 WAL。
+- 正式改动：`MingjiStore` 构造时 `setWriteAheadLoggingEnabled(true)`（注释说明并发摘要/后台重建/同步写入场景），`onOpen` 日志改为记录实际模式；`preserveNewerDatabase` 原已连同 `-wal`/`-shm`/`-journal` 移动数据库与伴生文件，不改表结构或版本；新增 `MingjiStoreTest.databaseOpensInWalMode`。桌面四模块单测 1,109 例（`:app` 728）。
+- 真机复核：同签名 release 覆盖安装原 `975c853` 包（原记录保留：总计 71,343 次），启动日志 `MingjiStore: database journal mode: wal`；冷启动 `TotalTime` 204 ms、`first report available in 680ms`；范围切换 `range switch lock=0ms rebuild=…ms`：本次 408 ms、今天 63 ms、7 天 504 ms、30 天 519 ms；隔离测量包已卸载，手机保留带 WAL 的正式包。
+
 ## 2026-12-30 真机测量：日志模式、冷启动与范围切换（`975c853` 同签名 release 覆盖安装）
 
 - 设备 OnePlus PKG110 / Android 17（无线 adb），在已装 0.17.6（12-28 安装，vc48，证书 SHA-256 `45e78766…d25a8`）上以同签名 `975c853` release 包 `adb install -r` 覆盖安装（`lastUpdateTime=2026-12-30 22:43:23`），数据保留：首页仍显示「总计 71,343 次」「上次 12月25日 21:01，实际监测 3 天 2 小时」。

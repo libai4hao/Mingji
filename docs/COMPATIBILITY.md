@@ -308,3 +308,9 @@
 
 - 设备 OnePlus PKG110 / Android 17（无线 adb `192.168.18.240:5555`），在已装 0.17.6（12-28 安装，vc48）上以同签名 `975c853` release 包 `adb install -r` 覆盖安装，原记录保留（首页仍显示 71,343 次）；三次冷启动 `MingjiStore: database journal mode: truncate`，`MingjiApp: controller built in` 71/8/10 ms，`MingjiSync: first report available in` 884/612/577 ms；范围切换 `range switch lock=0ms rebuild=…ms`：本次 510 ms、今天 135 ms、7 天 637 ms、30 天 634 ms；应用详情 `app detail built in 7ms`。
 - 结论与待办：范围切换等锁为 0，无需拆锁；7/30 天重建约 0.63 s、今天 0.14 s，冷启动首屏约 0.6 s（首启 0.88 s）。日志模式为 `truncate`，未启用 WAL；是否显式 `setWriteAheadLoggingEnabled`、后台写阻塞并发压测与十万连接真机测量仍需另行安排（见上文）。
+
+
+### 2026-12-30 WAL 真机对照与正式启用（隔离测量包 + 同签名 release 复核）
+
+- 设备 OnePlus PKG110 / Android 17：基于 `975c853` 的隔离测量包（`com.libai4hao.mingji.measure`，测后已卸载）对 30 天合成库（23,950 次访问、312 次调用、958 条连接）比较平台默认 `truncate` 与 `setWriteAheadLoggingEnabled(true)`：后台建小时摘要 + 持续写入期间，TRUNCATE 前台摘要单次 10.5–11.7 s、写入提交 p50 6.35–6.99 ms；WAL 前台摘要 8 秒完成 17–18 次（p50 343–439 ms，p95 905–949 ms）、首次触发 3.5–4.1 s→1.47–1.53 s、写入提交 p50 1.45–1.51 ms、后台 8 秒建成小时 588–607→686–695；单独完整报告循环耗时基本不变。详见 PERF-NOTES。
+- 据此 `MingjiStore` 构造时显式启用 WAL，`onOpen` 仍记录实际 `PRAGMA journal_mode`；补 `MingjiStoreTest.databaseOpensInWalMode`（四模块 1,109 例）。同签名 release 覆盖安装到真机（原记录保留，总计 71,343 次）：日志 `database journal mode: wal`，冷启动 `TotalTime` 204 ms、`first report available in 680ms`，范围切换 `range switch lock=0ms rebuild=…ms` 本次 408 / 今天 63 / 7 天 504 / 30 天 519 ms。

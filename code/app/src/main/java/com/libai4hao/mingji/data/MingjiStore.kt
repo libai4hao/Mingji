@@ -33,6 +33,13 @@ class MingjiStore(
     private val rules: AccessRules? = null
 ) :
     SQLiteOpenHelper(context, "mingji.db", null, VERSION), MingjiStorage {
+    init {
+        // WAL lets reports keep reading while the background hour builder or sync writes commit; on the
+        // measured device the platform default was TRUNCATE, where concurrent reports stalled behind
+        // those writers. preserveNewerDatabase moves the -wal/-shm companions with the database.
+        setWriteAheadLoggingEnabled(true)
+    }
+
     override val exclusions: MonitoringExclusions get() = exclusionState.value
     private val appContext = context.applicationContext
     private val preferences: android.content.SharedPreferences
@@ -556,10 +563,10 @@ class MingjiStore(
     }
 
     /**
-     * Logs the journal mode the platform chose when the database is opened. Nothing here sets it;
-     * the line lets a device check read `PRAGMA journal_mode` from logcat and confirm whether
-     * concurrent reads and writes run under WAL without attaching a debugger. A failed probe is
-     * logged as unknown and never keeps the database from opening.
+     * Logs the journal mode the database is using when it is opened ([setWriteAheadLoggingEnabled]
+     * asks for WAL in the initializer). The line lets a device check confirm the mode from logcat
+     * without attaching a debugger. A failed probe is logged as unknown and never keeps the database
+     * from opening.
      */
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)

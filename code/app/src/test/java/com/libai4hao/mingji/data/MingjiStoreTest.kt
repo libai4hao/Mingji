@@ -43,6 +43,12 @@ class MingjiStoreTest {
         assertTrue("expected a journal-mode log, got $messages", messages.any { it.startsWith("database journal mode: ") })
     }
 
+    @Test fun databaseOpensInWalMode() {
+        val db = store.writableDatabase
+        val mode = db.rawQuery("PRAGMA journal_mode", null).use { if (it.moveToFirst()) it.getString(0).lowercase() else "" }
+        assertEquals("wal", mode)
+    }
+
     @Test fun duplicateRowsOfOneAccessAreKeptOnce() {
         val db = store.writableDatabase
         assertTrue(store.insertAccess(db, access()))
