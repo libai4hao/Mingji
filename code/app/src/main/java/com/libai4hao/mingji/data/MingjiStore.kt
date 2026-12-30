@@ -18,7 +18,6 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Local record of observed accesses and process starts. Nothing leaves the device.
@@ -50,31 +49,26 @@ class MingjiStore(
         get() = hourSummaryCache.budget
         set(value) { hourSummaryCache.budget = value }
 
+    /** Revision counters reports cache by, and the thread-owned batch marks of [writeBatch]. */
+    private val revisions = TableRevisions()
+
     /** Bumped after connections change; the report builder caches merged conversations by this value. */
-    private val connectionRevision = AtomicLong(0)
-
-    /** Set by [insertConnection] inside [writeBatch]; the revision moves after that transaction commits. */
-    @Volatile
-    private var batchConnectionsChanged = false
-
-    override fun connectionsRevision(): Long = connectionRevision.get()
+    override fun connectionsRevision(): Long = revisions.connectionRevision()
 
     override fun latestConnectionTime(): Long = readableDatabase.rawQuery("SELECT MAX(t) FROM connection", null).use { c ->
         if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else Long.MIN_VALUE
     }
 
     /** Bumped by every write that can change what a report reads; see [MingjiStorage.dataRevision]. */
-    private val dataRevision = AtomicLong(0)
+    override fun dataRevision(): Long = revisions.dataRevision()
 
-    /** Set inside [writeBatch] by any data-changing write; moved after that transaction commits. */
-    @Volatile
-    private var batchDataChanged = false
+    private fun bumpDataRevision() = revisions.bumpData()
 
-    override fun dataRevision(): Long = dataRevision.get()
-
-    private fun bumpDataRevision() {
-        if (dirtyBatch.isActive()) batchDataChanged = true else dataRevision.incrementAndGet()
-    }
+    /**
+     * Bumped after a prune drops lookup rows (which may renumber what is left); new lookups are read
+     * incrementally by rowid and do not move it. The report builder caches domain names by this value.
+     */
+    override fun dnsRevision(): Long = revisions.dnsRevision()
 
     override fun database(): SQLiteDatabase = writableDatabase
 
@@ -371,17 +365,9 @@ class MingjiStore(
     }
 
     /** Bumped whenever a daily total is written or pruned; see [MingjiStorage.dailyRevision]. */
-    private val dailyRevision = AtomicLong(0)
+    override fun dailyRevision(): Long = revisions.dailyRevision()
 
-    /** Set inside [writeBatch] by a daily total write; moved after that transaction commits. */
-    @Volatile
-    private var batchDailyChanged = false
-
-    private fun bumpDailyRevision() {
-        if (dirtyBatch.isActive()) batchDailyChanged = true else dailyRevision.incrementAndGet()
-    }
-
-    override fun dailyRevision(): Long = dailyRevision.get()
+    private fun bumpDailyRevision() = revisions.bumpDaily()
 
     override fun dailyCounts(fromDay: String, toDay: String, uid: Int?, pkg: String?): List<DailyAgg.Row> {
         val where = "day >= ? AND day <= ?" + (if (uid != null) " AND uid = ?" else "") + (if (pkg != null) " AND pkg = ?" else "")
@@ -717,26 +703,40 @@ class MingjiStore(
     override fun prune(before: Long) {
         val db = writableDatabase
         val args = arrayOf(before.toString())
+        // What went, by what reads it: a prune that removed nothing (most hourly runs do) must leave
+        // every revision and the decoded hour cache as they were, or the next report starts cold.
+        var hourRows = 0
+        var connectionRows = 0
+        var dnsRows = 0
+        var allRows = 0
         db.beginTransaction()
         try {
             for (table in listOf("access", "call", "connection", "dns", "process_start", "monitor_event")) {
-                db.delete(table, "t < CAST(? AS INTEGER)", args)
+                val n = db.delete(table, "t < CAST(? AS INTEGER)", args)
+                allRows += n
+                if (table == "access" || table == "call") hourRows += n
+                if (table == "connection") connectionRows += n
+                if (table == "dns") dnsRows += n
             }
             // An hour holding pruned rows no longer matches what it summed; drop it and its markers.
-            for (table in listOf("hour_summary", "hour_summary_built", "hour_dirty")) {
-                db.delete(table, "hour < CAST(? AS INTEGER)", args)
+            // A dropped summary needs the cache cleared; markers alone (an empty hour's built flag)
+            // leave the cached empty answer valid.
+            hourRows += db.delete("hour_summary", "hour < CAST(? AS INTEGER)", args)
+            for (table in listOf("hour_summary_built", "hour_dirty")) {
+                allRows += db.delete(table, "hour < CAST(? AS INTEGER)", args)
             }
-            db.delete("op_history", "span_to <= CAST(? AS INTEGER)", args)
-            db.delete("session", "end_t IS NOT NULL AND end_t < CAST(? AS INTEGER)", args)
+            allRows += db.delete("op_history", "span_to <= CAST(? AS INTEGER)", args)
+            allRows += db.delete("session", "end_t IS NOT NULL AND end_t < CAST(? AS INTEGER)", args)
             db.setTransactionSuccessful()
             recordedIdentities.clear()
         } finally {
             db.endTransaction()
         }
         // Cleared after the commit so a read between the delete and commit cannot cache pruned rows.
-        hourSummaryCache.clear()
-        connectionRevision.incrementAndGet()
-        bumpDataRevision()
+        if (hourRows > 0) hourSummaryCache.clear()
+        if (connectionRows > 0) revisions.bumpConnections()
+        if (dnsRows > 0) revisions.bumpDns()
+        if (allRows > 0) bumpDataRevision()
     }
 
     /** The system's long-term access counts, one row per app, operation and time slot (see [OpCount]). */
@@ -886,6 +886,33 @@ class MingjiStore(
                 if (!exclusions.hides(lookup.uid)) each(lookup)
             }
         }
+    }
+
+    /**
+     * Positive-answer lookups (rcode 0) starting at or after [from] whose rowid is above [afterRowId],
+     * in rowid order: only rows a [DomainNames] can use, read incrementally by the report builder.
+     * Answers the highest rowid read ([afterRowId] when none). There is no upper time bound on
+     * purpose: a row past a window's end is never matched by a connection inside it (matches are
+     * searched by answer time up to the connection), and skipping it here could hide it from a
+     * later, wider window that reuses the same cursor. Hidden uids are skipped like [forEachLookup].
+     */
+    override fun forEachLookupAfter(afterRowId: Long, from: Long, each: (Lookup) -> Unit): Long {
+        var last = afterRowId
+        readableDatabase.rawQuery(
+            "SELECT rowid, t, end_t, uid, domain, qtype, answers, rcode, count FROM dns " +
+                "WHERE rowid > ? AND t >= ? AND rcode = 0 ORDER BY rowid",
+            arrayOf(afterRowId.toString(), from.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                last = c.getLong(0)
+                val lookup = Lookup(
+                    c.getLong(1), c.getLong(2), c.getInt(3), c.getString(4), c.getInt(5),
+                    c.getString(6).split(',').filter { it.isNotEmpty() }, c.getInt(7), c.getInt(8)
+                )
+                if (!exclusions.hides(lookup.uid)) each(lookup)
+            }
+        }
+        return last
     }
 
     private fun createUserActionTable(db: SQLiteDatabase) {
@@ -1171,7 +1198,7 @@ class MingjiStore(
             put("sent", c.sent); put("received", c.received); put("sent_unattended", c.sentUnattended)
             // The monitor writes a connection again as it goes on, with the same start: the latest stands.
         }, SQLiteDatabase.CONFLICT_REPLACE)
-        if (dirtyBatch.isActive()) batchConnectionsChanged = true else connectionRevision.incrementAndGet()
+        revisions.bumpConnections()
         bumpDataRevision()
     }
 
@@ -1275,42 +1302,29 @@ class MingjiStore(
     override fun <T> writeBatch(db: SQLiteDatabase, block: () -> T): T {
         db.beginTransaction()
         // After acquiring the transaction another thread's batch has already committed, so an open
-        // batch here means this call is nested: refuse it before it can clear the outer batch.
-        if (dirtyBatch.isActive()) {
+        // batch on this thread here means the call is nested: refuse it before it can clear the outer batch.
+        if (!revisions.beginBatch()) {
             // End just this nested transaction without failing the outer one.
             db.setTransactionSuccessful()
             db.endTransaction()
             error("writeBatch cannot be nested")
         }
         dirtyBatch.begin()
-        batchConnectionsChanged = false
-        batchDailyChanged = false
-        batchDataChanged = false
         var committed = false
         try {
             val result = block()
             dirtyBatch.flush(db)
-            val connectionsChanged = batchConnectionsChanged
-            val dailyChanged = batchDailyChanged
-            val dataChanged = batchDataChanged
-            batchConnectionsChanged = false
-            batchDailyChanged = false
-            batchDataChanged = false
             db.setTransactionSuccessful()
             db.endTransaction()
             committed = true
             // Bumped only after commit: a reader that sees the new revision must also see the new rows.
-            if (connectionsChanged) connectionRevision.incrementAndGet()
-            if (dailyChanged) dailyRevision.incrementAndGet()
-            if (dataChanged) dataRevision.incrementAndGet()
+            revisions.commitBatch()
             return result
         } finally {
             if (!committed) {
                 dirtyBatch.discard()
                 if (db.inTransaction()) db.endTransaction()
-                batchConnectionsChanged = false
-                batchDailyChanged = false
-                batchDataChanged = false
+                revisions.discardBatch()
             }
         }
     }
@@ -1613,7 +1627,17 @@ class MingjiStore(
         return applied
     }
 
-    /** Sequence of the last write that dirtied [hour], or 0 when the hour is already clean. */
+    /**
+     * Sequence of the last write that dirtied [hour], or 0 when the hour is already clean.
+     *
+     * The sequence is not monotonic across the row's life: a rebuild or a prune deletes the row, so
+     * the next write starts at 1 again. An equal value before and after compute therefore proves
+     * "nothing was written" only under the callers' premise: every rebuild of an hour runs through
+     * one [ReportBuilder] and its hour rebuild lock, so no second rebuild can delete the row while
+     * one computes, and a prune's cutoff (day-aligned, outside the kept window) does not cross an
+     * hour being rebuilt. A second rebuild entry point or a backfill writing old hours would need
+     * this to become a counter that never resets.
+     */
     private fun hourWriteSeq(db: SQLiteDatabase, hour: Long): Long =
         db.rawQuery("SELECT seq FROM hour_dirty WHERE hour = ?", arrayOf(hour.toString())).use { c ->
             if (c.moveToFirst()) c.getLong(0) else 0L

@@ -126,26 +126,28 @@ internal class HourSummaryCache {
 
 /**
  * Dirty hours held until a write batch commits, so a page of rows writes hour_dirty once.
- * [MingjiStore.writeBatch] owns the begin/commit/discard sequence; every other caller only marks
- * dirty hours through [hold] or writes them directly when no batch is open.
+ * [MingjiStore.writeBatch] owns the begin/commit/discard sequence; a batch belongs to the thread
+ * that opened it, so a write from another thread is never held in it: [hold] answers false for
+ * any thread but the owner and that caller writes its dirty marks directly.
  */
 internal class HourDirtyBatch {
     private val lock = Any()
-    private var active = false
+    private var owner: Thread? = null
     private val hours = HashSet<Long>()
 
-    fun isActive(): Boolean = synchronized(lock) { active }
+    /** Whether the calling thread has a batch open; another thread's batch does not count. */
+    fun isActive(): Boolean = synchronized(lock) { owner === Thread.currentThread() }
 
     fun begin() {
         synchronized(lock) {
             hours.clear()
-            active = true
+            owner = Thread.currentThread()
         }
     }
 
-    /** Holds every hour in [first]..[last] (inclusive) when a batch is open; false leaves them to the caller. */
+    /** Holds every hour in [first]..[last] (inclusive) when the calling thread's batch is open; false leaves them to the caller. */
     fun hold(first: Long, last: Long): Boolean = synchronized(lock) {
-        if (!active) return@synchronized false
+        if (owner !== Thread.currentThread()) return@synchronized false
         var hour = first
         while (hour <= last) {
             hours += hour
@@ -156,7 +158,7 @@ internal class HourDirtyBatch {
 
     fun flush(db: SQLiteDatabase) {
         val held = synchronized(lock) {
-            active = false
+            owner = null
             val sorted = hours.sorted()
             hours.clear()
             sorted
@@ -174,7 +176,7 @@ internal class HourDirtyBatch {
 
     fun discard() {
         synchronized(lock) {
-            active = false
+            owner = null
             hours.clear()
         }
     }

@@ -151,6 +151,59 @@ class HourSummaryTest {
         }
     }
 
+    /** Counts the store reads a single hour rebuild makes while it computes its rows. */
+    private class CountingReads(private val real: MingjiStorage) : MingjiStorage by real {
+        private var counting = false
+        val reads = CopyOnWriteArrayList<String>()
+        override fun rebuildHourSummary(hour: Long, compute: () -> List<HourSummaryRow>): Boolean {
+            val was = counting
+            counting = true
+            try {
+                return real.rebuildHourSummary(hour, compute)
+            } finally {
+                counting = was
+            }
+        }
+        override fun uids(from: Long, to: Long): List<Int> {
+            if (counting) reads += "uids"
+            return real.uids(from, to)
+        }
+        override fun forEachAccess(from: Long, to: Long, uid: Int?, each: (MingjiStore.Access) -> Unit) {
+            if (counting) reads += "access"
+            real.forEachAccess(from, to, uid, each)
+        }
+        override fun forEachAccessSpanningBefore(before: Long, reach: Long, uid: Int?, each: (MingjiStore.Access) -> Unit) {
+            if (counting) reads += "spanning"
+            real.forEachAccessSpanningBefore(before, reach, uid, each)
+        }
+        override fun forEachCall(from: Long, to: Long, uid: Int?, each: (MingjiStore.Call) -> Unit) {
+            if (counting) reads += "call"
+            real.forEachCall(from, to, uid, each)
+        }
+    }
+
+    @Test
+    fun `a single hour build reads its rows once for every app`() {
+        val db = store.writableDatabase
+        // Twelve apps in one hour: reading one uid at a time would issue four queries for each.
+        for (i in 0 until 12) {
+            val uid = 10100 + i
+            val pkg = "com.example.app$i"
+            val t = firstFull + 10 * 60_000L + i * 1_000L
+            store.insertAccess(db, access(t, "android:fine_location", uid = uid, pkg = pkg))
+            store.insertCall(db, MingjiStore.Call(t + 200, t + 400, uid, 100 + i, pkg,
+                "ILocationManager", "getCurrentLocation", 1, "fg", true))
+        }
+        val counting = CountingReads(store)
+        val b = builder(storage = counting)
+        val summary = b.report(firstFull, firstFull + hour, summaryOnly = true)
+        assertEquals(listOf("spanning", "access", "call", "uids"), counting.reads.toList())
+
+        val full = b.report(firstFull, firstFull + hour)
+        assertEquals(full.apps, summary.apps)
+        assertEquals(NoticeSummary.of(full, firstFull + hour), NoticeSummary.of(summary, firstFull + hour))
+    }
+
     @Test
     fun `summary path reads cached hours and matches a full report`() {
         seed()
@@ -259,6 +312,44 @@ class HourSummaryTest {
         store.prune(firstFull + hour)
         assertFalse(store.hourSummaryBuiltHours(firstFull, lastFullEnd).contains(firstFull))
         assertTrue(store.hourSummaryBuiltHours(firstFull, lastFullEnd).contains(firstFull + hour))
+    }
+
+    @Test
+    fun `a prune that removed nothing leaves the revisions and the decoded hours alone`() {
+        seed()
+        builder().report(from, to, summaryOnly = true)
+        val rows = store.hourSummaryRows(firstFull, lastFullEnd)
+        assertTrue(rows.isNotEmpty())
+        val data = store.dataRevision()
+        val connections = store.connectionsRevision()
+        val dns = store.dnsRevision()
+
+        // The hourly prune runs even when the day-aligned cutoff moved nothing.
+        store.prune(0L)
+        assertEquals(data, store.dataRevision())
+        assertEquals(connections, store.connectionsRevision())
+        assertEquals(dns, store.dnsRevision())
+        // The decoded hours are still cached: deleting the stored rows behind the store's back
+        // still reads the same rows back.
+        store.writableDatabase.execSQL(
+            "DELETE FROM hour_summary WHERE hour >= ? AND hour < ?", arrayOf(firstFull, lastFullEnd)
+        )
+        assertEquals(rows, store.hourSummaryRows(firstFull, lastFullEnd))
+    }
+
+    @Test
+    fun `a prune that dropped only old summaries still drops the decoded hours`() {
+        seed()
+        builder().report(from, to, summaryOnly = true)
+        val rows = store.hourSummaryRows(firstFull, lastFullEnd)
+        assertTrue(rows.isNotEmpty())
+        // Cut inside the last built hour: its raw rows stay, its summary and markers go.
+        val cutoff = lastFullEnd - 30 * 60_000L
+        store.prune(cutoff)
+        // The cached decoded hour is gone, so the rows that were dropped from the table cannot
+        // come back from the cache; what the table still holds is read again.
+        assertTrue(store.hourSummaryRows(lastFullEnd - hour, lastFullEnd).none { it.hour == lastFullEnd - hour })
+        assertTrue(store.hourSummaryBuiltHours(lastFullEnd - hour, lastFullEnd).isEmpty())
     }
 
     @Test

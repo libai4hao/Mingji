@@ -40,6 +40,20 @@ interface MingjiStorage {
 
     fun lookups(from: Long, to: Long = Long.MAX_VALUE, uid: Int? = null): List<MingjiStore.Lookup>
     fun forEachLookup(from: Long, to: Long, uid: Int? = null, each: (MingjiStore.Lookup) -> Unit)
+    /**
+     * Changes whenever stored lookups are dropped or renumbered (a prune that removed rows); a
+     * constant unknown value (the default) tells the report builder the store cannot say, so it
+     * reads lookups in full every time. Appends do not move it: they are picked up incrementally
+     * by rowid through [forEachLookupAfter].
+     */
+    fun dnsRevision(): Long = Long.MIN_VALUE
+    /**
+     * Positive-answer lookups (rcode 0) starting at or after [from] whose rowid is above [afterRowId],
+     * in rowid order, hidden uids skipped like [forEachLookup]; answers the highest rowid read, or null
+     * when the store cannot serve incremental reads. There is no upper time bound: a lookup past a
+     * window's end cannot name a connection inside it, and a later, wider window reuses the cursor.
+     */
+    fun forEachLookupAfter(afterRowId: Long, from: Long, each: (MingjiStore.Lookup) -> Unit): Long? = null
 
     fun insertUserAction(a: MingjiStore.UserAction)
     fun insertPackageEvent(t: Long, uid: Int, pkg: String, event: MingjiStore.PackageEvent)
@@ -136,9 +150,11 @@ interface MingjiStorage {
      */
     fun markHoursBuiltEmpty(hours: Collection<Long>): Set<Long> = hours.toSet()
     /**
-     * Runs [block] and the hour dirty marks its writes produced on [db] as one transaction: the marks
-     * are flushed together before commit and dropped on failure, so a caller cannot commit data
-     * without its dirty hours or leave marks behind after a rollback. The default runs [block] as is.
+     * Runs [block] and the hour dirty marks and revision bumps its writes produced on [db] as one
+     * transaction belonging to the calling thread: the marks are flushed together before commit and
+     * dropped on failure, so a caller cannot commit data without its dirty hours or leave marks
+     * behind after a rollback. A write from another thread is never part of the batch. The default
+     * runs [block] as is.
      */
     fun <T> writeBatch(db: SQLiteDatabase, block: () -> T): T = block()
     /** Cached rows for hours in [fromHour]..[toHour). */

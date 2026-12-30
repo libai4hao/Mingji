@@ -429,6 +429,59 @@ class MingjiStoreTest {
         answers = listOf("93.184.216.34", "2606:2800::1"), rcode = 0, count = 2
     )
 
+    @Test fun lookupsAreReadIncrementallyByRowidAndOnlyPositiveAnswers() {
+        store.insertLookups(listOf(
+            lookup(t = NOW, domain = "a.example"),
+            MingjiStore.Lookup(NOW + 10, NOW + 20, UID, "missing.example", 1, listOf("93.184.216.34"), 3, 1),
+            lookup(t = NOW + 30, domain = "b.example")
+        ))
+        val seen = ArrayList<String>()
+        val first = store.forEachLookupAfter(0, 0) { seen += it.domain }
+        // The negative answer is left to the SQL, not returned and then dropped.
+        assertEquals(listOf("a.example", "b.example"), seen)
+        // Nothing above the cursor: the cursor stays where it is.
+        assertEquals(first, store.forEachLookupAfter(first, 0) { seen += it.domain })
+        assertEquals(listOf("a.example", "b.example"), seen)
+
+        // A later append is returned by the next read; the time bound only drops earlier rows.
+        store.insertLookups(listOf(lookup(t = NOW + 40, domain = "c.example")))
+        val appended = ArrayList<String>()
+        assertTrue(store.forEachLookupAfter(first, 0) { appended += it.domain } > first)
+        assertEquals(listOf("c.example"), appended)
+        assertEquals(listOf("b.example", "c.example"),
+            buildList { store.forEachLookupAfter(0, NOW + 25) { add(it.domain) } })
+    }
+
+    @Test fun pruningMovesOnlyTheRevisionsOfTablesItRemovedRowsFrom() {
+        val db = store.writableDatabase
+        val later = NOW + 10 * DAY
+        store.insertLookups(listOf(lookup(t = NOW, domain = "old.example"), lookup(t = later, domain = "kept.example")))
+        store.insertAccess(db, access(t = later))
+        store.insertConnection(db, MingjiStore.Connection(later, later, UID, "tcp", "93.184.216.34", 443, 1, "fg", true))
+        val data = store.dataRevision()
+        val connections = store.connectionsRevision()
+        val dns = store.dnsRevision()
+
+        // Nothing lies before the epoch: no deletion, no revision moves.
+        store.prune(0)
+        assertEquals(data, store.dataRevision())
+        assertEquals(connections, store.connectionsRevision())
+        assertEquals(dns, store.dnsRevision())
+
+        // Only the lookup at NOW lies before this cutoff: its table's revision moves with the data one.
+        store.prune(NOW + MINUTE)
+        assertEquals(data + 1, store.dataRevision())
+        assertEquals(connections, store.connectionsRevision())
+        assertEquals(dns + 1, store.dnsRevision())
+        assertEquals(listOf("kept.example"), store.lookups(0).map { it.domain })
+
+        // Dropping the remaining rows moves each table's revision once more.
+        store.prune(later + MINUTE)
+        assertEquals(data + 2, store.dataRevision())
+        assertEquals(connections + 1, store.connectionsRevision())
+        assertEquals(dns + 2, store.dnsRevision())
+    }
+
     @Test fun dailyTotalsAddAllowedDeniedAndBackgroundPerLocalDay() {
         val rules = AccessRules(listOf(AccessRules.Category("contacts", listOf(OP), emptyList(), emptyList())))
         val other = MingjiStore(RuntimeEnvironment.getApplication(), policy, rules)

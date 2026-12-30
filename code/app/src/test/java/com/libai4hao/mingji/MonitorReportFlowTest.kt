@@ -35,11 +35,16 @@ class MonitorReportFlowTest {
     private val policy = MutableStateFlow(MonitoringExclusions())
     private lateinit var store: MingjiStore
 
+    /** Counts DNS lookup reads; a full read or an incremental read from a store revision is one pass. */
     private class CountingStore(private val real: MingjiStorage) : MingjiStorage by real {
         var lookups = 0
         override fun forEachLookup(from: Long, to: Long, uid: Int?, each: (MingjiStore.Lookup) -> Unit) {
             lookups++
             real.forEachLookup(from, to, uid, each)
+        }
+        override fun forEachLookupAfter(afterRowId: Long, from: Long, each: (MingjiStore.Lookup) -> Unit): Long? {
+            lookups++
+            return real.forEachLookupAfter(afterRowId, from, each)
         }
     }
 

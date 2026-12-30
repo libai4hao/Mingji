@@ -72,8 +72,12 @@ class ReportBenchmarkTest {
             val from = day0 + 10 * 60_000L
             val to = day0 + 30 * 24 * hour + 20 * 60_000L
             seed(store, day0)
-            lines += "synthetic 30d: accesses=${store.accesses(day0, day0 + 30 * 24 * hour, null).size} " +
-                "hours=${store.hourSummaryBuiltHours(day0, day0 + 30 * 24 * hour).size}"
+            val dayEnd = day0 + 30 * 24 * hour
+            lines += "synthetic 30d: accesses=${store.accesses(day0, dayEnd, null).size} " +
+                "calls=${store.calls(day0, dayEnd, null).size} " +
+                "connections=${store.connections(day0, dayEnd, null).size} " +
+                "lookups=${store.lookups(day0, dayEnd, null).size} " +
+                "hours=${store.hourSummaryBuiltHours(day0, dayEnd).size}"
 
             val traffic = { _: Long, _: Long ->
                 (0 until apps).associate { uidOf(it) to NetworkUsage.Traffic(100_000L + it * 1_000L, 40_000L, 10_000L) }
@@ -108,13 +112,20 @@ class ReportBenchmarkTest {
                 store.forEachConnection(day0, streamEnd) { n++ }
                 n
             }
-            lines += "streamed rows: accesses=$accessCount calls=$callCount connections=$connectionCount"
+            val lookupCount = measure("forEachLookup 30d stream") {
+                var n = 0
+                store.forEachLookup(day0, streamEnd, null) { n++ }
+                n
+            }
+            lines += "streamed rows: accesses=$accessCount calls=$callCount connections=$connectionCount lookups=$lookupCount"
 
             val coldStarted = System.nanoTime()
             val firstSummary = measure("summary report 30d (cold start)") {
                 builder.report(from, to, summaryOnly = true)
             }
-            assertEquals(full.apps, firstSummary.apps)
+            // The notice-only summary skips lookup labels, so its destinations count raw addresses;
+            // every other app field matches the full report.
+            assertEquals(full.apps.map { it.copy(destinations = 0) }, firstSummary.apps.map { it.copy(destinations = 0) })
             assertEquals(com.libai4hao.mingji.data.NoticeSummary.of(full, to), com.libai4hao.mingji.data.NoticeSummary.of(firstSummary, to))
 
             val deadline = System.currentTimeMillis() + 180_000
@@ -125,7 +136,7 @@ class ReportBenchmarkTest {
             assertEquals(((lastFullEnd - firstFull) / hour).toInt(), store.hourSummaryBuiltHours(firstFull, lastFullEnd).size)
 
             val warm = measure("summary report 30d (warm cache)") { builder.report(from, to, summaryOnly = true) }
-            assertEquals(full.apps, warm.apps)
+            assertEquals(full.apps.map { it.copy(destinations = 0) }, warm.apps.map { it.copy(destinations = 0) })
             val overview = measure("summary overview 30d (warm cache)") {
                 builder.report(from, to, summaryOnly = true, overview = true)
             }
@@ -144,6 +155,7 @@ class ReportBenchmarkTest {
         val random = Random(20261229)
         val db = store.writableDatabase
         val opCounts = ArrayList<MingjiStore.OpCount>()
+        val lookups = ArrayList<MingjiStore.Lookup>()
         store.writeBatch(db) {
             for (day in 0 until 30) {
                 for (hourOfDay in 7 until 23) {
@@ -154,8 +166,10 @@ class ReportBenchmarkTest {
                         val uid = uidOf(index)
                         val pkg = pkgOf(index)
                         val op = ops[app % ops.size]
+                        var lastT = hourStart
                         for (r in 0 until 10) {
                             val t = hourStart + random.nextLong(0, hour)
+                            lastT = t
                             val background = random.nextInt(5) == 0
                             val denied = random.nextInt(12) == 0
                             store.insertAccess(db, MingjiStore.Access(
@@ -163,21 +177,33 @@ class ReportBenchmarkTest {
                                 if (background) "bg" else "fg", !background, if (denied) 1 else 0, false, "live"
                             ))
                         }
-                        // A traced clipboard call beside the reads: the overlap step absorbs it into one of them.
-                        if (op == "android:read_clipboard" && random.nextBoolean()) {
-                            val t = hourStart + random.nextLong(0, hour)
-                            store.insertCall(db, MingjiStore.Call(t, t + 200, uid, 2_000 + index, pkg,
-                                "IClipboard", "getPrimaryClip", 1, "fg", true))
-                        }
+                        // Two traced calls beside the reads: the overlap step absorbs each into one of them.
+                        store.insertCall(db, MingjiStore.Call(lastT, lastT + 200, uid, 2_000 + index, pkg,
+                            "IClipboard", "getPrimaryClip", 1, "fg", true))
+                        store.insertCall(db, MingjiStore.Call(lastT, lastT + 300, uid, 2_000 + index, pkg,
+                            "ILocationManager", "getCurrentLocation", 1, "fg", true))
                     }
-                    // Two connections an hour: some sent in the background so the attention item is raised.
-                    for (c in 0 until 2) {
+                    // Six connections an hour to the address pool the lookups answer for; some sent in
+                    // the background so the attention item is raised.
+                    for (c in 0 until 6) {
                         val index = ((day * 24 + hourOfDay) * 2 + c) % apps
                         val t = hourStart + random.nextLong(0, hour)
+                        val address = "93.184.216.${(day + hourOfDay + c) % 8}"
                         store.insertConnection(db, MingjiStore.Connection(
-                            t, t + random.nextLong(200, 20_000), uidOf(index), "tcp", "93.184.216.$c", 443, 1,
+                            t, t + random.nextLong(200, 20_000), uidOf(index), "tcp", address, 443, 1,
                             "bg", false, 8_000L + random.nextLong(0, 10_000), 2_000L, 6_000L
                         ))
+                    }
+                    // Domain lookups: every app resolves four names an hour, about one in ten not found.
+                    for (lookupIndex in 0 until apps * 4) {
+                        val index = lookupIndex / 4
+                        val d = lookupIndex % 4
+                        val t = hourStart + random.nextLong(0, hour)
+                        val negative = random.nextInt(10) == 0
+                        val domain = if (negative) "nx$d.example.com" else "svc${(index * 3 + d) % 40}.example.com"
+                        val address = "93.184.216.${(index + d) % 8}"
+                        lookups += MingjiStore.Lookup(t, t + random.nextLong(10, 200), uidOf(index), domain, 1,
+                            if (negative) emptyList() else listOf(address), if (negative) 3 else 0, 1 + random.nextInt(3))
                     }
                     if (hourOfDay % 8 == 7) {
                         for (a in 0 until 2) {
@@ -194,6 +220,7 @@ class ReportBenchmarkTest {
                 }
             }
         }
+        store.insertLookups(lookups)
         store.replaceOpCounts(opCounts, day0, listOf(day0..(day0 + 30 * 24 * hour)))
     }
 

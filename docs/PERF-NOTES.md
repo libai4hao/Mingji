@@ -10,6 +10,18 @@
 | 30 天窗口报告构建耗时 | — | 慢约 0.15 秒 | 30 天窗口有 134 个 uid；原先整窗读两次，现在每个 uid 各读两次 |
 | 30 天窗口的数据量 | — | 约 2.7 万行访问记录、6.6 万行调用记录（计数合计约 42 万次） | 汇总在读取记录时累加，不再为每条记录建中间对象 |
 
+## 2026-12-30 复核处理：空清理不再冷启动缓存、DNS 域名缓存与单小时批量读（仅桌面验证）
+
+按 2026-12-30 静态复核建议落地不依赖真机的四项：
+
+- `prune` 按表统计删除行数：只有真删了 `access`/`call`/`hour_summary` 行才清 `HourSummaryCache`（只删 `hour_summary_built` 空小时标记不清），删了 `connection`/`dns` 行才递增对应修订号，删了任意行才递增 `dataRevision`；每小时一次的清理在按天对齐的截止点未变时什么都不删，不再让下一次摘要冷读（30 天摘要冷读与热读真机数字见 COMPATIBILITY §11）。
+- 修订号与批内标记收进 `TableRevisions`，`HourDirtyBatch` 也记录打开批次的线程：别的线程的写入立即落库/递增，不会被另一个线程未提交的 `writeBatch` 吞掉；本线程批内写入仍是提交后递增、回滚不递增。
+- 单小时重建 `computeHourRows` 改为一次读整点两侧 65 秒上下文（跨界会话、窗口访问、调用）再在内存按 uid 分组分类，固定 4 条查询（20 个应用时原来每小时约 80 条）；`classify` 与归并仍按 uid，结果由既有全量/摘要一致性测试与新增 12 应用单测守住；按天分片的原始回退仍逐 uid 读。
+- 报告域名索引 `namesFor` 按 `dnsRevision()` 与窗口起点（含 6 小时回看）缓存 `DomainNames.Collector` 与已建索引（最多 2 个起点）：修订号不变时只经 `forEachLookupAfter(lastRowId, windowStart)` 增量读追加行（SQL 过滤 `rcode = 0`、只读起点之后的行、不回看上限，窗口结束向前移动不重读整表），有新行才重建索引；`prune` 删了 `dns` 行时递增 `dnsRevision`（表清空后 rowid 重排也会重读），换窗口起点或 `clearGroupCache()` 时重读；不支持修订号的存储每次 `forEachLookup` 全读。`hour_dirty.seq` 删行后重置、不单调的前提已写进代码注释（单 `ReportBuilder` 串行重建，清理不跨正在重建的小时）。
+- 30 天合成基准补到更接近真实分布：24,000 条访问、4,800 条调用（每块 2 条）、2,880 条连接（每小时 6 条）、38,400 条 DNS 查询（每小时每应用 4 条，约 1/10 `rcode=3` 负应答），并补 `forEachLookup` 30 天流式读取计时。同机 Robolectric SDK 34 结果：全量报告冷 451.5 ms / 84.1 MB（上一版基准无 DNS 为 279.7 ms / 40.7 MB，增量主要是 38,400 行 DNS 读取与解码）、`forEachLookup` 30 天 89.4 ms / 13.0 MB、摘要冷启动 1,004.3 ms / 41.3 MB、后台建满 30 天小时缓存 7,267.0 ms、摘要稳态 48.5 ms / 6.8 MB、摘要总览稳态 21.6 ms / 12.9 MB。通知专用摘要（`summaryOnly` 且 `overview=false`）仍不读 DNS，`destinations` 按原始地址计数，其余应用字段与全量报告一致。
+- 新增单测：`TableRevisionsTest`（批归属线程、丢弃与嵌套 begin、`HourDirtyBatch` 跨线程 hold/isActive）、`ReportNamesCacheTest`（同修订号增量追加、负应答不命名、清理删行后从头读、换窗口起点与 `clearGroupCache()` 重读、无修订号存储每次全读）、`MingjiStoreTest` 2 例（`prune` 只递增有行被删表的修订号、`forEachLookupAfter` 只读正向应答并按 rowid 增量）、`HourSummaryTest` 3 例（空清理保留缓存与修订号、只删旧摘要仍清缓存、单小时重建固定 4 条查询且与全量一致）。
+- 以上均为桌面 JVM 数字，**未在真机复测**；复核建议里的第 4、5 条（连接增量缓存、WAL 显式模式）按测量结果再定，本轮未改动。
+
 ## 2026-12-30 复核修正：小时重建计算移出写事务（仅桌面验证）
 
 - `rebuildHourSummary` 改为先在事务外调用 `compute()` 读原始记录并分类，再用短写事务核对 `hour_dirty.seq`：计算期间该小时没有新标脏（序号未变）才执行 `replaceHourSummary` 并清除脏标记，变了则放弃写入、保留脏标记并返回 false；调用方（`prepareHourSummaries`/后台重建线程）只在返回 true 时把小时记为 ready，失败时该小时继续走原始记录回退或留待下次重建。

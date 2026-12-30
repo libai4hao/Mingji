@@ -324,7 +324,54 @@ class ReportBuilder(
         synchronized(groupedByWindow) { groupedByWindow.clear() }
         synchronized(earlierCache) { earlierCache.clear() }
         synchronized(connectionCacheLock) { connectionCache.clear() }
+        synchronized(namesCacheLock) { namesCache.clear() }
     }
+
+    /**
+     * Domain names from the store's lookups covering the window starting at [from], cached by the
+     * store's DNS revision and that window start (lookback included). The table only grows while a
+     * revision stays put, so rows above the last rowid read are fetched incrementally and added to
+     * the cached collector; the built index is kept until a row arrives. A newer revision (a prune
+     * that dropped rows, which may also renumber the rest) or another window start reads the
+     * window from scratch. Lookups read may lie past the window's end; such a lookup cannot name a
+     * connection inside the window (its answer time is later than the connection, and matches are
+     * searched by answer time up to the connection), so keeping it changes no label. A store that
+     * cannot name a DNS revision is read with [MingjiStorage.forEachLookup] every time.
+     */
+    private class NamesCacheEntry(val revision: Long, val windowStart: Long) {
+        var lastRowId = 0L
+        val collector = DomainNames.Collector()
+        var built: DomainNames? = null
+    }
+    private val namesCacheLock = Any()
+    private val namesCache = object : LinkedHashMap<Long, NamesCacheEntry>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, NamesCacheEntry>?) = size > 2
+    }
+
+    private fun namesFor(from: Long, to: Long): DomainNames {
+        val windowStart = from - DomainNames.LOOKBACK_MS
+        val revision = store.dnsRevision()
+        if (revision == Long.MIN_VALUE) return readNames(windowStart, to)
+        synchronized(namesCacheLock) {
+            var cached = namesCache[windowStart]
+            if (cached == null || cached.revision != revision) {
+                cached = NamesCacheEntry(revision, windowStart)
+                namesCache[windowStart] = cached
+            }
+            val entry: NamesCacheEntry = cached
+            val last = store.forEachLookupAfter(entry.lastRowId, windowStart) { entry.collector.add(it) }
+                ?: return readNames(windowStart, to)
+            if (last != entry.lastRowId) {
+                entry.lastRowId = last
+                entry.built = entry.collector.build()
+            }
+            return entry.built ?: entry.collector.build().also { entry.built = it }
+        }
+    }
+
+    /** All lookups of the window read straight from the store; the path for stores without a DNS revision. */
+    private fun readNames(windowStart: Long, to: Long): DomainNames =
+        DomainNames.Collector().also { names -> store.forEachLookup(windowStart, to) { names.add(it) } }.build()
 
     /**
      * Connections of [from]..[to], lookup traffic left out, merged into conversations per uid.
@@ -464,8 +511,7 @@ class ReportBuilder(
         // kept: the positive answers per address, and the connections of each app. Lookup traffic is
         // left out as it never names a destination conversation. A notice-only report needs neither
         // names nor the connection labels built from them, so it skips reading lookups altogether.
-        val names = if (summaryOnly && !overview) DomainNames(emptyList()) else
-            DomainNames.Collector().also { names -> store.forEachLookup(from - DomainNames.LOOKBACK_MS, to) { names.add(it) } }.build()
+        val names = if (summaryOnly && !overview) DomainNames(emptyList()) else namesFor(from, to)
         val connections = HashMap<AppKey, MutableList<MingjiStore.Connection>>()
         for ((uid, merged) in reportConnections(from, to)) {
             val into = connections.getOrPut(AppKey(uid, ownerOf(uid, null))) { ArrayList() }
@@ -1124,11 +1170,50 @@ class ReportBuilder(
         }
     }
 
-    /** Classifies one hour with a small context on each side, keeping records whose start is inside it. */
+    /**
+     * Classifies one hour with a small context on each side, keeping records whose start is inside
+     * it. The hour's rows and their context are read once for every uid and grouped in memory, so
+     * an hour with many apps costs a fixed number of queries instead of four per app; classification
+     * still runs per uid, so the result matches the per-uid path. Only this single-hour path batches:
+     * the day-chunked raw fallback in [rawBuckets] keeps reading one uid at a time to bound memory.
+     */
     private fun computeHourRows(hour: Long): List<HourSummaryRow> {
         val end = hour + HourSummaryRow.HOUR_MS
         val pad = HourSummaryRow.PAD_MS
-        val buckets = rawBuckets(hour, end - 1, hour - pad, end + pad) { it >= hour && it < end }
+        val contextFrom = hour - pad
+        val contextTo = end + pad
+        val accesses = HashMap<Int, MutableList<MingjiStore.Access>>()
+        // Sessions that began before the context and still run into it match calls and absorb
+        // them as they do in a full report; the range check below sees their start is outside the
+        // kept range, so they are never counted as records of this hour.
+        store.forEachAccessSpanningBefore(contextFrom, contextFrom - HourSummaryRow.PAD_MS, null) { row ->
+            accesses.getOrPut(row.uid) { ArrayList() } += row
+        }
+        store.forEachAccess(contextFrom, contextTo, null) { row ->
+            accesses.getOrPut(row.uid) { ArrayList() } += row
+        }
+        val calls = HashMap<Int, MutableList<MingjiStore.Call>>()
+        store.forEachCall(contextFrom, contextTo, null) { call ->
+            calls.getOrPut(call.uid) { ArrayList() } += call
+        }
+        val buckets = HashMap<AppKey, SummaryBucket>()
+        for (uid in store.uids(contextFrom, contextTo)) {
+            val data = classify(accesses[uid].orEmpty(), calls[uid].orEmpty())
+            // Both lists are in time order; adding them merged keeps each bucket's events sorted.
+            var ai = 0
+            var ci = 0
+            while (ai < data.accesses.size || ci < data.calls.size) {
+                if (ci >= data.calls.size || (ai < data.accesses.size && data.accesses[ai].first.t <= data.calls[ci].first.t)) {
+                    val (access, category) = data.accesses[ai++]
+                    if (access.t < hour || access.t >= end) continue
+                    buckets.getOrPut(AppKey(access.uid, access.pkg)) { SummaryBucket() }.addAccess(access, category)
+                } else {
+                    val (call, category) = data.calls[ci++]
+                    if (call.t < hour || call.t >= end) continue
+                    buckets.getOrPut(callKey(call)) { SummaryBucket() }.addCall(call, category)
+                }
+            }
+        }
         return buckets.flatMap { (key, bucket) ->
             bucket.cats.map { (category, c) ->
                 HourSummaryRow(hour, key.uid, key.pkg.orEmpty(), category, c.accesses, c.denied, c.background,
